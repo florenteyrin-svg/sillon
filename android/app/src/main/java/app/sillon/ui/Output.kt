@@ -39,6 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Computer
 import app.sillon.data.MaPlayer
 import kotlinx.coroutines.launch
 
@@ -91,6 +94,8 @@ fun OutputSheet(onDismiss: () -> Unit) {
                 Text(if (MaState.activePlayer != null) "Reprendre sur ce téléphone" else "Ce téléphone", color = Color.White, modifier = Modifier.weight(1f))
             }
 
+            SillonDevices(onDismiss)
+
             val list = players
             when {
                 error != null -> {
@@ -133,6 +138,69 @@ fun OutputSheet(onDismiss: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * "Appareils": the other Sillon apps open right now (the PC...), with what they play. From here: drive
+ * them (previous, play/pause, next), take their music over on this phone, or send this phone's music to them.
+ */
+@Composable
+private fun SillonDevices(onDismiss: () -> Unit) {
+    val ctx = LocalApp.current
+    val state by ctx.player.state.collectAsState()
+    var list by remember { mutableStateOf<List<app.sillon.data.DeviceInfo>>(emptyList()) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(tick) {
+        while (true) {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.sillon.data.Devices.list(ctx.api) } }
+                .onSuccess { all -> list = all.filter { it.id != ctx.app.settings.deviceId } }
+            kotlinx.coroutines.delay(3000)
+        }
+    }
+    fun send(d: app.sillon.data.DeviceInfo, cmd: app.sillon.data.DeviceCommand, done: String? = null, after: () -> Unit = {}) {
+        ctx.scope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.sillon.data.Devices.send(ctx.api, d.id, cmd) } }
+                .onSuccess { if (done != null) ctx.toast.value = done; after(); tick++ }
+                .onFailure { ctx.toast.value = "${d.name} : ${it.message}" }
+        }
+    }
+    list.forEach { d ->
+        val st = d.state
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF26262E)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(if (d.kind == "windows") Icons.Filled.Computer else Icons.Filled.PhoneAndroid, null, tint = Color.White)
+                Column(Modifier.weight(1f)) {
+                    Text(d.name.ifEmpty { "Appareil Sillon" }, color = Color.White)
+                    Text(st?.track?.let { "${if (st.isPlaying) "▶" else "❚❚"} ${it.title} · ${it.artist}" } ?: "Rien en lecture",
+                        color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (st?.track != null) {
+                    IconButton(onClick = { send(d, app.sillon.data.DeviceCommand("previous")) }) { Icon(Icons.Filled.SkipPrevious, "Précédent", tint = Color.White) }
+                    IconButton(onClick = { send(d, app.sillon.data.DeviceCommand(if (st.isPlaying) "pause" else "play")) }) {
+                        Icon(if (st.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Lecture / pause", tint = Color.White)
+                    }
+                    IconButton(onClick = { send(d, app.sillon.data.DeviceCommand("next")) }) { Icon(Icons.Filled.SkipNext, "Suivant", tint = Color.White) }
+                }
+                Spacer(Modifier.weight(1f))
+                if (st != null && st.queue.isNotEmpty()) androidx.compose.material3.TextButton(onClick = {
+                    // Take it over here: same queue, same song, same moment; the other one stops
+                    val pos = st.positionMs + if (st.isPlaying) System.currentTimeMillis() - st.at else 0
+                    ctx.player.play(st.queue, st.index.coerceIn(0, st.queue.size - 1))
+                    ctx.player.seekTo(pos)
+                    send(d, app.sillon.data.DeviceCommand("pause"))
+                    onDismiss()
+                }) { Text("Écouter ici") }
+                if (state.queue.isNotEmpty()) androidx.compose.material3.TextButton(onClick = {
+                    send(d, app.sillon.data.DeviceCommand("load", state.positionMs, state.queue, state.index), "Lecture sur ${d.name}") {
+                        ctx.player.pause(); onDismiss()
+                    }
+                }) { Text("Y envoyer") }
             }
         }
     }

@@ -2,6 +2,7 @@ package app.sillon.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -71,12 +72,14 @@ class PlaybackService : MediaLibraryService() {
         restoreQueue()
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                reportDevice()
                 saveQueue()
                 prefetchNextCatalog()
                 scheduleScrobble(mediaItem)
             }
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = saveQueue()
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                reportDevice()
                 saveQueue()
                 if (!isPlaying) saveQueueToServer()
             }
@@ -99,6 +102,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
         Widget.attach(this, player, api, scope)
         watchNetwork()
+        linkDevice()
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
             setSmallIcon(R.drawable.ic_notification)
         })
@@ -237,6 +241,66 @@ class PlaybackService : MediaLibraryService() {
         lists[parent] = tracks
         tracks.forEach { known[it.id] = it }
         return tracks.map { it.toMediaItem(api) }
+    }
+
+    // ---- "Appareils": this phone seen and driven from the other Sillon apps (PC...) ----
+
+    private val deviceName: String by lazy {
+        android.provider.Settings.Global.getString(contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: Build.MODEL
+    }
+
+    private fun deviceState(): app.sillon.data.DeviceState {
+        val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).toQueueTrack() }
+        val cur = player.currentMediaItemIndex.coerceAtLeast(0)
+        // At most 300 songs around the current one: enough to take the music over on another device
+        val from = (cur - 50).coerceAtLeast(0)
+        return app.sillon.data.DeviceState(
+            track = player.currentMediaItem?.toQueueTrack(), isPlaying = player.isPlaying,
+            positionMs = player.currentPosition.coerceAtLeast(0), durationMs = player.duration.coerceAtLeast(0),
+            queue = items.subList(from, minOf(items.size, from + 300)), index = cur - from, at = System.currentTimeMillis(),
+        )
+    }
+
+    private fun reportDevice() {
+        if (!(application as SillonApp).settings.isSignedIn) return
+        val st = deviceState()
+        val id = (application as SillonApp).settings.deviceId
+        scope.launch(Dispatchers.IO) { runCatching { app.sillon.data.Devices.report(api, id, deviceName, st) } }
+    }
+
+    private fun linkDevice() {
+        val settings = (application as SillonApp).settings
+        // What this phone plays, every 5 s while it plays (20 s otherwise)
+        scope.launch {
+            while (true) {
+                reportDevice()
+                kotlinx.coroutines.delay(if (player.isPlaying) 5_000 else 20_000)
+            }
+        }
+        // Commands from the other devices
+        scope.launch(Dispatchers.IO) {
+            while (true) {
+                if (!settings.isSignedIn) { kotlinx.coroutines.delay(10_000); continue }
+                runCatching { app.sillon.data.Devices.poll(api, settings.deviceId, deviceName) }
+                    .onSuccess { cmds -> if (cmds.isNotEmpty()) kotlinx.coroutines.withContext(Dispatchers.Main) { cmds.forEach(::applyCommand); reportDevice() } }
+                    .onFailure { kotlinx.coroutines.delay(if (offline()) 30_000 else 5_000) }
+            }
+        }
+    }
+
+    private fun applyCommand(c: app.sillon.data.DeviceCommand) {
+        when (c.action) {
+            "play" -> { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
+            "pause" -> player.pause()
+            "next" -> player.seekToNextMediaItem()
+            "previous" -> player.seekToPrevious()
+            "seek" -> player.seekTo(c.positionMs)
+            "load" -> if (c.queue.isNotEmpty()) {
+                player.setMediaItems(c.queue.map { it.toMediaItem(api) }, c.index.coerceIn(0, c.queue.size - 1), c.positionMs)
+                player.prepare()
+                player.play()
+            }
+        }
     }
 
     // ---- without network: what is on the phone ----

@@ -21,6 +21,10 @@ class Settings(context: Context) {
 
 
     /** Music Assistant (send the music to the house's players). */
+    /** This phone in "Appareils" (made once). */
+    val deviceId: String
+        get() = prefs.getString("deviceId", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("deviceId", it).apply() }
+
     var maUrl: String
         get() = prefs.getString("maUrl", "http://10.0.0.2:8095") ?: ""
         set(v) = prefs.edit().putString("maUrl", v.trim()).apply()

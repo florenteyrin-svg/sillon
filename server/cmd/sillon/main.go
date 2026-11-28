@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -137,7 +138,7 @@ func logRequests(h http.Handler) http.Handler {
 		start := time.Now()
 		rw := &statusWriter{ResponseWriter: w, status: 200}
 		h.ServeHTTP(rw, r)
-		if d := time.Since(start); rw.status >= 400 || (d > 2*time.Second && r.URL.Path != "/api/events") {
+		if d := time.Since(start); rw.status >= 400 || (d > 2*time.Second && r.URL.Path != "/api/events" && !strings.HasSuffix(r.URL.Path, "/commands")) {
 			log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, rw.status, d.Round(time.Millisecond))
 		}
 	})
