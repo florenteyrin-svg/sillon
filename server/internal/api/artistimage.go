@@ -81,7 +81,7 @@ func (a *API) fetchArtistImage(id, dir, dest string) error {
 			return fmt.Errorf("%s: à la carte gives no artist photos, rebuild it (docker compose up -d --build)", ar.Name)
 		}
 		if t, _ := m["artworkTemplate"].(string); t != "" { // Apple: ".../{w}x{h}bb.{f}"
-			url = strings.NewReplacer("{w}", "1400", "{h}", "1400", "{f}", "jpg", "{c}", "").Replace(t)
+			url = t
 		} else if u, _ := m["artworkUrlLarge"].(string); u != "" {
 			url = u
 		}
@@ -90,15 +90,12 @@ func (a *API) fetchArtistImage(id, dir, dest string) error {
 	if url == "" {
 		return fmt.Errorf("%s: %w", ar.Name, errNoPhoto)
 	}
-	hc := &http.Client{Timeout: 30 * time.Second}
-	resp, err := hc.Get(url)
+	resp, used, err := appleImage(url, [][2]int{{1400, 1400}, {1000, 1000}, {600, 600}}, []string{"jpg", "png", "webp"})
 	if err != nil {
-		return err
+		return fmt.Errorf("photo: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("photo: %s", resp.Status)
-	}
+	log.Printf("artist photo: %s from %s", ar.Name, used)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -113,6 +110,5 @@ func (a *API) fetchArtistImage(id, dir, dest string) error {
 		return err
 	}
 	f.Close()
-	log.Printf("artist photo: %s", ar.Name)
 	return os.Rename(tmp, dest)
 }

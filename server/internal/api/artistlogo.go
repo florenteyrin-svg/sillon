@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -118,51 +119,11 @@ func (a *API) fetchArtistLogo(id, dir, dest string) error {
 	} else {
 		h = 400
 	}
-	// Apple's picture addresses are templates ({w}x{h}{c}.{f}); the crop code and the format they accept
-	// vary, so the usual ones are tried in turn (png and webp keep the transparent background)
-	hc := &http.Client{Timeout: 30 * time.Second}
-	var resp *http.Response
-	var tried []string
-	// Apple's newer addresses end in a fixed ".jpg": asked as ".png" instead, to keep the transparency
-	tmpl := l.URL
-	if !strings.Contains(tmpl, "{f}") {
-		if i := strings.LastIndex(tmpl, "."); i > strings.LastIndex(tmpl, "/") {
-			tmpl = tmpl[:i] + ".{f}"
-		}
+	resp, used, err := appleImage(l.URL, [][2]int{{int(w), int(h)}}, []string{"png", "webp", "jpg"})
+	if err != nil {
+		return fmt.Errorf("logo %s: %w", l.Key, err)
 	}
-	crops := []string{""}
-	if strings.Contains(tmpl, "{c}") {
-		crops = []string{"bb", "", "sr"}
-	}
-	hosts := []string{"", "is2-ssl", "is4-ssl", "is5-ssl"} // the same picture on Apple's other image servers
-try:
-	for _, host := range hosts {
-		for _, c := range crops {
-			for _, f := range []string{"png", "webp", "jpg"} {
-				src := strings.NewReplacer("{w}", fmt.Sprint(int(w)), "{h}", fmt.Sprint(int(h)), "{f}", f, "{c}", c).Replace(tmpl)
-				if host != "" {
-					src = strings.Replace(src, "://is1-ssl.", "://"+host+".", 1)
-				}
-				req, _ := http.NewRequest("GET", src, nil)
-				req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")
-				req.Header.Set("Accept", "image/avif,image/webp,image/png,image/*,*/*;q=0.8")
-				r, err := hc.Do(req)
-				if err != nil {
-					return err
-				}
-				if r.StatusCode == 200 {
-					resp = r
-					break try
-				}
-				body, _ := io.ReadAll(io.LimitReader(r.Body, 200))
-				r.Body.Close()
-				tried = append(tried, fmt.Sprintf("%s → %d %s", src, r.StatusCode, strings.TrimSpace(string(body))))
-			}
-		}
-	}
-	if resp == nil {
-		return fmt.Errorf("logo %s (%s): Apple refused every form tried: %s", l.Key, l.URL, strings.Join(tried, "; "))
-	}
+	log.Printf("artist logo: %s from %s", ar.Name, used)
 	defer resp.Body.Close()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -178,6 +139,52 @@ try:
 		return err
 	}
 	f.Close()
-	log.Printf("artist logo: %s (%s)", ar.Name, l.Key)
 	return os.Rename(tmp, dest)
+}
+
+// appleImage downloads a picture from Apple's image servers. Their addresses are templates
+// ({w}x{h}{c}.{f}, or a fixed ".jpg"), and some servers refuse some forms (403) depending on where the
+// request comes from: sizes, formats, crop codes and Apple's other image servers are tried in turn.
+func appleImage(template string, sizes [][2]int, formats []string) (*http.Response, string, error) {
+	tmpl := template
+	if !strings.Contains(tmpl, "{f}") {
+		if i := strings.LastIndex(tmpl, "."); i > strings.LastIndex(tmpl, "/") {
+			tmpl = tmpl[:i] + ".{f}"
+		}
+	}
+	crops := []string{""}
+	if strings.Contains(tmpl, "{c}") {
+		crops = []string{"bb", "", "sr"}
+	}
+	hc := &http.Client{Timeout: 30 * time.Second}
+	var tried []string
+	for _, host := range []string{"", "is2-ssl", "is4-ssl", "is5-ssl"} {
+		for _, sz := range sizes {
+			for _, c := range crops {
+				for _, f := range formats {
+					src := strings.NewReplacer("{w}", fmt.Sprint(sz[0]), "{h}", fmt.Sprint(sz[1]), "{f}", f, "{c}", c).Replace(tmpl)
+					if host != "" {
+						src = regexp.MustCompile(`://is\d-ssl\.`).ReplaceAllString(src, "://"+host+".")
+					}
+					req, _ := http.NewRequest("GET", src, nil)
+					req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")
+					req.Header.Set("Accept", "image/avif,image/webp,image/png,image/*,*/*;q=0.8")
+					r, err := hc.Do(req)
+					if err != nil {
+						return nil, "", err
+					}
+					if r.StatusCode == 200 {
+						return r, src, nil
+					}
+					body, _ := io.ReadAll(io.LimitReader(r.Body, 160))
+					r.Body.Close()
+					tried = append(tried, fmt.Sprintf("%s → %d %s", src, r.StatusCode, strings.TrimSpace(string(body))))
+					if len(tried) >= 40 {
+						return nil, "", fmt.Errorf("Apple refused every form tried: %s", strings.Join(tried, "; "))
+					}
+				}
+			}
+		}
+	}
+	return nil, "", fmt.Errorf("Apple refused every form tried: %s", strings.Join(tried, "; "))
 }
