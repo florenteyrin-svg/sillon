@@ -142,7 +142,14 @@ public sealed class Player
         }
         else url = api.StreamUrl(t.Id);
         if (Current != t) return; // another song was chosen meanwhile
-        await Engine.Open(url, position, play);
+        var ok = await Engine.Open(url, position, play, quiet: t.IsCatalog);
+        // An Apple Music song still downloading may not open yet in Windows' player: again until it is complete
+        for (var attempt = 0; !ok && t.IsCatalog && attempt < 20 && Current == t; attempt++)
+        {
+            await Task.Delay(3000);
+            if (Current != t) return;
+            ok = await Engine.Open(url, position, play, quiet: attempt < 19);
+        }
         Loading = false;
         Save();
         UpdateSmtc();

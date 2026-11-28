@@ -47,7 +47,7 @@ public sealed class AudioEngine : IDisposable
     }
 
     /// <summary>Opens a song (the network part runs in the background) and starts it at <paramref name="start"/>.</summary>
-    public async Task Open(string url, TimeSpan start, bool play)
+    public async Task<bool> Open(string url, TimeSpan start, bool play, bool quiet = false)
     {
         Close();
         MediaFoundationReader r;
@@ -59,7 +59,7 @@ public sealed class AudioEngine : IDisposable
                 RepositionInRead = true,
             }));
         }
-        catch (Exception e) { Failed?.Invoke("Lecture impossible : " + e.Message); return; }
+        catch (Exception e) { if (!quiet) Failed?.Invoke("Lecture impossible : " + e.Message); return false; }
 
         reader = r;
         if (start > TimeSpan.Zero) Position = start;
@@ -74,15 +74,16 @@ public sealed class AudioEngine : IDisposable
             // The card is busy (another app uses it alone) or refuses: Windows' shared mode instead
             exclusive = false;
             try { output = Create(AudioClientShareMode.Shared); }
-            catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return; }
+            catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
         }
-        catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return; }
+        catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
 
         var outFmt = output.OutputWaveFormat;
         var exact = exclusive && outFmt != null && outFmt.SampleRate == src.SampleRate && outFmt.BitsPerSample >= src.BitsPerSample;
         OutputInfo = (exact ? "Bit-perfect" : exclusive ? "Converti" : Exclusive ? "Mode partagé (carte occupée)" : "Mode partagé") +
             $" · {src.BitsPerSample} bits / {src.SampleRate / 1000.0:0.#} kHz";
         if (play) output.Play();
+        return true;
     }
 
     WasapiOut Create(AudioClientShareMode mode)
