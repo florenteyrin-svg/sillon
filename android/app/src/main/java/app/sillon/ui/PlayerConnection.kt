@@ -62,23 +62,31 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         scope.launch {
             while (true) {
                 delay(2000)
-                val p = MaState.activePlayer ?: continue
+                val p = MaState.activePlayer ?: run { remoteNow = null; continue }
                 val now = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ma?.nowPlaying(p.id) } }.getOrNull() ?: continue
-                remotePlaying = now.playing
-                remotePositionMs = (now.positionSec * 1000).toLong()
+                remoteNow = now
+                remoteAt = android.os.SystemClock.elapsedRealtime()
                 val c = controller
                 if (c != null) {
-                    val idx = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == now.songId }
-                    if (idx != null && idx != c.currentMediaItemIndex) c.seekTo(idx, remotePositionMs)
+                    val idx = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId in now.songIds }
+                    if (idx != null && idx != c.currentMediaItemIndex) c.seekTo(idx, (now.positionSec * 1000).toLong())
                     if (c.isPlaying) c.pause()
                 }
                 refresh()
             }
         }
+        // Between two answers the remote time keeps running on screen, every half second
+        scope.launch {
+            while (true) {
+                delay(500)
+                if (MaState.activePlayer != null && remoteNow?.playing == true) refresh()
+            }
+        }
     }
 
-    private var remotePlaying = false
-    private var remotePositionMs = 0L
+    private var remoteNow: app.sillon.data.MaNowPlaying? = null
+    private var remoteAt = 0L
+
 
     private fun remote(block: suspend (app.sillon.data.MusicAssistant, String) -> Unit): Boolean {
         val p = MaState.activePlayer ?: return false
@@ -105,7 +113,20 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
             repeatMode = c.repeatMode,
         ).let { st ->
             val p = MaState.activePlayer
-            if (p == null) st else st.copy(remote = p.name, isPlaying = remotePlaying, isBuffering = false, positionMs = remotePositionMs)
+            val now = remoteNow
+            if (p == null) st
+            else if (now == null) st.copy(remote = p.name, isPlaying = false, isBuffering = false)
+            else {
+                val elapsed = if (now.playing) android.os.SystemClock.elapsedRealtime() - remoteAt else 0L
+                val durMs = (now.durationSec * 1000).toLong()
+                val posMs = ((now.positionSec * 1000).toLong() + elapsed).let { if (durMs > 0) it.coerceAtMost(durMs) else it }
+                // The song on the speaker, even when it is not in the phone's queue
+                val inQueue = st.current?.id?.let { it in now.songIds } == true
+                val shown = if (inQueue || now.title.isEmpty()) st.current else app.sillon.player.QueueTrack(
+                    now.songId ?: "", now.title, now.artist, now.album, "", null, (durMs / 1000).toInt(), "")
+                st.copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs,
+                    durationMs = if (durMs > 0) durMs else st.durationMs)
+            }
         }
     }
 
@@ -140,7 +161,12 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     }
 
     fun toggle() {
-        if (remote { m, id -> m.command(id, "play_pause"); remotePlaying = !remotePlaying }) return
+        if (remote { m, id -> m.command(id, "play_pause") }) {
+            // Shown at once, before Music Assistant's next answer
+            remoteNow?.let { n -> remoteNow = n.copy(playing = !n.playing, positionSec = _state.value.positionMs / 1000.0); remoteAt = android.os.SystemClock.elapsedRealtime() }
+            refresh()
+            return
+        }
         val c = controller ?: return
         if (c.isPlaying) c.pause() else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
@@ -172,7 +198,11 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     fun next() { if (!remote { m, id -> m.command(id, "next") }) controller?.seekToNextMediaItem() }
     fun previous() { if (!remote { m, id -> m.command(id, "previous") }) controller?.seekToPrevious() }
     fun seekTo(ms: Long) {
-        if (remote { m, id -> m.seek(id, ms / 1000); remotePositionMs = ms }) return
+        if (remote { m, id -> m.seek(id, ms / 1000) }) {
+            remoteNow?.let { n -> remoteNow = n.copy(positionSec = ms / 1000.0); remoteAt = android.os.SystemClock.elapsedRealtime() }
+            refresh()
+            return
+        }
         controller?.seekTo(ms); refresh()
     }
     /** [index] counts songs only (DJ transitions are skipped). */

@@ -20,7 +20,17 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 data class MaPlayer(val id: String, val name: String, val available: Boolean)
-data class MaNowPlaying(val songId: String?, val title: String, val positionSec: Double, val playing: Boolean)
+data class MaNowPlaying(
+    val songIds: List<String>, // every id Music Assistant knows the song by (Sillon's "tr-…" among them)
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationSec: Double,
+    val positionSec: Double, // at the moment of the answer
+    val playing: Boolean,
+) {
+    val songId: String? get() = songIds.firstOrNull { it.startsWith("tr-") } ?: songIds.firstOrNull()
+}
 
 /**
  * Sends the music to Music Assistant players (Apple TV, speakers... and so Home Assistant). Music Assistant
@@ -107,15 +117,30 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
 
     suspend fun nowPlaying(playerId: String): MaNowPlaying? = session { c ->
         val q = c.call("player_queues/get", buildJsonObject { put("queue_id", playerId) }) as? JsonObject ?: return@session null
+        fun JsonObject?.str(k: String) = (this?.get(k) as? JsonPrimitive)?.content
+        fun JsonObject?.num(k: String) = (this?.get(k) as? JsonPrimitive)?.content?.toDoubleOrNull()
         val item = q["current_item"] as? JsonObject
         val media = item?.get("media_item") as? JsonObject
-        val uri = (media?.get("uri") as? JsonPrimitive)?.content.orEmpty()
-        val id = uri.substringAfterLast("/").takeIf { uri.contains("://track/") }
+        // The song's ids: in its uri, its own id, and the id at each provider (Sillon's id is the provider's one)
+        val ids = buildList {
+            media.str("uri")?.let { u -> if (u.contains("://track/")) add(u.substringAfterLast("/")) }
+            media.str("item_id")?.let { add(it) }
+            (media?.get("provider_mappings") as? kotlinx.serialization.json.JsonArray)?.forEach { m -> (m as? JsonObject).str("item_id")?.let { add(it) } }
+        }.distinct()
+        val artists = media?.get("artists") as? kotlinx.serialization.json.JsonArray
+        val playing = q.str("state") == "playing"
+        // elapsed_time is the position when Music Assistant last updated it: the time since is added
+        var pos = q.num("elapsed_time") ?: 0.0
+        val updated = q.num("elapsed_time_last_updated") ?: 0.0
+        if (playing && updated > 0) pos += (System.currentTimeMillis() / 1000.0 - updated).coerceIn(0.0, 3600.0)
         MaNowPlaying(
-            songId = id,
-            title = (item?.get("name") as? JsonPrimitive)?.content.orEmpty(),
-            positionSec = (q["elapsed_time"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0,
-            playing = (q["state"] as? JsonPrimitive)?.content == "playing",
+            songIds = ids,
+            title = media.str("name") ?: item.str("name").orEmpty(),
+            artist = (artists?.firstOrNull() as? JsonObject).str("name").orEmpty(),
+            album = ((media?.get("album")) as? JsonObject).str("name").orEmpty(),
+            durationSec = item.num("duration") ?: media.num("duration") ?: 0.0,
+            positionSec = pos,
+            playing = playing,
         )
     }
 }
