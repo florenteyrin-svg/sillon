@@ -289,6 +289,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
         }
 
+        // A soft shade behind the status bar: the clock and battery stay readable on a light cover
+        Box(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.5f), 0.6f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent))
+            .statusBarsPadding().height(36.dp))
+
         // The grab handle at the top, like Apple Music: a tap closes the player
         Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().size(width = 96.dp, height = 28.dp).clickableNoRipple { onClose() },
             contentAlignment = Alignment.Center) {
