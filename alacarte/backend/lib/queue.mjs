@@ -1127,7 +1127,15 @@ export async function cancelJob(id) {
   const j = state.jobs.get(id)
   if (!j) return { ok: false, error: 'not found' }
   if (j.status === 'done' || j.status === 'failed') {
-    return { ok: true, noop: true }
+    // Sillon: a finished or failed job is taken off the list (it stays in the history)
+    state.jobs.delete(id)
+    lastPersistAt.delete(id)
+    try {
+      getDb().prepare('DELETE FROM queue_jobs WHERE id = ?').run(id)
+    } catch (err) {
+      console.error('queue remove failed:', err.message)
+    }
+    return { ok: true, removed: true }
   }
   if (importingJobs.has(id)) {
     return { ok: false, error: 'already moving into the library' }

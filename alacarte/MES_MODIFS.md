@@ -32,3 +32,4 @@
 - `lib/appleApi.mjs` : `getArtistArtwork` (artiste avec `extend=editorialArtwork,…`).
 - `routes/artist.mjs` : `GET /api/artist/:id/artwork` → `{ logos, hero, keys }` ; tout visuel dont le nom contient « logo » est proposé comme logo.
 - `GET /api/artist/:id/top-songs` → `{ songs }` (vue Apple `top-songs`, même format que la recherche) ; `mapSong` exporté de `routes/search.mjs`.
+- `lib/queue.mjs` `cancelJob` : sur un téléchargement terminé ou en échec, le retire de la liste (et de `queue_jobs`) au lieu de ne rien faire.
