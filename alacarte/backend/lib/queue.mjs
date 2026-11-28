@@ -1819,6 +1819,7 @@ async function runJob(job) {
     queueAnimatedArtworkForJob(job, finalDir)
   } catch (err) {
     if (err.name === 'AbortError') {
+      await removePlacedFiles(job).catch((e) => console.error('cancel cleanup failed:', e.message))
       updateJob(job.id, {
         status: 'failed',
         error: 'Cancelled',
@@ -1849,6 +1850,7 @@ async function runJob(job) {
     if (jobStaging) {
       await fsp.rm(jobStaging, { recursive: true, force: true }).catch(() => {})
     }
+    placedByJob.delete(job.id) // finished: what was placed stays
     state.running.delete(job.id)
     jobAborts.delete(job.id)
     importingJobs.delete(job.id)
@@ -2786,8 +2788,42 @@ function afterLibraryChange(job) {
   prune.then(() => triggerNavidromeScan()).catch(console.error)
 }
 
+// Sillon : les fichiers poses dans la bibliotheque par un telechargement en cours, pour les retirer s'il
+// est annule (sinon une playlist annulee laisse ses premiers morceaux, en doublon d'un album).
+const placedByJob = new Map() // job id -> { files: Set, dir, dirExisted }
+
+function trackPlaced(job, destDir, dirExisted, files) {
+  let e = placedByJob.get(job.id)
+  if (!e) {
+    e = { files: new Set(), dir: destDir, dirExisted }
+    placedByJob.set(job.id, e)
+  }
+  for (const f of files) e.files.add(f)
+}
+
+async function removePlacedFiles(job) {
+  const e = placedByJob.get(job.id)
+  placedByJob.delete(job.id)
+  if (!e) return 0
+  let removed = 0
+  for (const f of e.files) {
+    await fsp.rm(f, { force: true }).then(() => removed++).catch(() => {})
+  }
+  // Le dossier de la playlist, s'il a ete cree par ce telechargement et qu'il n'y reste plus de musique
+  if (!e.dirExisted) {
+    const left = await fsp.readdir(e.dir).catch(() => [])
+    if (!left.some((f) => /\.(flac|m4a|mp3|alac|wav)$/i.test(f))) {
+      await fsp.rm(e.dir, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+  console.log(`[job ${job.id}] cancelled: ${removed} file(s) removed from the library`)
+  invalidateLibraryCache()
+  return removed
+}
+
 async function placeInPlaylist({ job, srcPath, position, convention, copy = false }) {
   const destDir = playlistFolderFor(job)
+  const dirExisted = placedByJob.get(job.id)?.dirExisted ?? (await fsp.stat(destDir).then(() => true).catch(() => false))
   await ensureDir(destDir)
   const ext = path.extname(srcPath)
   const baseName = path.basename(srcPath, ext)
@@ -2813,6 +2849,8 @@ async function placeInPlaylist({ job, srcPath, position, convention, copy = fals
 
   // Tags d'album : seulement pour les FLAC (les .m4a gardent leurs tags).
   // Les anciens alias sont vides pour ne pas laisser deux valeurs en conflit.
+  trackPlaced(job, destDir, dirExisted, [destPath, ...['.lrc', '.ttml'].map((x) => path.join(destDir, `${stem}${x}`))])
+
   if (/\.flac$/i.test(destPath)) {
     await writeFlacComments(destPath, {
       ALBUM: [job.albumTitle || 'Playlist'],
