@@ -123,9 +123,10 @@ type Covers struct {
 	animMu sync.Mutex
 	anim   map[string]animEntry // album folder -> animated cover found, checked at
 
-	dirsMu sync.Mutex
-	dirs   map[string][]string // album id -> every folder holding its songs
-	dirsAt time.Time
+	dirsMu  sync.Mutex
+	dirs    map[string][]string // album id -> every folder holding its songs
+	dirsAt  time.Time
+	sibling map[string]siblingEntry // album id -> animated cover found in a neighbouring folder
 }
 
 // albumDirs lists every folder holding an album's songs (an album can be spread over several folders, e.g.
@@ -156,13 +157,58 @@ func (c *Covers) albumDirs(id string) []string {
 // AnimatedAlbumDir gives the folder (relative) holding an album's animated cover, looking in every folder
 // of its songs.
 func (c *Covers) AnimatedAlbumDir(id string) (string, bool) {
-	for _, d := range c.albumDirs(id) {
+	dirs := c.albumDirs(id)
+	for _, d := range dirs {
 		if c.Animated(d) {
 			return d, true
 		}
 	}
-	return "", false
+	// Songs downloaded one by one land in "<their artist> - <album>" folders while the album's animated cover
+	// is in "<album artist> - <album>" next to them: same album name, in the same parent folder
+	c.dirsMu.Lock()
+	e, ok := c.sibling[id]
+	c.dirsMu.Unlock()
+	if ok && time.Since(e.at) < 10*time.Minute {
+		return e.dir, e.dir != ""
+	}
+	found := ""
+search:
+	for _, d := range dirs {
+		parent, base := path.Dir(d), path.Base(d)
+		i := strings.Index(base, " - ")
+		if i < 0 {
+			continue
+		}
+		suffix := base[i:]
+		entries, err := os.ReadDir(filepath.Join(c.MusicDir, filepath.FromSlash(parent)))
+		if err != nil {
+			continue
+		}
+		for _, en := range entries {
+			if en.IsDir() && en.Name() != base && strings.HasSuffix(en.Name(), suffix) {
+				if cand := path.Join(parent, en.Name()); c.Animated(cand) {
+					found = cand
+					break search
+				}
+			}
+		}
+	}
+	c.dirsMu.Lock()
+	if c.sibling == nil {
+		c.sibling = map[string]siblingEntry{}
+	}
+	c.sibling[id] = siblingEntry{found, time.Now()}
+	c.dirsMu.Unlock()
+	return found, found != ""
 }
+
+type siblingEntry struct {
+	dir string
+	at  time.Time
+}
+
+// AlbumDirs lists the folders of an album's songs (for the logs).
+func (c *Covers) AlbumDirs(id string) []string { return c.albumDirs(id) }
 
 type animEntry struct {
 	ok bool

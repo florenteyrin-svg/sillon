@@ -172,7 +172,7 @@ func (a *API) animatedCover(w http.ResponseWriter, r *http.Request, u *db.User) 
 	full, ok := a.Subsonic.Covers.AnimatedPath(r.PathValue("id"))
 	if !ok {
 		if id := r.PathValue("id"); a.loggedNoAnim(id) {
-			log.Printf("animated cover: none for %s", id)
+			log.Printf("animated cover: none for %s (song folders: %s)", id, strings.Join(a.Subsonic.Covers.AlbumDirs(id), " | "))
 		}
 		jsonError(w, http.StatusNotFound, "no animated cover")
 		return
