@@ -31,3 +31,4 @@
 ## Logo et grande photo des artistes (Sillon)
 - `lib/appleApi.mjs` : `getArtistArtwork` (artiste avec `extend=editorialArtwork,…`).
 - `routes/artist.mjs` : `GET /api/artist/:id/artwork` → `{ logos, hero, keys }` ; tout visuel dont le nom contient « logo » est proposé comme logo.
+- `GET /api/artist/:id/top-songs` → `{ songs }` (vue Apple `top-songs`, même format que la recherche) ; `mapSong` exporté de `routes/search.mjs`.

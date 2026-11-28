@@ -184,6 +184,10 @@ class SillonApi(private val settings: Settings) {
     suspend fun catalogSearch(q: String): CatalogSearch =
         json.decodeFromString(api("GET", "/api/catalog/search?q=" + java.net.URLEncoder.encode(q, "UTF-8") + "&limit=20"))
 
+    /** The artist's most played songs on Apple Music, those already on the server marked. */
+    suspend fun artistTop(id: String): List<CatalogSong> =
+        json.decodeFromString<CatalogSearch>(api("GET", "/api/artist-top/$id")).songs
+
     suspend fun catalogAlbum(id: String): CatalogAlbum? =
         json.decodeFromString<CatalogAlbumResponse>(api("GET", "/api/catalog/album/$id")).album
 

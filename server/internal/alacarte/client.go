@@ -126,6 +126,12 @@ func (c *Client) SearchArtists(q string) (map[string]any, error) {
 	return out, c.Do("GET", path, nil, &out)
 }
 
+// TopSongs gives an Apple Music artist's most played songs.
+func (c *Client) TopSongs(appleID string, limit int) (map[string]any, error) {
+	var out map[string]any
+	return out, c.Do("GET", fmt.Sprintf("/api/artist/%s/top-songs?limit=%d", url.PathEscape(appleID), limit), nil, &out)
+}
+
 func (c *Client) Album(id string) (map[string]any, error) {
 	var out map[string]any
 	return out, c.Do("GET", "/api/album/"+url.PathEscape(id), nil, &out)

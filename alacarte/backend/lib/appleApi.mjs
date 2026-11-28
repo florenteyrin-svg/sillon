@@ -249,6 +249,12 @@ export async function getArtist({ storefront, id, language = 'en-US' }) {
   return apiGet(url, { language })
 }
 
+// Sillon: an artist's most played songs on Apple Music ("Classement des morceaux")
+export async function getArtistTopSongs({ storefront, id, language = 'en-US', limit = 20 }) {
+  const qs = new URLSearchParams({ limit: String(limit), l: language })
+  return apiGet(`${BASE}/${encodeURIComponent(storefront)}/artists/${encodeURIComponent(id)}/view/top-songs?${qs.toString()}`, { language })
+}
+
 // Sillon: an artist's editorial artwork (big photo, stylised logo of the name), not cached
 export async function getArtistArtwork({ storefront, id, language = 'en-US' }) {
   const get = (extend) => apiGet(`${BASE}/${encodeURIComponent(storefront)}/artists/${encodeURIComponent(id)}?${

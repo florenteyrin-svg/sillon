@@ -55,6 +55,7 @@ import app.sillon.player.toQueueTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
+import app.sillon.data.appleArtwork
 import androidx.compose.runtime.collectAsState
 
 @Composable
@@ -319,6 +320,11 @@ fun AlbumScreen(id: String) {
 fun ArtistScreen(id: String) {
     val ctx = LocalApp.current
     val artist by cached("artist-$id", Artist.serializer()) { ctx.api.artist(id) }
+    // Quietly empty when Apple Music cannot be reached: the page stays the library's
+    val top by androidx.compose.runtime.produceState<List<app.sillon.data.CatalogSong>?>(null, id) {
+        value = runCatching { ctx.api.artistTop(id) }.getOrNull()
+    }
+    var allTop by remember(id) { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         val a = artist ?: run { item { BackBar(); Message("Chargement…") }; return@LazyColumn }
         item {
@@ -328,6 +334,23 @@ fun ArtistScreen(id: String) {
                 onShuffle = { ctx.scope.playAlbums(ctx, a.album, true) },
             )
         }
+        // "Classement des morceaux", like Apple Music: the artist's most played songs. Those on the server play
+        // from it, the others from Apple Music (with the button to download them)
+        val shown = if (allTop) top.orEmpty() else top.orEmpty().take(5)
+        if (shown.isNotEmpty()) item {
+            SectionTitle("Classement des morceaux", if (top.orEmpty().size > 5) (if (allTop) "Moins" else "Tout voir") else null) { allTop = !allTop }
+        }
+        itemsIndexed(shown, key = { _, s -> "top-" + s.id }) { i, s ->
+            val state = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
+            TrackRow(s.name, listOfNotNull(s.albumName.ifEmpty { null }, if (s.inLibrary) null else "Apple Music").joinToString(" · "),
+                appleArtwork(s.artworkTemplate, 150), download = state,
+                onDownload = {
+                    Downloads.states[s.id] = DownloadState.Pending
+                    ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }
+                },
+            ) { ctx.playCatalog(shown, i) }
+        }
+        if (shown.isNotEmpty()) item { Spacer(Modifier.height(8.dp)); SectionTitle("Albums") }
         items(a.album.chunked(2)) { pair ->
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 pair.forEach { al ->

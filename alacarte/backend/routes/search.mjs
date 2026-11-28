@@ -54,7 +54,7 @@ function mapAlbum(x, resolveArtistId) {
   }
 }
 
-function mapSong(x, resolveArtistId) {
+export function mapSong(x, resolveArtistId) {
   const songUrl = x.attributes?.url || ''
   const relArtistId = x.relationships?.artists?.data?.[0]?.id || null
   const m = songUrl.match(/\/album\/(?:[^/]+\/)?(\d+)(?:\?|$)/)

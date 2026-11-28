@@ -3,7 +3,8 @@ import express from 'express'
 import { sendAppleError } from '../lib/appleErrors.mjs'
 import { readSettings } from '../lib/settingsStore.mjs'
 import { loadArtistCatalogCached } from '../lib/artistCatalogCache.mjs'
-import { getArtistArtwork } from '../lib/appleApi.mjs'
+import { getArtistArtwork, getArtistTopSongs } from '../lib/appleApi.mjs'
+import { mapSong } from './search.mjs'
 
 export const artistRouter = express.Router()
 
@@ -59,6 +60,22 @@ artistRouter.get('/:id/artwork', async (req, res) => {
     const ea = attrs.editorialArtwork || {}
     const hero = ea.superHeroTall || ea.centeredFullscreenBackground || ea.superHeroWide || null
     res.json({ logos, hero: hero?.url || null, keys })
+  } catch (err) {
+    sendAppleError(res, err)
+  }
+})
+
+// Sillon: the artist's top songs, mapped like search results
+artistRouter.get('/:id/top-songs', async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim()
+    if (!id) return res.status(400).json({ error: 'id required' })
+    const settings = await readSettings()
+    const storefront = String(req.query.storefront || settings.storefront || 'us')
+    const limit = Math.min(Math.max(Number(req.query.limit || 20), 1), 50)
+    const data = await getArtistTopSongs({ storefront, id, language: settings.language || 'en-US', limit })
+    const songs = (data?.data || []).map((x) => mapSong(x, (rel) => rel || id))
+    res.json({ songs, storefront })
   } catch (err) {
     sendAppleError(res, err)
   }
