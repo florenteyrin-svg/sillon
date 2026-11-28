@@ -117,6 +117,8 @@ class AppContext(
         }
     }
 
+    init { player.toast = { toast.value = it } }
+
     fun openCatalogAlbum(id: String) = nav.navigate("catalog-album/$id")
     fun openCatalogArtist(id: String) = nav.navigate("catalog-artist/$id")
 

@@ -130,8 +130,34 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         }
     }
 
+    /** Messages for the person (shown by the app). */
+    var toast: ((String) -> Unit)? = null
+
     fun play(tracks: List<QueueTrack>, start: Int = 0, shuffle: Boolean = false) {
         val c = controller ?: return
+        // Music Assistant chosen: the songs go to the speaker (the phone keeps the same queue, silent, to follow it)
+        val p = MaState.activePlayer
+        val m = ma
+        if (p != null && m != null) {
+            val from = start.coerceIn(0, (tracks.size - 1).coerceAtLeast(0))
+            val ordered = if (shuffle) tracks.shuffled() else tracks.drop(from)
+            val ids = ordered.filter { !it.isCatalog }.map { it.id }
+            if (ids.isEmpty()) {
+                toast?.invoke("Les titres Apple Music en écoute ne peuvent pas aller sur ${p.name} : télécharge-les d'abord")
+                return
+            }
+            c.shuffleModeEnabled = false
+            c.setMediaItems(ordered.map<QueueTrack, MediaItem> { it.toMediaItem(api) }, 0, 0)
+            c.prepare()
+            remoteNow = null
+            scope.launch {
+                runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.play(p.id, ids, 0) } }
+                    .onFailure { toast?.invoke("Music Assistant : ${it.message}") }
+            }
+            toast?.invoke("Lecture sur ${p.name}")
+            refresh()
+            return
+        }
         c.shuffleModeEnabled = shuffle
         c.setMediaItems(tracks.map<QueueTrack, MediaItem> { it.toMediaItem(api) }, start.coerceIn(0, (tracks.size - 1).coerceAtLeast(0)), 0)
         c.prepare()
