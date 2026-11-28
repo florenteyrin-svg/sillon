@@ -169,6 +169,12 @@ internal data class SubsonicError(val code: Int = 0, val message: String = "")
 internal data class SubsonicEnvelope(@SerialName("subsonic-response") val response: kotlinx.serialization.json.JsonObject)
 
 @Serializable
+data class LyricLine(val start: Long? = null, val value: String = "")
+
+@Serializable
+data class Lyrics(val synced: Boolean = false, val line: List<LyricLine> = emptyList())
+
+@Serializable
 data class JellyfinImport(val total: Int = 0, val imported: Int = 0, val missing: List<String>? = null,
                           val played: Int = 0, val playsImported: Int = 0)
 

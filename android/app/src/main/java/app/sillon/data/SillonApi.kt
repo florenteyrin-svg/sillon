@@ -138,6 +138,11 @@ class SillonApi(private val settings: Settings) {
     /** Albums marked with the heart on their page (separate from the favourite songs), last one first. */
     suspend fun starredAlbums(): List<Album> = subsonic("getStarred2").at("starred2", "album") ?: emptyList()
 
+    /** Lyrics of a library song (from the .lrc file à la carte writes next to it); empty when there are none. */
+    suspend fun lyrics(id: String): Lyrics =
+        subsonic("getLyricsBySongId", "id" to id).at<JsonObject>("lyricsList")
+            ?.get("structuredLyrics")?.let { json.decodeFromJsonElement<List<Lyrics>>(it) }?.firstOrNull() ?: Lyrics()
+
     suspend fun starred(): List<Song> = subsonic("getStarred2").at("starred2", "song") ?: emptyList()
 
     suspend fun star(id: String, on: Boolean) { subsonic(if (on) "star" else "unstar", "id" to id) }

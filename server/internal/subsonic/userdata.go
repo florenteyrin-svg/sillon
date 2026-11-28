@@ -370,6 +370,9 @@ func (s *Server) savePlayQueue(w http.ResponseWriter, r *http.Request, u *db.Use
 
 var lrcLine = regexp.MustCompile(`^\[(\d+):(\d+)(?:[.:](\d+))?\](.*)$`)
 
+// Word timings of "enhanced" LRC files (<00:12.34>), not shown
+var lrcWord = regexp.MustCompile(`<\d+:\d+(?:[.:]\d+)?>`)
+
 type lyricLine struct {
 	startMs int64
 	text    string
@@ -393,7 +396,7 @@ func (s *Server) readLyrics(t *db.Track) (lines []lyricLine, synced bool) {
 			if frac != "" {
 				ms, _ = strconv.ParseInt((frac + "00")[:3], 10, 64)
 			}
-			lines = append(lines, lyricLine{min*60000 + sec*1000 + ms, strings.TrimSpace(m[4])})
+			lines = append(lines, lyricLine{min*60000 + sec*1000 + ms, strings.Join(strings.Fields(lrcWord.ReplaceAllString(m[4], " ")), " ")})
 			synced = true
 		} else if line != "" && !strings.HasPrefix(line, "[") {
 			lines = append(lines, lyricLine{0, line})

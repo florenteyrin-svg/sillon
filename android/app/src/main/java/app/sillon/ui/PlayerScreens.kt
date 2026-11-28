@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Cast
@@ -112,6 +114,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val s by ctx.player.state.collectAsState()
     val t = s.current
     var showQueue by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
     var seeking by remember { mutableStateOf<Float?>(null) }
     val art = t?.let { artFor(ctx, it, 1200) }
 
@@ -126,7 +129,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
 
         Column(Modifier.fillMaxSize()) {
-            if (!showQueue) Box(
+            if (!showQueue && !showLyrics) Box(
                 Modifier.fillMaxWidth().aspectRatio(1f)
                     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
@@ -157,7 +160,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Column(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp)) {
             if (t == null) { Message("Rien en lecture"); return@Column }
 
-            if (showQueue) {
+            if (showLyrics) {
+                Spacer(Modifier.statusBarsPadding().height(56.dp))
+                LyricsView(t.id, s.positionMs, s.isPlaying, Modifier.weight(1f))
+            } else if (showQueue) {
                 Spacer(Modifier.statusBarsPadding().height(56.dp))
                 Text("À suivre", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp))
                 LazyColumn(Modifier.weight(1f)) {
@@ -252,11 +258,66 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Spacer(Modifier.weight(1f))
             s.current?.takeIf { !it.isCatalog }?.let { OfflineButton(listOf(it), "Ce titre", tint = Color.White) }
             IconButton(onClick = { showOutput = true }) { Icon(Icons.Filled.Cast, "Écouter sur Music Assistant", tint = Color.White) }
-            IconButton(onClick = { showQueue = !showQueue }) {
+            if (s.current?.isCatalog == false) IconButton(onClick = { showLyrics = !showLyrics; showQueue = false }) {
+                Icon(Icons.Filled.Lyrics, "Paroles", tint = if (showLyrics) MaterialTheme.colorScheme.primary else Color.White)
+            }
+            IconButton(onClick = { showQueue = !showQueue; showLyrics = false }) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, "File d'attente", tint = if (showQueue) MaterialTheme.colorScheme.primary else Color.White)
             }
         }
         if (showOutput) OutputSheet { showOutput = false }
+    }
+}
+
+/**
+ * Synced lyrics like Apple Music: the line being sung is bright and kept in view, the others dimmed;
+ * a tap on a line goes to that moment. Lyrics without timing are shown as plain text.
+ */
+@Composable
+private fun LyricsView(songId: String, positionMs: Long, playing: Boolean, modifier: Modifier) {
+    val ctx = LocalApp.current
+    var lyrics by remember(songId) { mutableStateOf<app.sillon.data.Lyrics?>(null) }
+    LaunchedEffect(songId) {
+        lyrics = runCatching { ctx.api.lyrics(songId) }.getOrDefault(app.sillon.data.Lyrics())
+    }
+    // The player reports its position twice a second: in between, the time runs on here so lines change on the beat
+    var now by remember { mutableStateOf(positionMs) }
+    LaunchedEffect(positionMs, playing) {
+        val base = positionMs
+        val since = System.currentTimeMillis()
+        now = base
+        while (playing) {
+            kotlinx.coroutines.delay(50)
+            now = base + (System.currentTimeMillis() - since)
+        }
+    }
+    val l = lyrics
+    Box(modifier.fillMaxWidth()) {
+        when {
+            l == null -> {}
+            l.line.isEmpty() -> Text("Pas de paroles pour ce titre", color = Color.White.copy(alpha = 0.7f),
+                fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
+            else -> {
+                val synced = l.synced && l.line.any { it.start != null }
+                val current = if (synced) l.line.indexOfLast { (it.start ?: Long.MAX_VALUE) <= now + 150 } else -1
+                val list = androidx.compose.foundation.lazy.rememberLazyListState()
+                LaunchedEffect(current) {
+                    if (current >= 0) list.animateScrollToItem(maxOf(0, current - 2))
+                }
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 24.dp)) {
+                    itemsIndexed(l.line) { i, line ->
+                        val active = !synced || i == current
+                        Text(
+                            line.value.ifEmpty { "♪" },
+                            color = Color.White.copy(alpha = if (active) 1f else if (i < current) 0.35f else 0.5f),
+                            fontSize = if (synced) 26.sp else 20.sp, fontWeight = FontWeight.Bold, lineHeight = if (synced) 32.sp else 28.sp,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = if (synced) 10.dp else 4.dp)
+                                .then(if (synced && line.start != null) Modifier.clickableNoRipple { ctx.player.seekTo(line.start) } else Modifier),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
