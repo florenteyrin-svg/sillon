@@ -147,11 +147,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         val (edge, deep) = coverColors(art)
         val top by androidx.compose.animation.animateColorAsState(edge, androidx.compose.animation.core.tween(600), label = "top")
         val bottom by androidx.compose.animation.animateColorAsState(deep, androidx.compose.animation.core.tween(600), label = "bottom")
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to top, 1f to bottom)))
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.42f to top, 1f to bottom)))
 
         Column(Modifier.fillMaxSize()) {
             if (!showQueue && !showLyrics) Box(
-                Modifier.fillMaxWidth().weight(1f)
+                // The cover in its own square format, across the top
+                Modifier.fillMaxWidth().aspectRatio(1f)
                     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
@@ -184,7 +185,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
                 // The cover opens the album, like Apple Music
                 if (t != null) Box(Modifier.fillMaxSize().clickableNoRipple { ctx.showAlbumOf(t) })
-            } else Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
+            }
+            if (!showQueue && !showLyrics) Spacer(Modifier.weight(1f))
+            else Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
                 Spacer(Modifier.statusBarsPadding().height(40.dp))
                 if (t == null) Spacer(Modifier.weight(1f))
                 else if (showLyrics) LyricsView(t.id, s.positionMs, s.isPlaying, Modifier.weight(1f))
