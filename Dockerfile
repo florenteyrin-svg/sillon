@@ -95,7 +95,8 @@ COPY docker/start.sh /start.sh
 RUN MP4Box -version 2>&1 | grep -q 'GPAC version' \
   && command -v ffmpeg && command -v ffprobe \
   && node --version \
-  && /usr/local/bin/sillon --help >/dev/null 2>&1; rc=0; apple-music-dl --help >/dev/null 2>&1 || rc=$?; [ "$rc" != "127" ]
+  && test -x /usr/local/bin/sillon && test -x /app/supervisor \
+  && { rc=0; timeout 10 apple-music-dl --help >/dev/null 2>&1 || rc=$?; [ "$rc" != "127" ]; }
 
 ENV SILLON_MUSIC_DIR=/music \
     SILLON_DATA_DIR=/data \
