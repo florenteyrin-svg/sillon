@@ -148,7 +148,8 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                     }
                 },
             ) { padding ->
-                NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+                // Only the bottom bars: each screen handles the status bar itself, so photos can run up under it
+                NavHost(nav, startDestination = "home", modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
                     composable("home") { HomeScreen() }
                     composable("library") { LibraryScreen() }
                     composable("search") { SearchScreen() }
