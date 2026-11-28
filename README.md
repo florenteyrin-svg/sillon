@@ -28,6 +28,9 @@ Serveur de musique auto-hébergé, simple et rapide, avec son appli Android (à 
 
 ## Installation (ZimaOS ou tout Linux avec Docker)
 
+**Un seul conteneur** : Sillon, à la carte et sa connexion Apple, dans une image toute prête
+(`ghcr.io/florenteyrin-svg/sillon`). Rien n'est construit sur le serveur.
+
 1. Récupère le projet dans le dossier où tu ranges tes compose :
    ```bash
    git clone https://github.com/florenteyrin-svg/sillon.git
@@ -41,22 +44,19 @@ Serveur de musique auto-hébergé, simple et rapide, avec son appli Android (à 
      et les réglages).
    - `SILLON_ADMIN_PASSWORD` : le mot de passe de ton compte Sillon.
    - `ALACARTE_USER` / `ALACARTE_PASSWORD` : ton compte à la carte.
-3. Si à la carte tourne déjà dans une autre pile Docker, arrête-la (mêmes noms et même port) :
-   ```bash
-   cd /chemin/de/ton/ancien/alacarte && docker compose down
-   ```
-4. Lance :
+3. Lance :
    ```bash
    docker compose up -d
    ```
-   L'image de Sillon est téléchargée toute prête. À la carte est construit depuis le dossier
-   `alacarte/` (quelques minutes la première fois).
 
 Mettre à jour :
 
 ```bash
-docker compose pull && docker compose up -d --build
+docker compose pull && docker compose up -d --remove-orphans
 ```
+
+La connexion Apple, les téléchargements et les réglages d'à la carte se gèrent depuis l'appli
+(Bibliothèque › À la carte) : sa page web n'est plus nécessaire.
 
 ### Nginx Proxy Manager : un seul domaine
 
