@@ -4,6 +4,7 @@ package alacarte
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,7 +26,7 @@ func New(base, user, pass string) *Client {
 	if base == "" {
 		return nil
 	}
-	return &Client{base: strings.TrimRight(base, "/"), user: user, pass: pass, http: &http.Client{Timeout: 20 * time.Second}}
+	return &Client{base: strings.TrimRight(base, "/"), user: user, pass: pass, http: &http.Client{}}
 }
 
 type Error struct {
@@ -40,7 +41,9 @@ func (c *Client) login() error {
 	req, _ := http.NewRequest("POST", c.base+"/api/auth/login", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", c.base) // à la carte refuses state-changing requests from another origin
-	resp, err := c.http.Do(req)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	resp, err := c.http.Do(req.WithContext(ctx))
 	if err != nil {
 		return err
 	}
@@ -69,36 +72,52 @@ func readError(resp *http.Response) error {
 
 // Do sends a request and decodes the JSON answer into out (when not nil). It signs in again once on 401.
 func (c *Client) Do(method, path string, in, out any) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	return c.DoTimeout(20*time.Second, method, path, in, out)
+}
+
+// DoTimeout is Do with its own time limit (a big playlist takes à la carte a while to read from Apple).
+// Only signing in is done one at a time: a long call never holds up the others.
+func (c *Client) DoTimeout(timeout time.Duration, method, path string, in, out any) error {
 	for attempt := 0; attempt < 2; attempt++ {
+		c.mu.Lock()
 		if c.cookie == "" && c.user != "" {
 			if err := c.login(); err != nil {
+				c.mu.Unlock()
 				return err
 			}
 		}
+		cookie := c.cookie
+		c.mu.Unlock()
 		var body io.Reader
 		if in != nil {
 			b, _ := json.Marshal(in)
 			body = bytes.NewReader(b)
 		}
-		req, _ := http.NewRequest(method, c.base+path, body)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		req, _ := http.NewRequestWithContext(ctx, method, c.base+path, body)
 		if in != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
 		req.Header.Set("Origin", c.base)
-		if c.cookie != "" {
-			req.Header.Set("Cookie", c.cookie)
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {
+			cancel()
 			return err
 		}
 		if resp.StatusCode == 401 && attempt == 0 {
 			resp.Body.Close()
-			c.cookie = ""
+			cancel()
+			c.mu.Lock()
+			if c.cookie == cookie {
+				c.cookie = ""
+			}
+			c.mu.Unlock()
 			continue
 		}
+		defer cancel()
 		defer resp.Body.Close()
 		if resp.StatusCode >= 300 {
 			return readError(resp)
@@ -135,7 +154,7 @@ func (c *Client) TopSongs(appleID string, limit int) (map[string]any, error) {
 // Discover gives Apple Music's charts and mood playlists (the Apple Music tab's home).
 func (c *Client) Discover() (map[string]any, error) {
 	var out map[string]any
-	return out, c.Do("GET", "/api/discover", nil, &out)
+	return out, c.DoTimeout(2*time.Minute, "GET", "/api/discover", nil, &out)
 }
 
 // Playlist gives an Apple Music playlist with its songs.
@@ -159,15 +178,15 @@ func (c *Client) Download(kind, id, albumID string) (map[string]any, error) {
 	var out map[string]any
 	switch kind {
 	case "album":
-		return out, c.Do("POST", "/api/download", map[string]any{"albumId": id}, &out)
+		return out, c.DoTimeout(3*time.Minute, "POST", "/api/download", map[string]any{"albumId": id}, &out)
 	case "song":
 		body := map[string]any{"songId": id}
 		if albumID != "" {
 			body["albumId"] = albumID
 		}
-		return out, c.Do("POST", "/api/download/song", body, &out)
+		return out, c.DoTimeout(3*time.Minute, "POST", "/api/download/song", body, &out)
 	case "playlist":
-		return out, c.Do("POST", "/api/download/playlist", map[string]any{"playlistId": id}, &out)
+		return out, c.DoTimeout(5*time.Minute, "POST", "/api/download/playlist", map[string]any{"playlistId": id}, &out)
 	}
 	return nil, fmt.Errorf("unknown download type %q", kind)
 }

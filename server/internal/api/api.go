@@ -339,18 +339,35 @@ func (a *API) catalogDownload(w http.ResponseWriter, r *http.Request, u *db.User
 		jsonError(w, 400, "type and id are required")
 		return
 	}
-	res, err := a.Alacarte.Download(body.Type, body.ID, body.AlbumID)
-	if err != nil {
-		alacarteError(w, err)
-		return
+	// À la carte reads a whole playlist from Apple before answering, which can take minutes: past 20 s the app
+	// is told it is launched and the rest goes on here (the queue shows it, or its failure)
+	type result struct {
+		res map[string]any
+		err error
 	}
-	// The library copy replaces the listening copy
-	if body.Type == "song" && a.Cache != nil && streamcache.ValidID(body.ID) {
-		a.Cache.Remove(body.ID)
+	done := make(chan result, 1)
+	go func() {
+		res, err := a.Alacarte.Download(body.Type, body.ID, body.AlbumID)
+		if err != nil {
+			log.Printf("download %s %s: %v", body.Type, body.ID, err)
+		} else if body.Type == "song" && a.Cache != nil && streamcache.ValidID(body.ID) {
+			a.Cache.Remove(body.ID) // the library copy replaces the listening copy
+		}
+		go a.pollJobs()
+		done <- result{res, err}
+	}()
+	select {
+	case d := <-done:
+		if d.err != nil {
+			alacarteError(w, d.err)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		writeJSON(w, d.res)
+	case <-time.After(20 * time.Second):
+		w.WriteHeader(http.StatusAccepted)
+		writeJSON(w, map[string]any{"ok": true, "pending": true})
 	}
-	go a.pollJobs()
-	w.WriteHeader(http.StatusAccepted)
-	writeJSON(w, res)
 }
 
 func (a *API) catalogJobs(w http.ResponseWriter, r *http.Request, u *db.User) {
