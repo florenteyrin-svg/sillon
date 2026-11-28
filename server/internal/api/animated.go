@@ -51,8 +51,11 @@ func (a *API) playableAnimated(full string) (string, error) {
 	if _, err := os.Stat(out); err == nil {
 		return out, nil
 	}
-	codec, w, h := probeVideo(full)
-	if codec == "h264" && w > 0 && w <= animatedMaxSide && h <= animatedMaxSide {
+	codec, w, h, pix, profile := probeVideo(full)
+	album := filepath.Base(filepath.Dir(filepath.Dir(full)))
+	// Plain 8-bit 4:2:0 H.264 of a sensible size: the only kind every phone decodes
+	if codec == "h264" && pix == "yuv420p" && w > 0 && w <= animatedMaxSide && h <= animatedMaxSide {
+		log.Printf("animated cover: %s served as is (%s %s %s %dx%d)", album, codec, profile, pix, w, h)
 		animatedMu.Lock()
 		animatedOK[key] = true
 		animatedMu.Unlock()
@@ -71,27 +74,38 @@ func (a *API) playableAnimated(full string) (string, error) {
 		os.Remove(tmp)
 		return "", fmt.Errorf("ffmpeg: %v %s", err, msg)
 	}
-	log.Printf("animated cover: %s (%s %dx%d) made playable everywhere", filepath.Base(filepath.Dir(filepath.Dir(full))), codec, w, h)
+	log.Printf("animated cover: %s (%s %s %s %dx%d) made playable everywhere", album, codec, profile, pix, w, h)
 	return out, os.Rename(tmp, out)
 }
 
-func probeVideo(full string) (codec string, w, h int) {
+func probeVideo(full string) (codec string, w, h int, pix, profile string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	b, err := exec.CommandContext(ctx, "ffprobe", "-v", "quiet", "-print_format", "json", "-select_streams", "v:0",
-		"-show_entries", "stream=codec_name,width,height", full).Output()
+		"-show_entries", "stream=codec_name,width,height,pix_fmt,profile", full).Output()
 	if err != nil {
-		return "", 0, 0
+		return "", 0, 0, "", ""
 	}
 	var p struct {
 		Streams []struct {
 			Codec  string `json:"codec_name"`
 			Width  int    `json:"width"`
 			Height int    `json:"height"`
+			Pix    string `json:"pix_fmt"`
+			Prof   string `json:"profile"`
 		} `json:"streams"`
 	}
 	if json.Unmarshal(b, &p) != nil || len(p.Streams) == 0 {
-		return "", 0, 0
+		return "", 0, 0, "", ""
 	}
-	return p.Streams[0].Codec, p.Streams[0].Width, p.Streams[0].Height
+	v := p.Streams[0]
+	return v.Codec, v.Width, v.Height, v.Pix, v.Prof
+}
+
+var noAnimLogged sync.Map
+
+// loggedNoAnim is true the first time an id without animated cover is asked (logged once).
+func (a *API) loggedNoAnim(id string) bool {
+	_, seen := noAnimLogged.LoadOrStore(id, true)
+	return !seen
 }
