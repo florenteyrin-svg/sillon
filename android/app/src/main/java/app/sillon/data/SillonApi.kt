@@ -71,6 +71,8 @@ class SillonApi(private val settings: Settings) {
     /** The artist's photo (from Apple Music, kept by the server); 404 when there is none. */
     fun artistImageUrl(id: String): String = withKey("$base/api/artist-image/$id".toHttpUrl().newBuilder())
 
+    fun artistLogoUrl(id: String): String = withKey("$base/api/artist-logo/$id".toHttpUrl().newBuilder())
+
     fun animatedCoverUrl(id: String): String = withKey("$base/api/animated-cover/$id".toHttpUrl().newBuilder())
 
     // ---- Subsonic ----

@@ -27,3 +27,7 @@
   `album.animatedVideo`, l'adresse de la pochette animée d'Apple (playlist HLS), ou `null`.
 - **Photo des artistes dans la recherche** (pour Sillon) : `GET /api/search` renvoie aussi
   `artworkTemplate` pour chaque artiste.
+
+## Logo et grande photo des artistes (Sillon)
+- `lib/appleApi.mjs` : `getArtistArtwork` (artiste avec `extend=editorialArtwork,…`).
+- `routes/artist.mjs` : `GET /api/artist/:id/artwork` → `{ logos, hero, keys }` ; tout visuel dont le nom contient « logo » est proposé comme logo.

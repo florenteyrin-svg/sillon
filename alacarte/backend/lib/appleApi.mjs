@@ -249,6 +249,18 @@ export async function getArtist({ storefront, id, language = 'en-US' }) {
   return apiGet(url, { language })
 }
 
+// Sillon: an artist's editorial artwork (big photo, stylised logo of the name), not cached
+export async function getArtistArtwork({ storefront, id, language = 'en-US' }) {
+  const get = (extend) => apiGet(`${BASE}/${encodeURIComponent(storefront)}/artists/${encodeURIComponent(id)}?${
+    new URLSearchParams({ extend, l: language }).toString()}`, { language })
+  try {
+    return await get('editorialArtwork,editorialVideo,artistLogo,logo')
+  } catch (err) {
+    if (!/Apple API 400/.test(String(err?.message))) throw err
+    return get('editorialArtwork,editorialVideo') // names Apple does not know are refused
+  }
+}
+
 export async function getPlaylist({ storefront, id, language = 'en-US' }) {
   const qs = new URLSearchParams({
     include: 'tracks',

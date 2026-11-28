@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -59,10 +60,15 @@ fun HomeScreen() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)) {
-                Text(SimpleDateFormat("EEEE d MMMM", Locale.FRENCH).format(Date()).uppercase(), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Écouter", style = MaterialTheme.typography.displaySmall)
+            Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text(SimpleDateFormat("EEEE d MMMM", Locale.FRENCH).format(Date()).uppercase(), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Écouter", style = MaterialTheme.typography.displaySmall)
+                }
+                androidx.compose.material3.IconButton(onClick = { ctx.nav.navigate("settings") }) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.Settings, "Réglages", modifier = Modifier.size(28.dp))
+                }
             }
         }
         val current = player.current

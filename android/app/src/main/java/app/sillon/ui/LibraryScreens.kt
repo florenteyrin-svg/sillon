@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -89,8 +91,6 @@ fun LibraryScreen() {
     val ctx = LocalApp.current
     val status by cached("library-status", LibraryStatus.serializer()) { ctx.api.status() }
     val newest by cached("home-newest", ListSerializer(Album.serializer())) { ctx.api.albumList("newest", 20) }
-    var showImport by remember { mutableStateOf(false) }
-    if (showImport) JellyfinImportDialog { showImport = false }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             val s = status
@@ -102,8 +102,6 @@ fun LibraryScreen() {
             NavRow("Favoris") { ctx.openPlaylist(app.sillon.data.FAVORITES_ID) }
             NavRow("Albums préférés") { ctx.nav.navigate("favorite-albums") }
             NavRow("Sur le téléphone") { ctx.nav.navigate("offline") }
-            NavRow("À la carte : téléchargements et réglages") { ctx.nav.navigate("alacarte") }
-            NavRow("Importer de Jellyfin (favoris et écoutes)") { showImport = true }
             Spacer(Modifier.height(16.dp))
             SectionTitle("Ajoutés récemment")
         }
@@ -447,9 +445,39 @@ private fun ArtistHeader(id: String, name: String, subtitle: String) {
         IconButton(onClick = { ctx.nav.popBackStack() }, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = androidx.compose.ui.graphics.Color.White)
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Text(name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, maxLines = 2)
+        // Like Apple Music: the artist's own logo (stylised name) when Apple has one, else the name written
+        var logo by remember(id) { mutableStateOf(false) }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalAlignment = if (logo) Alignment.CenterHorizontally else Alignment.Start) {
+            coil3.compose.AsyncImage(
+                ctx.api.artistLogoUrl(id), name, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onSuccess = { logo = true }, onError = { logo = false },
+                modifier = if (logo) Modifier.fillMaxWidth(0.8f).heightIn(max = 110.dp).padding(bottom = 6.dp) else Modifier.size(1.dp),
+            )
+            if (!logo) Text(name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, maxLines = 2)
             Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Réglages, opened from the gear on the Écouter page. */
+@Composable
+fun SettingsScreen() {
+    val ctx = LocalApp.current
+    var showImport by remember { mutableStateOf(false) }
+    if (showImport) JellyfinImportDialog { showImport = false }
+    val version = remember {
+        runCatching { ctx.app.packageManager.getPackageInfo(ctx.app.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            BackBar()
+            ScreenTitle("Réglages", null)
+            NavRow("À la carte : téléchargements et compte Apple") { ctx.nav.navigate("alacarte") }
+            NavRow("Importer de Jellyfin (favoris et écoutes)") { showImport = true }
+            Spacer(Modifier.height(24.dp))
+            Text("Serveur : ${ctx.app.settings.serverUrl}\nCompte : ${ctx.app.settings.userName}\nSillon $version",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
         }
     }
 }
