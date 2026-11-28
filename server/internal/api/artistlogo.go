@@ -123,24 +123,41 @@ func (a *API) fetchArtistLogo(id, dir, dest string) error {
 	hc := &http.Client{Timeout: 30 * time.Second}
 	var resp *http.Response
 	var tried []string
+	// Apple's newer addresses end in a fixed ".jpg": asked as ".png" instead, to keep the transparency
+	tmpl := l.URL
+	if !strings.Contains(tmpl, "{f}") {
+		if i := strings.LastIndex(tmpl, "."); i > strings.LastIndex(tmpl, "/") {
+			tmpl = tmpl[:i] + ".{f}"
+		}
+	}
 	crops := []string{""}
-	if strings.Contains(l.URL, "{c}") {
+	if strings.Contains(tmpl, "{c}") {
 		crops = []string{"bb", "", "sr"}
 	}
+	hosts := []string{"", "is2-ssl", "is4-ssl", "is5-ssl"} // the same picture on Apple's other image servers
 try:
-	for _, c := range crops {
-		for _, f := range []string{"png", "webp"} {
-			src := strings.NewReplacer("{w}", fmt.Sprint(int(w)), "{h}", fmt.Sprint(int(h)), "{f}", f, "{c}", c).Replace(l.URL)
-			r, err := hc.Get(src)
-			if err != nil {
-				return err
+	for _, host := range hosts {
+		for _, c := range crops {
+			for _, f := range []string{"png", "webp", "jpg"} {
+				src := strings.NewReplacer("{w}", fmt.Sprint(int(w)), "{h}", fmt.Sprint(int(h)), "{f}", f, "{c}", c).Replace(tmpl)
+				if host != "" {
+					src = strings.Replace(src, "://is1-ssl.", "://"+host+".", 1)
+				}
+				req, _ := http.NewRequest("GET", src, nil)
+				req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")
+				req.Header.Set("Accept", "image/avif,image/webp,image/png,image/*,*/*;q=0.8")
+				r, err := hc.Do(req)
+				if err != nil {
+					return err
+				}
+				if r.StatusCode == 200 {
+					resp = r
+					break try
+				}
+				body, _ := io.ReadAll(io.LimitReader(r.Body, 200))
+				r.Body.Close()
+				tried = append(tried, fmt.Sprintf("%s → %d %s", src, r.StatusCode, strings.TrimSpace(string(body))))
 			}
-			if r.StatusCode == 200 {
-				resp = r
-				break try
-			}
-			r.Body.Close()
-			tried = append(tried, fmt.Sprintf("%s → %d", src, r.StatusCode))
 		}
 	}
 	if resp == nil {
