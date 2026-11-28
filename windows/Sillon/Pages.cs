@@ -1,0 +1,490 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using static Sillon.Ui;
+
+namespace Sillon;
+
+/// <summary>The pages of the main window. Each one loads what it needs from the server, then shows it.</summary>
+public static class Pages
+{
+    static MainWindow Main => (MainWindow)Application.Current.MainWindow;
+    static Api Api => App.Api;
+    static Player Player => App.Player;
+
+    // ---- building blocks ----
+
+    static StackPanel PageBody() => new() { Margin = new Thickness(32, 24, 32, 32) };
+
+    static UIElement Header(string title, string? subtitle = null, bool back = true)
+    {
+        var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
+        if (back) sp.Children.Add(BackButton());
+        sp.Children.Add(T(title, 30, Text, FontWeights.Bold));
+        if (subtitle != null) sp.Children.Add(T(subtitle, 14, Dim));
+        return sp;
+    }
+
+    static UIElement BackButton()
+    {
+        var b = IconBtn(GBack, Main.Back, "Retour", 16, Accent);
+        b.HorizontalAlignment = HorizontalAlignment.Left;
+        b.Margin = new Thickness(-8, 0, 0, 6);
+        return b;
+    }
+
+    static TextBlock Section(string text)
+    {
+        var t = T(text, 20, Text, FontWeights.Bold);
+        t.Margin = new Thickness(0, 22, 0, 10);
+        return t;
+    }
+
+    public static FrameworkElement AlbumTile(string title, string? subtitle, string? art, string? quality, Action onClick, double size = 170)
+    {
+        var sp = new StackPanel { Width = size };
+        sp.Children.Add(Img(art, size, 8));
+        var t = T(title, 13, QualityBrush(quality), FontWeights.SemiBold);
+        t.Margin = new Thickness(0, 6, 0, 0);
+        sp.Children.Add(t);
+        if (subtitle != null) sp.Children.Add(T(subtitle, 12, Dim));
+        var c = Clickable(sp, onClick, 10, new Thickness(6));
+        c.Margin = new Thickness(0, 0, 8, 8);
+        return c;
+    }
+
+    static WrapPanel Grid() => new() { Orientation = Orientation.Horizontal };
+
+    static UIElement Row(IEnumerable<UIElement> items)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var i in items) sp.Children.Add(i);
+        return HScroll(sp);
+    }
+
+    /// <summary>A song in a list: tap plays the list from it; right click for the rest.</summary>
+    public static FrameworkElement TrackRow(Track t, int? number, Action play, Action? download = null)
+    {
+        var playing = Player.Current?.Id == t.Id;
+        UIElement lead = number != null
+            ? new TextBlock { Text = number > 0 ? number.ToString() : "", Width = 28, Foreground = Dim, FontSize = 13, VerticalAlignment = VerticalAlignment.Center }
+            : Img(Api.ArtFor(t, 120), 40, 5);
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        info.Children.Add(T(t.Title, 14, playing ? Accent : QualityBrush(t.Quality), FontWeights.Medium));
+        info.Children.Add(T(t.IsCatalog ? $"{t.Artist} · Apple Music" : t.Artist, 12, Dim));
+        var dur = T(t.Duration > 0 ? Time(t.Duration) : "", 12, Dim);
+        dur.VerticalAlignment = VerticalAlignment.Center;
+        dur.Margin = new Thickness(12, 0, 8, 0);
+        UIElement end = download != null ? IconBtn(GServer, download, "Télécharger sur le serveur", 15, Accent) : new Border();
+        var g = Columns((lead, Auto), (info, Star), (dur, Auto), (end, Auto));
+        var row = Clickable(g, play, 6, new Thickness(8, 5, 8, 5));
+        row.ContextMenu = TrackMenu(t);
+        return row;
+    }
+
+    public static ContextMenu TrackMenu(Track t)
+    {
+        var m = new ContextMenu();
+        void Add(string label, Action a) { var i = new MenuItem { Header = label }; i.Click += (_, _) => a(); m.Items.Add(i); }
+        Add("Lire ensuite", () => { Player.PlayNext(t); Main.Toast("Lira ensuite : " + t.Title); });
+        Add("Ajouter à la file d'attente", () => { Player.AddToQueue(t); Main.Toast("Ajouté à la file : " + t.Title); });
+        if (!t.IsCatalog)
+        {
+            if (!string.IsNullOrEmpty(t.AlbumId)) Add("Aller à l'album", () => Main.Navigate(() => Album(t.AlbumId)));
+            Add("Aller à l'artiste", () => Main.Navigate(async () =>
+            {
+                var id = string.IsNullOrEmpty(t.ArtistId) ? (await Api.Song(t.Id)).ArtistId : t.ArtistId;
+                return await Artist(id);
+            }));
+            Add(Main.Favorites.Contains(t.Id) ? "Retirer des Favoris" : "Ajouter aux Favoris", () => _ = Main.ToggleFavorite(t.Id, false));
+        }
+        else if (!string.IsNullOrEmpty(t.AlbumId)) Add("Voir l'album sur Apple Music", () => Main.Navigate(() => CatalogAlbum(t.AlbumId)));
+        return m;
+    }
+
+    static UIElement PlayButtons(List<Track> tracks)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 12) };
+        sp.Children.Add(Pill("Lecture", () => Player.PlayList(tracks), true, GPlay));
+        var s = Pill("Aléatoire", () => Player.PlayList(tracks, 0, true), false, GShuffle);
+        s.Margin = new Thickness(10, 0, 0, 0);
+        sp.Children.Add(s);
+        return sp;
+    }
+
+    static UIElement Tracks(List<Track> tracks, bool numbers = false, List<int>? nums = null)
+    {
+        var sp = new StackPanel();
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            var idx = i;
+            sp.Children.Add(TrackRow(tracks[i], numbers ? nums?[i] ?? i + 1 : null, () => Player.PlayList(tracks, idx)));
+        }
+        return sp;
+    }
+
+    // ---- pages ----
+
+    public static async Task<UIElement> Home()
+    {
+        var body = PageBody();
+        body.Children.Add(T(DateTime.Now.ToString("dddd d MMMM", new System.Globalization.CultureInfo("fr-FR")).ToUpper(), 12, Dim));
+        body.Children.Add(T("Écouter", 34, Text, FontWeights.Bold));
+
+        var recentTask = Api.Recent(30);
+        var topTask = Safe(() => Api.Playlist("pl-plus-ecoutes"));
+        var playlistsTask = Api.Playlists();
+        var newestTask = Api.AlbumList("newest", 24);
+
+        var recent = await recentTask;
+        if (recent.Count > 0)
+        {
+            body.Children.Add(Section("Récemment écoutés"));
+            var tracks = recent.Select(r => r.Kind == "catalog"
+                ? new Track { Id = "apple:" + r.Id, Title = r.Title, Artist = r.Artist, Album = r.Album, AlbumId = r.AlbumId ?? "", Artwork = Api.AppleArtwork(r.Artwork, 300), Duration = (int)r.Duration }
+                : new Track { Id = r.Id, Title = r.Title, Artist = r.Artist, Album = r.Album, AlbumId = r.AlbumId ?? "", Duration = (int)r.Duration, Quality = r.Quality ?? "" }).ToList();
+            body.Children.Add(Row(tracks.Select((t, i) => AlbumTile(t.Title, t.IsCatalog ? "Apple Music · " + t.Artist : t.Artist, Api.ArtFor(t, 300), t.Quality, () => Player.PlayList(tracks, i), 150))));
+        }
+        var top = await topTask;
+        if (top != null && top.Entry.Count > 0)
+        {
+            var row = Columns((Section("Les plus écoutés"), Star), (Btn(T("Tout voir", 13, Accent), () => Main.Navigate(() => Playlist("pl-plus-ecoutes"))), Auto));
+            body.Children.Add(row);
+            var tracks = top.Entry.Select(s => s.ToTrack()).ToList();
+            body.Children.Add(Row(tracks.Take(20).Select((t, i) => AlbumTile(t.Title, t.Artist, Api.ArtFor(t, 300), t.Quality, () => Player.PlayList(tracks, i), 150))));
+        }
+        var pls = await playlistsTask;
+        if (pls.Count > 0)
+        {
+            body.Children.Add(Section("Playlists"));
+            body.Children.Add(Row(pls.Select(p => AlbumTile(p.Name, $"{p.SongCount} titres", Api.CoverUrl(p.Id, 300), null, () => Main.Navigate(() => Playlist(p.Id)), 150))));
+        }
+        var newest = await newestTask;
+        if (newest.Count > 0)
+        {
+            body.Children.Add(Section("Ajouts récents"));
+            var g = Grid();
+            foreach (var a in newest) g.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id))));
+            body.Children.Add(g);
+        }
+        return Scroll(body);
+    }
+
+    static async Task<T?> Safe<T>(Func<Task<T>> f) where T : class { try { return await f(); } catch { return null; } }
+
+    public static async Task<UIElement> Playlists()
+    {
+        var pls = await Api.Playlists();
+        var body = PageBody();
+        body.Children.Add(Header("Playlists", $"{pls.Count} playlists", back: false));
+        var g = Grid();
+        foreach (var p in pls) g.Children.Add(AlbumTile(p.Name, p.Smart ? $"Intelligente · {p.SongCount} titres" : $"{p.SongCount} titres", Api.CoverUrl(p.Id, 300), null, () => Main.Navigate(() => Playlist(p.Id))));
+        body.Children.Add(g);
+        return Scroll(body);
+    }
+
+    public static async Task<UIElement> Albums()
+    {
+        var all = new List<Album>();
+        for (var offset = 0; ; offset += 500)
+        {
+            var page = await Api.AlbumList("alphabeticalByName", 500, offset);
+            all.AddRange(page);
+            if (page.Count < 500) break;
+        }
+        return AlbumGrid("Albums", all, back: false);
+    }
+
+    public static async Task<UIElement> FavoriteAlbums() => AlbumGrid("Albums préférés", await Api.StarredAlbums(), back: false,
+        empty: "Clique sur le cœur d'un album pour l'ajouter ici");
+
+    /// <summary>Albums by rows of tiles in a virtualized list, so thousands of albums scroll smoothly.</summary>
+    static UIElement AlbumGrid(string title, List<Album> albums, bool back, string? empty = null)
+    {
+        var list = new ListBox
+        {
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(24, 0, 24, 24),
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+        };
+        VirtualizingPanel.SetIsVirtualizing(list, true);
+        VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+        ScrollViewer.SetCanContentScroll(list, true);
+        list.ItemContainerStyle = PlainItem();
+        var header = Header(title, $"{albums.Count} albums", back);
+        ((FrameworkElement)header).Margin = new Thickness(8, 24, 0, 12);
+        void Fill()
+        {
+            list.Items.Clear();
+            list.Items.Add(header);
+            if (albums.Count == 0 && empty != null) list.Items.Add(T(empty, 14, Dim));
+            var per = Math.Max(1, (int)((list.ActualWidth - 60) / 190));
+            for (var i = 0; i < albums.Count; i += per)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                foreach (var a in albums.Skip(i).Take(per))
+                    row.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id))));
+                list.Items.Add(row);
+            }
+        }
+        var lastPer = 0;
+        list.SizeChanged += (_, _) =>
+        {
+            var per = Math.Max(1, (int)((list.ActualWidth - 60) / 190));
+            if (per != lastPer) { lastPer = per; Fill(); }
+        };
+        return list;
+    }
+
+    public static Style PlainItem()
+    {
+        var s = new Style(typeof(ListBoxItem));
+        var t = new ControlTemplate(typeof(ListBoxItem));
+        t.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
+        s.Setters.Add(new Setter(Control.TemplateProperty, t));
+        s.Setters.Add(new Setter(UIElement.FocusableProperty, false));
+        return s;
+    }
+
+    public static async Task<UIElement> Artists()
+    {
+        var artists = (await Api.Artists()).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var list = new ListBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(24, 0, 24, 24) };
+        VirtualizingPanel.SetIsVirtualizing(list, true);
+        VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+        list.ItemContainerStyle = PlainItem();
+        var header = (FrameworkElement)Header("Artistes", $"{artists.Count} artistes", back: false);
+        header.Margin = new Thickness(8, 24, 0, 12);
+        list.Items.Add(header);
+        foreach (var a in artists)
+        {
+            var row = Columns((T(a.Name, 15), Star), (T(a.AlbumCount > 0 ? $"{a.AlbumCount} albums" : "", 12, Dim), Auto));
+            list.Items.Add(Clickable(row, () => Main.Navigate(() => Artist(a.Id)), 6, new Thickness(10, 9, 10, 9)));
+        }
+        return list;
+    }
+
+    public static async Task<UIElement> Songs()
+    {
+        var body = PageBody();
+        body.Children.Add(Header("Titres", null, back: false));
+        var songs = new List<Track>();
+        var list = new StackPanel();
+        body.Children.Add(PlayButtonsLazy(songs));
+        body.Children.Add(list);
+        Button? more = null;
+        async Task LoadMore()
+        {
+            var page = await Api.AllSongs(300, songs.Count);
+            var start = songs.Count;
+            songs.AddRange(page.Select(s => s.ToTrack()));
+            for (var i = start; i < songs.Count; i++)
+            {
+                var idx = i;
+                list.Children.Add(TrackRow(songs[i], null, () => Player.PlayList(songs, idx)));
+            }
+            if (more != null) more.Visibility = page.Count < 300 ? Visibility.Collapsed : Visibility.Visible;
+        }
+        more = Pill("Afficher plus", () => _ = LoadMore());
+        more.HorizontalAlignment = HorizontalAlignment.Left;
+        more.Margin = new Thickness(0, 12, 0, 0);
+        await LoadMore();
+        body.Children.Add(more);
+        return Scroll(body);
+    }
+
+    static UIElement PlayButtonsLazy(List<Track> tracks)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        // Shuffle over the whole library: a random selection from the server
+        sp.Children.Add(Pill("Aléatoire sur toute la bibliothèque", async () =>
+        {
+            try { Player.PlayList((await Api.RandomSongs(300)).Select(s => s.ToTrack()).ToList()); }
+            catch (Exception e) { Main.Toast(e.Message); }
+        }, true, GShuffle));
+        return sp;
+    }
+
+    public static async Task<UIElement> Playlist(string id)
+    {
+        var p = await Api.Playlist(id);
+        var tracks = p.Entry.Select(s => s.ToTrack()).ToList();
+        var body = PageBody();
+        body.Children.Add(BackButton());
+        var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
+        head.Children.Add(T(p.Smart ? "PLAYLIST INTELLIGENTE" : "PLAYLIST", 12, Dim, FontWeights.SemiBold));
+        head.Children.Add(T(p.Name, 30, Text, FontWeights.Bold));
+        head.Children.Add(T($"{tracks.Count} titres · {Time(p.Duration)}", 14, Dim));
+        head.Children.Add(PlayButtons(tracks));
+        body.Children.Add(Columns((Img(Api.CoverUrl(p.Id, 500), 200, 10), Auto), (head, Star)));
+        body.Children.Add(new Border { Height = 12 });
+        body.Children.Add(Tracks(tracks));
+        return Scroll(body);
+    }
+
+    public static async Task<UIElement> Album(string id)
+    {
+        var a = await Api.Album(id);
+        var tracks = a.Song.Select(s => s.ToTrack()).ToList();
+        var body = PageBody();
+        body.Children.Add(BackButton());
+        var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
+        head.Children.Add(T(a.Name, 30, QualityBrush(a.Quality), FontWeights.Bold, wrap: true));
+        var artist = T(a.Artist, 18, Accent, FontWeights.SemiBold);
+        artist.Cursor = Cursors.Hand;
+        artist.MouseLeftButtonUp += (_, _) => Main.Navigate(() => Artist(a.ArtistId));
+        head.Children.Add(artist);
+        var meta = new StackPanel { Orientation = Orientation.Horizontal };
+        meta.Children.Add(T(string.Join(" · ", new[] { a.Year > 0 ? a.Year.ToString() : null, $"{a.SongCount} titres", Time(a.Duration) }.Where(x => x != null)), 14, Dim));
+        var fav = Main.FavoriteAlbums.Contains(a.Id);
+        var heart = Icon(fav ? GHeartFill : GHeart, 16, fav ? Accent : Dim);
+        var heartBtn = Btn(heart, async () =>
+        {
+            await Main.ToggleFavorite(a.Id, true);
+            var on = Main.FavoriteAlbums.Contains(a.Id);
+            heart.Text = on ? GHeartFill : GHeart;
+            heart.Foreground = on ? Accent : Dim;
+        }, "Album préféré");
+        heartBtn.Margin = new Thickness(8, -6, 0, -6);
+        meta.Children.Add(heartBtn);
+        head.Children.Add(meta);
+        head.Children.Add(PlayButtons(tracks));
+        body.Children.Add(Columns((Img(Api.CoverUrl(a.Id, 600), 220, 10), Auto), (head, Star)));
+        body.Children.Add(new Border { Height = 12 });
+        // An album plays in order: numbers instead of covers
+        body.Children.Add(Tracks(tracks, true, a.Song.Select(s => s.Track).ToList()));
+        return Scroll(body);
+    }
+
+    public static async Task<UIElement> Artist(string id)
+    {
+        var a = await Api.Artist(id);
+        var body = PageBody();
+        // Like Apple Music: the artist's photo across the top, the name over it
+        var photo = new Image { Stretch = Stretch.UniformToFill, Height = 320 };
+        var top = new Grid { Height = 320, Margin = new Thickness(-32, -24, -32, 12), ClipToBounds = true };
+        top.Children.Add(photo);
+        top.Children.Add(new Border
+        {
+            Background = new LinearGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(90, 0, 0, 0), 0), new GradientStop(Colors.Transparent, 0.3),
+                new GradientStop(Colors.Transparent, 0.55), new GradientStop(((SolidColorBrush)Bg).Color, 1),
+            }, 90),
+        });
+        var name = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 0, 0, 14) };
+        name.Children.Add(T(a.Name, 40, Text, FontWeights.Bold));
+        name.Children.Add(T($"{a.Album.Count} albums", 14, Dim));
+        top.Children.Add(name);
+        var back = BackButton();
+        ((FrameworkElement)back).Margin = new Thickness(24, 16, 0, 0);
+        ((FrameworkElement)back).VerticalAlignment = VerticalAlignment.Top;
+        top.Children.Add(back);
+        photo.ImageFailed += (_, _) => { top.Height = 170; photo.Visibility = Visibility.Collapsed; };
+        SetSource(photo, Api.ArtistImageUrl(a.Id), 1400);
+        body.Children.Add(top);
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        sp.Children.Add(Pill("Lecture", () => _ = PlayAlbums(a.Album, false), true, GPlay));
+        var shuffle = Pill("Aléatoire", () => _ = PlayAlbums(a.Album, true), false, GShuffle);
+        shuffle.Margin = new Thickness(10, 0, 0, 0);
+        sp.Children.Add(shuffle);
+        body.Children.Add(sp);
+        var g = Grid();
+        foreach (var al in a.Album) g.Children.Add(AlbumTile(al.Name, al.Year > 0 ? al.Year.ToString() : null, Api.CoverUrl(al.Id, 300), al.Quality, () => Main.Navigate(() => Album(al.Id))));
+        body.Children.Add(g);
+        return Scroll(body);
+    }
+
+    static async Task PlayAlbums(List<Album> albums, bool shuffle)
+    {
+        try
+        {
+            var all = new List<Track>();
+            foreach (var al in albums) all.AddRange((await Api.Album(al.Id)).Song.Select(s => s.ToTrack()));
+            Player.PlayList(all, 0, shuffle);
+        }
+        catch (Exception e) { Main.Toast(e.Message); }
+    }
+
+    // ---- search: the library and Apple Music ----
+
+    public static async Task<UIElement> Search(string q)
+    {
+        var libTask = Api.Search(q);
+        var catTask = Safe(() => Api.CatalogSearch(q));
+        var body = PageBody();
+        body.Children.Add(Header($"« {q} »", null, back: true));
+        var (artists, albums, songs) = await libTask;
+        body.Children.Add(Section("Ta bibliothèque"));
+        if (artists.Count + albums.Count + songs.Count == 0) body.Children.Add(T("Rien dans ta bibliothèque", 14, Dim));
+        if (artists.Count > 0)
+        {
+            var wp = Grid();
+            foreach (var a in artists) wp.Children.Add(Clickable(T(a.Name, 15, Text, FontWeights.SemiBold), () => Main.Navigate(() => Artist(a.Id)), 16, new Thickness(14, 8, 14, 8)));
+            body.Children.Add(wp);
+        }
+        if (albums.Count > 0) body.Children.Add(Row(albums.Select(a => AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id)), 150))));
+        var lib = songs.Select(s => s.ToTrack()).ToList();
+        body.Children.Add(Tracks(lib));
+
+        body.Children.Add(Section("Apple Music"));
+        var cat = await catTask;
+        if (cat == null) { body.Children.Add(T("Apple Music indisponible (à la carte)", 14, Dim)); return Scroll(body); }
+        if (cat.Albums.Count > 0)
+            body.Children.Add(Row(cat.Albums.Select(a => AlbumTile(a.Name, a.ArtistName, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
+                () => Main.Navigate(() => CatalogAlbum(a.Id)), 150))));
+        var ctracks = cat.Songs.Select(s => s.ToTrack()).ToList();
+        var list = new StackPanel();
+        for (var i = 0; i < ctracks.Count; i++)
+        {
+            var idx = i;
+            var s = cat.Songs[i];
+            list.Children.Add(TrackRow(ctracks[i], null, () => Player.PlayList(ctracks, idx),
+                s.InLibrary ? null : () => _ = DownloadToServer("song", s.Id, s.AlbumId)));
+        }
+        body.Children.Add(list);
+        return Scroll(body);
+    }
+
+    static async Task DownloadToServer(string type, string id, string? albumId = null)
+    {
+        try { await Api.Download(type, id, albumId); Main.Toast("Téléchargement lancé sur le serveur : il arrivera dans ta bibliothèque"); }
+        catch (Exception e) { Main.Toast("Téléchargement impossible : " + e.Message); }
+    }
+
+    public static async Task<UIElement> CatalogAlbum(string id)
+    {
+        var a = await Api.CatalogAlbum(id) ?? throw new ApiException("Album introuvable");
+        var tracks = a.Tracks.Select(s =>
+        {
+            s.AlbumId ??= a.Id;
+            if (string.IsNullOrEmpty(s.AlbumName)) s.AlbumName = a.Name;
+            s.ArtworkTemplate ??= a.ArtworkTemplate;
+            return s.ToTrack();
+        }).ToList();
+        var body = PageBody();
+        body.Children.Add(BackButton());
+        var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
+        head.Children.Add(T("APPLE MUSIC", 12, Dim, FontWeights.SemiBold));
+        head.Children.Add(T(a.Name, 30, Text, FontWeights.Bold, wrap: true));
+        head.Children.Add(T(a.ArtistName, 18, Accent, FontWeights.SemiBold));
+        head.Children.Add(T(string.Join(" · ", new[] { a.Year, $"{tracks.Count} titres" }.Where(x => !string.IsNullOrEmpty(x))), 14, Dim));
+        var buttons = (StackPanel)PlayButtons(tracks);
+        var dl = Pill(a.InLibrary ? "Déjà dans ma bibliothèque" : "Télécharger l'album sur le serveur", () => { if (!a.InLibrary) _ = DownloadToServer("album", a.Id); }, false, GServer);
+        dl.Margin = new Thickness(10, 0, 0, 0);
+        dl.IsEnabled = !a.InLibrary;
+        buttons.Children.Add(dl);
+        head.Children.Add(buttons);
+        body.Children.Add(Columns((Img(Api.AppleArtwork(a.ArtworkTemplate, 600), 220, 10), Auto), (head, Star)));
+        body.Children.Add(new Border { Height = 12 });
+        var list = new StackPanel();
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            var idx = i;
+            var s = a.Tracks[i];
+            list.Children.Add(TrackRow(tracks[i], i + 1, () => Player.PlayList(tracks, idx), s.InLibrary ? null : () => _ = DownloadToServer("song", s.Id, a.Id)));
+        }
+        body.Children.Add(list);
+        return Scroll(body);
+    }
+}

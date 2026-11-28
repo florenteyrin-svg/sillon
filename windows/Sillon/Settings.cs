@@ -1,0 +1,46 @@
+using System.IO;
+using System.Text.Json;
+
+namespace Sillon;
+
+/// <summary>Settings kept in %APPDATA%\Sillon\settings.json (the password is never stored, only the account's key).</summary>
+public class Settings
+{
+    public string ServerUrl { get; set; } = "";
+    public string UserName { get; set; } = "";
+    public string ApiKey { get; set; } = "";
+    public string DeviceId { get; set; } = Guid.NewGuid().ToString();
+    public string MaUrl { get; set; } = "http://10.0.0.2:8095";
+    public string MaToken { get; set; } = "";
+    /// <summary>Bit-perfect: the sound card is used alone (WASAPI exclusive), the file's format sent as is.</summary>
+    public bool Exclusive { get; set; } = true;
+    public string? OutputDeviceId { get; set; }
+    public double WindowWidth { get; set; } = 1280;
+    public double WindowHeight { get; set; } = 800;
+    public List<Track> Queue { get; set; } = new();
+    public int QueueIndex { get; set; }
+    public long PositionMs { get; set; }
+
+    public bool IsSignedIn => ServerUrl.Length > 0 && ApiKey.Length > 0;
+
+    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sillon");
+    static readonly string FilePath = Path.Combine(Dir, "settings.json");
+
+    public static Settings Load()
+    {
+        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json.Options) ?? new(); }
+        catch { return new(); }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json.Options));
+            File.Move(tmp, FilePath, true);
+        }
+        catch { }
+    }
+}

@@ -1,0 +1,39 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build Sillon.exe (one file, nothing to install)
+        run: |
+          VERSION="0.1.${{ github.run_number }}"
+          dotnet publish windows/Sillon -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+            -p:Version=$VERSION -o out
+          cd out && zip -9 ../Sillon-Windows-$VERSION.zip Sillon.exe
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sillon-Windows
+          path: Sillon-Windows-*.zip
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-v${{ env.VERSION }}
+          name: Sillon pour Windows ${{ env.VERSION }}
+          files: Sillon-Windows-*.zip
+          body: |
+            Sillon pour Windows : décompresse et lance Sillon.exe (rien à installer).

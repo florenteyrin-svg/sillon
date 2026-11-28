@@ -1,0 +1,188 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Sillon;
+
+public static class Json
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
+    };
+}
+
+/// <summary>A song in the queue: a library song, or "apple:&lt;id&gt;" for an Apple Music one. Same fields as the Android app (shared through "Appareils").</summary>
+public class Track
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public string Album { get; set; } = "";
+    public string AlbumId { get; set; } = "";
+    public string? Artwork { get; set; }
+    public int Duration { get; set; }
+    public string Quality { get; set; } = "";
+    public bool AnimatedCover { get; set; }
+    public bool Mixable { get; set; }
+    public string ArtistId { get; set; } = "";
+
+    [JsonIgnore] public bool IsCatalog => Id.StartsWith("apple:");
+    [JsonIgnore] public string AppleId => Id.StartsWith("apple:") ? Id[6..] : Id;
+}
+
+public class Song
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public string Album { get; set; } = "";
+    public string AlbumId { get; set; } = "";
+    public string ArtistId { get; set; } = "";
+    public int Duration { get; set; }
+    public int Track { get; set; }
+    public int DiscNumber { get; set; }
+    public string Quality { get; set; } = "";
+    public bool AnimatedCover { get; set; }
+    public string? Starred { get; set; }
+
+    public Track ToTrack() => new()
+    {
+        Id = Id, Title = Title, Artist = Artist, Album = Album, AlbumId = AlbumId, Duration = Duration,
+        Quality = Quality, AnimatedCover = AnimatedCover, ArtistId = ArtistId,
+    };
+}
+
+public class Album
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public string ArtistId { get; set; } = "";
+    public int SongCount { get; set; }
+    public int Duration { get; set; }
+    public int Year { get; set; }
+    public string Quality { get; set; } = "";
+    public bool AnimatedCover { get; set; }
+    public List<Song> Song { get; set; } = new();
+}
+
+public class Artist
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int AlbumCount { get; set; }
+    public List<Album> Album { get; set; } = new();
+}
+
+public class Playlist
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int SongCount { get; set; }
+    public int Duration { get; set; }
+    public bool Smart { get; set; }
+    public List<Song> Entry { get; set; } = new();
+}
+
+public class RecentItem
+{
+    public string Kind { get; set; } = "";
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public string Album { get; set; } = "";
+    public string? AlbumId { get; set; }
+    public string? Artwork { get; set; }
+    public double Duration { get; set; }
+    public string? Quality { get; set; }
+}
+
+public class CatalogSong
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string ArtistName { get; set; } = "";
+    public string AlbumName { get; set; } = "";
+    public string? AlbumId { get; set; }
+    public long? DurationMs { get; set; }
+    public string? ArtworkTemplate { get; set; }
+    public bool InLibrary { get; set; }
+    public string? LibraryId { get; set; }
+
+    public Track ToTrack() => InLibrary && LibraryId != null
+        ? new Track { Id = LibraryId, Title = Name, Artist = ArtistName, Album = AlbumName, AlbumId = "", Duration = (int)((DurationMs ?? 0) / 1000) }
+        : new Track
+        {
+            Id = "apple:" + Id, Title = Name, Artist = ArtistName, Album = AlbumName, AlbumId = AlbumId ?? "",
+            Artwork = Api.AppleArtwork(ArtworkTemplate, 600), Duration = (int)((DurationMs ?? 0) / 1000),
+        };
+}
+
+public class CatalogAlbum
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string ArtistName { get; set; } = "";
+    public string? Year { get; set; }
+    public string? ArtworkTemplate { get; set; }
+    public bool InLibrary { get; set; }
+    public string? LibraryId { get; set; }
+    public List<CatalogSong> Tracks { get; set; } = new();
+}
+
+public class CatalogSearch
+{
+    public List<CatalogSong> Songs { get; set; } = new();
+    public List<CatalogAlbum> Albums { get; set; } = new();
+}
+
+public class LyricLine { public long? Start { get; set; } public string Value { get; set; } = ""; }
+public class Lyrics { public bool Synced { get; set; } public List<LyricLine> Line { get; set; } = new(); }
+
+public class DeviceState
+{
+    public Track? Track { get; set; }
+    public bool IsPlaying { get; set; }
+    public long PositionMs { get; set; }
+    public long DurationMs { get; set; }
+    public List<Track> Queue { get; set; } = new();
+    public int Index { get; set; }
+    public long At { get; set; }
+}
+
+public class DeviceInfo
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public DeviceState? State { get; set; }
+}
+
+public class DeviceCommand
+{
+    public string Action { get; set; } = "";
+    public long PositionMs { get; set; }
+    public List<Track> Queue { get; set; } = new();
+    public int Index { get; set; }
+}
+
+public class AlacarteJob
+{
+    public string Id { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Status { get; set; } = "";
+    public double Progress { get; set; }
+    public string AlbumTitle { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public string? ArtworkUrl { get; set; }
+    public string? Message { get; set; }
+    public string? Error { get; set; }
+    public string? CurrentTrack { get; set; }
+    public string? AlbumId { get; set; }
+    public string? PlaylistId { get; set; }
+}
+
+public class AlacarteQueue { public List<AlacarteJob> Jobs { get; set; } = new(); public bool Paused { get; set; } }

@@ -1,0 +1,232 @@
+using System.Windows.Threading;
+using Windows.Media;
+using Windows.Storage.Streams;
+
+namespace Sillon;
+
+/// <summary>
+/// The queue and what plays: next / previous, shuffle, repeat, plays counted on the server, the queue kept for
+/// the next start, and Windows' media controls (keyboard media keys, the volume overlay, the lock screen).
+/// </summary>
+public sealed class Player
+{
+    readonly Api api;
+    readonly Settings settings;
+    public readonly AudioEngine Engine = new();
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    SystemMediaTransportControls? smtc;
+    string? scrobbled;
+    DateTime playingSince;
+
+    public List<Track> Queue { get; private set; } = new();
+    public int Index { get; private set; } = -1;
+    public bool Shuffle { get; private set; }
+    public int Repeat { get; private set; } // 0 off, 1 all, 2 one
+    public Track? Current => Index >= 0 && Index < Queue.Count ? Queue[Index] : null;
+    public bool IsPlaying => Engine.IsPlaying;
+    public bool Loading { get; private set; }
+
+    /// <summary>Anything changed (song, play/pause, queue); Tick: twice a second for the position.</summary>
+    public event Action? Changed;
+    public event Action? Tick;
+    public event Action<string>? Message;
+
+    public Player(Api api, Settings settings)
+    {
+        this.api = api;
+        this.settings = settings;
+        Engine.Exclusive = settings.Exclusive;
+        Engine.DeviceId = settings.OutputDeviceId;
+        Engine.Ended += () => { if (Repeat == 2) _ = Load(Index, TimeSpan.Zero, true); else Next(auto: true); };
+        Engine.Failed += m => { Message?.Invoke(m); Changed?.Invoke(); };
+        timer.Tick += (_, _) => OnTick();
+        timer.Start();
+        if (settings.Queue.Count > 0)
+        {
+            Queue = settings.Queue;
+            Index = Math.Clamp(settings.QueueIndex, 0, Queue.Count - 1);
+        }
+    }
+
+    /// <summary>Windows' media controls for this window (media keys, overlay).</summary>
+    public void AttachToWindow(IntPtr hwnd)
+    {
+        try
+        {
+            smtc = SystemMediaTransportControlsInterop.GetForWindow(hwnd);
+            smtc.IsEnabled = smtc.IsPlayEnabled = smtc.IsPauseEnabled = smtc.IsNextEnabled = smtc.IsPreviousEnabled = true;
+            smtc.ButtonPressed += (_, e) => System.Windows.Application.Current.Dispatcher.Invoke(() =>
+            {
+                switch (e.Button)
+                {
+                    case SystemMediaTransportControlsButton.Play: Play(); break;
+                    case SystemMediaTransportControlsButton.Pause: Pause(); break;
+                    case SystemMediaTransportControlsButton.Next: Next(); break;
+                    case SystemMediaTransportControlsButton.Previous: Previous(); break;
+                }
+            });
+            UpdateSmtc();
+        }
+        catch { smtc = null; }
+    }
+
+    void UpdateSmtc()
+    {
+        if (smtc == null) return;
+        try
+        {
+            var t = Current;
+            smtc.PlaybackStatus = t == null ? MediaPlaybackStatus.Closed : IsPlaying ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
+            var u = smtc.DisplayUpdater;
+            u.Type = MediaPlaybackType.Music;
+            u.MusicProperties.Title = t?.Title ?? "";
+            u.MusicProperties.Artist = t?.Artist ?? "";
+            u.MusicProperties.AlbumTitle = t?.Album ?? "";
+            var art = t == null ? null : api.ArtFor(t, 600);
+            u.Thumbnail = art == null ? null : RandomAccessStreamReference.CreateFromUri(new Uri(art));
+            u.Update();
+        }
+        catch { }
+    }
+
+    void OnTick()
+    {
+        var t = Current;
+        // A play counts after 30 s, like on the phone
+        if (t != null && IsPlaying && !t.IsCatalog && scrobbled != t.Id && (DateTime.Now - playingSince).TotalSeconds > 30)
+        {
+            scrobbled = t.Id;
+            _ = Safe(() => api.Scrobble(t.Id));
+        }
+        Tick?.Invoke();
+    }
+
+    static async Task Safe(Func<Task> f) { try { await f(); } catch { } }
+
+    public void PlayList(IList<Track> tracks, int start = 0, bool shuffle = false)
+    {
+        if (tracks.Count == 0) return;
+        var list = tracks.ToList();
+        if (shuffle) { list = list.OrderBy(_ => Random.Shared.Next()).ToList(); start = 0; }
+        Queue = list;
+        Shuffle = shuffle;
+        _ = Load(Math.Clamp(start, 0, list.Count - 1), TimeSpan.Zero, true);
+    }
+
+    /// <summary>Takes over a queue at a given moment (from another device).</summary>
+    public void PlayAt(IList<Track> tracks, int index, TimeSpan position)
+    {
+        if (tracks.Count == 0) return;
+        Queue = tracks.ToList();
+        _ = Load(Math.Clamp(index, 0, Queue.Count - 1), position, true);
+    }
+
+    public void PlayNext(Track t) { Queue.Insert(Math.Max(Index + 1, 0), t); Save(); Changed?.Invoke(); }
+    public void AddToQueue(Track t) { Queue.Add(t); Save(); Changed?.Invoke(); }
+
+    async Task Load(int index, TimeSpan position, bool play)
+    {
+        Index = index;
+        var t = Current;
+        if (t == null) return;
+        Loading = true;
+        scrobbled = null;
+        playingSince = DateTime.Now;
+        Changed?.Invoke();
+        string url;
+        if (t.IsCatalog)
+        {
+            // The server starts fetching the Apple Music song; it plays while it downloads
+            try { await api.CatalogPlay(t); } catch (Exception e) { Message?.Invoke("Apple Music : " + e.Message); }
+            url = api.CatalogStreamUrl(t.AppleId, t.AlbumId);
+        }
+        else url = api.StreamUrl(t.Id);
+        if (Current != t) return; // another song was chosen meanwhile
+        await Engine.Open(url, position, play);
+        Loading = false;
+        Save();
+        UpdateSmtc();
+        Changed?.Invoke();
+    }
+
+    public void Toggle() { if (IsPlaying) Pause(); else Play(); }
+
+    public void Play()
+    {
+        if (Current == null) return;
+        if (Engine.Duration == TimeSpan.Zero && !Loading) { _ = Load(Index, TimeSpan.FromMilliseconds(settings.PositionMs), true); return; }
+        Engine.Play();
+        playingSince = DateTime.Now;
+        UpdateSmtc();
+        Changed?.Invoke();
+    }
+
+    public void Pause()
+    {
+        Engine.Pause();
+        Save();
+        UpdateSmtc();
+        Changed?.Invoke();
+    }
+
+    public void Next(bool auto = false)
+    {
+        if (Queue.Count == 0) return;
+        if (Index + 1 < Queue.Count) _ = Load(Index + 1, TimeSpan.Zero, true);
+        else if (Repeat == 1) _ = Load(0, TimeSpan.Zero, true);
+        else if (auto) { Engine.Close(); Changed?.Invoke(); }
+    }
+
+    public void Previous()
+    {
+        if (Engine.Position.TotalSeconds > 3 || Index == 0) { Seek(TimeSpan.Zero); return; }
+        _ = Load(Index - 1, TimeSpan.Zero, true);
+    }
+
+    public void SkipTo(int index) { if (index >= 0 && index < Queue.Count) _ = Load(index, TimeSpan.Zero, true); }
+
+    public void Seek(TimeSpan to) { Engine.Position = to; Tick?.Invoke(); }
+
+    public void ToggleShuffle()
+    {
+        var cur = Current;
+        Shuffle = !Shuffle;
+        if (Shuffle && cur != null)
+        {
+            var rest = Queue.Where((_, i) => i != Index).OrderBy(_ => Random.Shared.Next()).ToList();
+            Queue = new List<Track> { cur }.Concat(rest).ToList();
+            Index = 0;
+        }
+        Save();
+        Changed?.Invoke();
+    }
+
+    public void CycleRepeat() { Repeat = (Repeat + 1) % 3; Changed?.Invoke(); }
+
+    /// <summary>Sound card or mode changed: the song starts again on the new output at the same place.</summary>
+    public void ReopenOutput()
+    {
+        Engine.Exclusive = settings.Exclusive;
+        Engine.DeviceId = settings.OutputDeviceId;
+        if (Current != null) _ = Load(Index, Engine.Position, IsPlaying);
+    }
+
+    public void Save()
+    {
+        settings.Queue = Queue.Take(1000).ToList();
+        settings.QueueIndex = Math.Max(Index, 0);
+        settings.PositionMs = (long)Engine.Position.TotalMilliseconds;
+        settings.Save();
+    }
+
+    public DeviceState State()
+    {
+        var from = Math.Max(Index - 50, 0);
+        return new DeviceState
+        {
+            Track = Current, IsPlaying = IsPlaying, PositionMs = (long)Engine.Position.TotalMilliseconds,
+            DurationMs = (long)Engine.Duration.TotalMilliseconds, Queue = Queue.Skip(from).Take(300).ToList(),
+            Index = Math.Max(Index - from, 0), At = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+    }
+}

@@ -95,6 +95,20 @@ L'appli est dans [`android/`](android/) (Kotlin, Jetpack Compose, Media3) :
 L'APK est publié dans les [Releases](https://github.com/florenteyrin-svg/sillon/releases) quand la clé de
 signature est enregistrée dans les secrets du dépôt (`SILLON_KEYSTORE_B64`, `SILLON_KEYSTORE_PASSWORD`).
 
+## Appli Windows
+
+Dans [`windows/`](windows/) (C#, WPF) : décompresse `Sillon-Windows-….zip` depuis les
+[Releases](https://github.com/florenteyrin-svg/sillon/releases) et lance `Sillon.exe`, rien à installer.
+
+- **Bit-perfect** : le fichier est envoyé tel quel à la carte son ou au DAC (WASAPI exclusif), sans le mixeur
+  de Windows. Sous le titre, « Bit-perfect · 24 bits / 96 kHz » le confirme.
+- Bibliothèque, recherche et écoute Apple Music, téléchargement sur le serveur, paroles synchronisées,
+  favoris, albums préférés, « Les plus écoutés ».
+- Touches multimédia du clavier, panneau de Windows, boutons dans la barre des tâches, mini-lecteur.
+- **Appareils** : piloter le téléphone depuis le PC et inversement, « Écouter ici », « Y envoyer ».
+- **Music Assistant** : envoyer la musique sur les enceintes et les piloter.
+- **À la carte** : file des téléchargements, compte Apple (code de validation), réglages, maintenance.
+
 ## Pour les curieux
 
 - [docs/architecture.md](docs/architecture.md) : comment c'est construit, l'API, la suite.
