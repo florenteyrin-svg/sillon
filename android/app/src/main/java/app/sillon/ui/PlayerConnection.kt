@@ -36,6 +36,7 @@ data class PlayerState(
 
 /** The app's link to the playback service: commands in, player state out. */
 class PlayerConnection(context: Context, private val api: SillonApi, private val ma: app.sillon.data.MusicAssistant? = null) {
+    private val prefs = context.getSharedPreferences("sillon", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var controller: MediaController? = null
     private val _state = MutableStateFlow(PlayerState())
@@ -73,6 +74,26 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                     if (c.isPlaying) c.pause()
                 }
                 refresh()
+            }
+        }
+        // The speaker chosen before the app was closed: back on it if it still plays (or is paused), else
+        // forgotten. Then every choice is kept, so closing the app never loses it.
+        scope.launch {
+            val savedId = prefs.getString("maPlayerId", null)
+            if (savedId != null && MaState.activePlayer == null && ma != null) {
+                val now = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ma.nowPlaying(savedId) } }.getOrNull()
+                if (now != null && (now.state == "playing" || now.state == "paused") && now.title.isNotEmpty() && MaState.activePlayer == null) {
+                    remoteNow = now
+                    remoteAt = android.os.SystemClock.elapsedRealtime()
+                    MaState.activePlayer = app.sillon.data.MaPlayer(savedId, prefs.getString("maPlayerName", null) ?: "Music Assistant", true)
+                    controller?.let { if (it.isPlaying) it.pause() }
+                    refresh()
+                }
+            }
+            androidx.compose.runtime.snapshotFlow { MaState.activePlayer }.collect { p ->
+                prefs.edit().apply {
+                    if (p == null) { remove("maPlayerId"); remove("maPlayerName") } else { putString("maPlayerId", p.id); putString("maPlayerName", p.name) }
+                }.apply()
             }
         }
         // Between two answers the remote time keeps running on screen, every half second

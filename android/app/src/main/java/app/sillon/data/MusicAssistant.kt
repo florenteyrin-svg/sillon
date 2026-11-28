@@ -28,6 +28,7 @@ data class MaNowPlaying(
     val durationSec: Double,
     val positionSec: Double, // at the moment of the answer
     val playing: Boolean,
+    val state: String = "", // playing | paused | idle
 ) {
     val songId: String? get() = songIds.firstOrNull { it.startsWith("tr-") } ?: songIds.firstOrNull()
 }
@@ -141,6 +142,7 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
             durationSec = item.num("duration") ?: media.num("duration") ?: 0.0,
             positionSec = pos,
             playing = playing,
+            state = q.str("state").orEmpty(),
         )
     }
 }
