@@ -2,5 +2,11 @@
 docs
 mockups
 android
+windows
+dj
 *.md
-alacarte
+data
+alacarte/**/node_modules
+alacarte/**/data
+alacarte/backend/public
+alacarte/assets

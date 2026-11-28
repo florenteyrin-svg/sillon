@@ -3,7 +3,7 @@ name: Server
 on:
   push:
     branches: [main]
-    paths: ["server/**", "Dockerfile", ".github/workflows/docker.yml"]
+    paths: ["server/**", "alacarte/**", "docker/**", "Dockerfile", ".dockerignore", ".github/workflows/docker.yml"]
   pull_request:
     paths: ["server/**", "Dockerfile"]
   workflow_dispatch:
