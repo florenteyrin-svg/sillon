@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/dhowden/tag"
 	"golang.org/x/image/draw"
@@ -123,10 +124,12 @@ type Covers struct {
 	animMu sync.Mutex
 	anim   map[string]animEntry // album folder -> animated cover found, checked at
 
-	dirsMu  sync.Mutex
-	dirs    map[string][]string // album id -> every folder holding its songs
-	dirsAt  time.Time
-	sibling map[string]siblingEntry // album id -> animated cover found in a neighbouring folder
+	dirsMu   sync.Mutex
+	dirs     map[string][]string // album id -> every folder holding its songs
+	dirsAt   time.Time
+	sibling  map[string]siblingEntry // album id -> animated cover found in a neighbouring folder
+	byName   map[string][]string     // album name -> folders holding an animated cover
+	byNameAt time.Time
 }
 
 // albumDirs lists every folder holding an album's songs (an album can be spread over several folders, e.g.
@@ -193,6 +196,17 @@ search:
 			}
 		}
 	}
+	// Songs from a playlist download sit in the playlist's folder: the album's animated cover is found by the
+	// album's name among the "<artist> - <album>" folders of the whole library (only when one folder matches)
+	if found == "" {
+		var name string
+		c.DB.QueryRow(`SELECT name FROM albums WHERE id = ?`, id).Scan(&name)
+		if byName := c.animatedByName(); name != "" {
+			if list := byName[albumKey(name)]; len(list) == 1 {
+				found = list[0]
+			}
+		}
+	}
 	c.dirsMu.Lock()
 	if c.sibling == nil {
 		c.sibling = map[string]siblingEntry{}
@@ -200,6 +214,54 @@ search:
 	c.sibling[id] = siblingEntry{found, time.Now()}
 	c.dirsMu.Unlock()
 	return found, found != ""
+}
+
+// albumKey reduces an album name to compare it with a folder name (where ":" and the like became "_").
+func albumKey(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// animatedByName indexes the folders holding an animated cover by their album name (the part after
+// "<artist> - "), two levels down the music folder. Rebuilt every 10 minutes.
+func (c *Covers) animatedByName() map[string][]string {
+	c.dirsMu.Lock()
+	defer c.dirsMu.Unlock()
+	if c.byName != nil && time.Since(c.byNameAt) < 10*time.Minute {
+		return c.byName
+	}
+	m := map[string][]string{}
+	var walk func(rel string, depth int)
+	walk = func(rel string, depth int) {
+		entries, err := os.ReadDir(filepath.Join(c.MusicDir, filepath.FromSlash(rel)))
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			sub := path.Join(rel, e.Name())
+			if _, err := os.Stat(filepath.Join(c.MusicDir, filepath.FromSlash(sub), filepath.FromSlash(AnimatedFile))); err == nil {
+				album := e.Name()
+				if i := strings.Index(album, " - "); i >= 0 {
+					album = album[i+3:]
+				}
+				k := albumKey(album)
+				m[k] = append(m[k], sub)
+			} else if depth > 1 {
+				walk(sub, depth-1)
+			}
+		}
+	}
+	walk("", 2)
+	c.byName, c.byNameAt = m, time.Now()
+	return m
 }
 
 type siblingEntry struct {
