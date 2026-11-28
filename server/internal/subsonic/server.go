@@ -117,7 +117,28 @@ func (s *Server) Register(mux *http.ServeMux) {
 }
 
 // Authenticate accepts every Subsonic login form: API key, token + salt, or password (plain or "enc:" hex).
+// Too many wrong attempts from one address block it for a while (see guard.go).
 func (s *Server) Authenticate(r *http.Request) (*db.User, *apiError) {
+	if r.Form == nil {
+		r.ParseForm()
+	}
+	ip := ClientIP(r)
+	// A key (40 random characters) cannot be guessed: the apps signed in are never blocked, even when an
+	// attacker shares their address (all of them seen as nginx's when it does not pass X-Real-IP)
+	withKey := r.Form.Get("apiKey") != "" || strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !withKey && authGuard.blocked(ip) {
+		return nil, &apiError{40, "Trop d'essais de connexion : réessaie dans 15 minutes"}
+	}
+	u, err := s.authenticate(r)
+	if err != nil && (err.Code == 40 || err.Code == 44) {
+		authGuard.failed(ip)
+	} else if err == nil {
+		authGuard.succeeded(ip)
+	}
+	return u, err
+}
+
+func (s *Server) authenticate(r *http.Request) (*db.User, *apiError) {
 	if r.Form == nil {
 		r.ParseForm()
 	}

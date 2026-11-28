@@ -235,3 +235,16 @@ func (d *DB) CatalogPlays(userID int64, limit int) ([]CatalogPlay, error) {
 	}
 	return out, rows.Err()
 }
+
+// SetPassword changes an account's password.
+func (d *DB) SetPassword(userID int64, password string) error {
+	_, err := d.Exec(`UPDATE users SET password = ? WHERE id = ?`, password, userID)
+	return err
+}
+
+// RenewAPIKey gives an account a new key: every app signed in with the old one must sign in again.
+func (d *DB) RenewAPIKey(userID int64) (string, error) {
+	key := randomHex(20)
+	_, err := d.Exec(`UPDATE users SET api_key = ? WHERE id = ?`, key, userID)
+	return key, err
+}

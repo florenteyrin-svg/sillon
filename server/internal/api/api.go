@@ -3,6 +3,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,8 @@ type API struct {
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/health", a.health)
 	mux.HandleFunc("GET /api/me", a.auth(a.me))
+	mux.HandleFunc("POST /api/me/password", a.auth(a.changePassword))
+	mux.HandleFunc("POST /api/me/key", a.auth(a.renewKey))
 	mux.HandleFunc("GET /api/events", a.auth(a.events))
 	mux.HandleFunc("GET /api/library/status", a.auth(a.status))
 	mux.HandleFunc("GET /api/library/changes", a.auth(a.changes))
@@ -652,4 +655,56 @@ func (a *API) catalogPlaylist(w http.ResponseWriter, r *http.Request, u *db.User
 		a.markOwned(map[string]any{"songs": pl["tracks"]})
 	}
 	writeJSON(w, res)
+}
+
+// changePassword: the current password is asked again, so a lost phone (signed in with its key) cannot
+// change it. The apps keep working (they use their key); Music Assistant needs the new password.
+func (a *API) changePassword(w http.ResponseWriter, r *http.Request, u *db.User) {
+	var b struct{ Current, New string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&b); err != nil {
+		jsonError(w, 400, "demande illisible")
+		return
+	}
+	if !subsonic.PasswordCheckAllowed(r) {
+		jsonError(w, 429, "trop d'essais : réessaie dans 15 minutes")
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(b.Current), []byte(u.Password)) != 1 {
+		subsonic.PasswordCheckFailed(r)
+		jsonError(w, 403, "mot de passe actuel incorrect")
+		return
+	}
+	if len([]rune(b.New)) < 12 {
+		jsonError(w, 400, "le nouveau mot de passe doit faire au moins 12 caractères")
+		return
+	}
+	if err := a.DB.SetPassword(u.ID, b.New); err != nil {
+		jsonError(w, 500, err.Error())
+		return
+	}
+	log.Printf("security: password of %s changed from %s", u.Name, subsonic.ClientIP(r))
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// renewKey: a new key for the account, which signs every other app out (a lost phone, for instance). The app
+// asking gets the new key back and stays signed in.
+func (a *API) renewKey(w http.ResponseWriter, r *http.Request, u *db.User) {
+	var b struct{ Current string }
+	json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&b)
+	if !subsonic.PasswordCheckAllowed(r) {
+		jsonError(w, 429, "trop d'essais : réessaie dans 15 minutes")
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(b.Current), []byte(u.Password)) != 1 {
+		subsonic.PasswordCheckFailed(r)
+		jsonError(w, 403, "mot de passe actuel incorrect")
+		return
+	}
+	key, err := a.DB.RenewAPIKey(u.ID)
+	if err != nil {
+		jsonError(w, 500, err.Error())
+		return
+	}
+	log.Printf("security: new key for %s from %s, every other app signed out", u.Name, subsonic.ClientIP(r))
+	writeJSON(w, map[string]any{"apiKey": key})
 }

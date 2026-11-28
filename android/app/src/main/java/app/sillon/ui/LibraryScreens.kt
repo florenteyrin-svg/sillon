@@ -495,6 +495,8 @@ fun SettingsScreen() {
     val ctx = LocalApp.current
     var showImport by remember { mutableStateOf(false) }
     if (showImport) JellyfinImportDialog { showImport = false }
+    var security by remember { mutableStateOf<String?>(null) }
+    security?.let { SecurityDialog(it) { security = null } }
     val version = remember {
         runCatching { ctx.app.packageManager.getPackageInfo(ctx.app.packageName, 0).versionName }.getOrNull().orEmpty()
     }
@@ -504,9 +506,65 @@ fun SettingsScreen() {
             ScreenTitle("Réglages", null)
             NavRow("À la carte : téléchargements et compte Apple") { ctx.nav.navigate("alacarte") }
             NavRow("Importer de Jellyfin (favoris et écoutes)") { showImport = true }
+            NavRow("Changer le mot de passe") { security = "password" }
+            NavRow("Déconnecter les autres appareils") { security = "key" }
             Spacer(Modifier.height(24.dp))
             Text("Serveur : ${ctx.app.settings.serverUrl}\nCompte : ${ctx.app.settings.userName}\nSillon $version",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
         }
     }
+}
+
+/**
+ * "password": a new password (at least 12 characters; a long one from a password manager is best).
+ * "key": signs every other app out (a lost phone); this one stays signed in.
+ * The current password is asked each time.
+ */
+@Composable
+private fun SecurityDialog(kind: String, onClose: () -> Unit) {
+    val ctx = LocalApp.current
+    var current by remember { mutableStateOf("") }
+    var new1 by remember { mutableStateOf("") }
+    var new2 by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val isPassword = kind == "password"
+    val hidden = androidx.compose.ui.text.input.PasswordVisualTransformation()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text(if (isPassword) "Changer le mot de passe" else "Déconnecter les autres appareils") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!isPassword) Text("Le PC, les autres téléphones et toute appli connectée avec ton compte devront se reconnecter. Ce téléphone reste connecté.",
+                    style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.OutlinedTextField(current, { current = it }, label = { Text("Mot de passe actuel") },
+                    visualTransformation = hidden, singleLine = true)
+                if (isPassword) {
+                    androidx.compose.material3.OutlinedTextField(new1, { new1 = it }, label = { Text("Nouveau (12 caractères minimum)") },
+                        visualTransformation = hidden, singleLine = true)
+                    androidx.compose.material3.OutlinedTextField(new2, { new2 = it }, label = { Text("Nouveau, encore une fois") },
+                        visualTransformation = hidden, singleLine = true)
+                    Text("Pense à mettre le nouveau mot de passe dans Music Assistant (fournisseur Subsonic). Tes applis restent connectées.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(enabled = !busy && current.isNotEmpty(), onClick = {
+                if (isPassword && new1.length < 12) { error = "12 caractères minimum"; return@TextButton }
+                if (isPassword && new1 != new2) { error = "Les deux nouveaux mots de passe sont différents"; return@TextButton }
+                busy = true; error = null
+                ctx.scope.launch {
+                    runCatching { if (isPassword) ctx.api.changePassword(current, new1) else ctx.api.renewKey(current) }
+                        .onSuccess {
+                            ctx.toast.value = if (isPassword) "Mot de passe changé" else "Les autres appareils sont déconnectés"
+                            onClose()
+                        }
+                        .onFailure { error = it.message; busy = false }
+                }
+            }) { Text(if (isPassword) "Changer" else "Déconnecter") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(enabled = !busy, onClick = onClose) { Text("Annuler") } },
+    )
 }

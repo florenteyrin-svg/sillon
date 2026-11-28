@@ -196,6 +196,18 @@ class SillonApi(private val settings: Settings) {
 
     fun catalogArtistLogoUrl(id: String): String = withKey("$base/api/catalog/artist/$id/logo".toHttpUrl().newBuilder())
 
+    /** Changes the account's password (the current one is asked again). */
+    suspend fun changePassword(current: String, new: String) {
+        api("POST", "/api/me/password", buildJsonObject { put("current", current); put("new", new) })
+    }
+
+    /** Signs every other app out: a new key for the account, kept by this phone. */
+    suspend fun renewKey(current: String) {
+        val r = json.parseToJsonElement(api("POST", "/api/me/key", buildJsonObject { put("current", current) }))
+        val key = (r as? kotlinx.serialization.json.JsonObject)?.get("apiKey")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        if (!key.isNullOrEmpty()) settings.apiKey = key
+    }
+
     suspend fun discover(): Discover = json.decodeFromString(api("GET", "/api/catalog/discover"))
 
     suspend fun catalogPlaylist(id: String): CatalogPlaylist? =

@@ -109,6 +109,40 @@ Dans [`windows/`](windows/) (C#, WPF) : décompresse `Sillon-Windows-….zip` de
 - **Music Assistant** : envoyer la musique sur les enceintes et les piloter.
 - **À la carte** : file des téléchargements, compte Apple (code de validation), réglages, maintenance.
 
+## Sécurité (accès depuis l'extérieur)
+
+- Seul nginx (HTTPS) doit être ouvert sur la box : **jamais le port 4747**. À la carte et la session Apple
+  ne sont pas joignables de l'extérieur (ils n'écoutent qu'à l'intérieur du conteneur).
+- **Mot de passe** : à changer dans l'appli (Réglages → Changer le mot de passe), 12 caractères minimum ;
+  un mot de passe de 20 caractères tiré d'un gestionnaire (Bitwarden…) est l'idéal. Il faut ensuite le
+  remettre dans Music Assistant (fournisseur Subsonic). Les applis restent connectées (elles ont leur clé).
+- **Téléphone perdu** : Réglages → Déconnecter les autres appareils (nouvelle clé pour le compte).
+- **Essais de mot de passe** : après 10 erreurs en 15 minutes, l'adresse est bloquée 15 minutes
+  (ligne `security:` dans `docker logs sillon`). Les applis connectées ne sont jamais bloquées.
+- `SILLON_ADMIN_PASSWORD` du `.env` ne sert qu'au tout premier démarrage : une fois le compte créé, vide-le.
+
+Dans le `server { … }` de nginx :
+
+```nginx
+# La vraie adresse de la personne (pour le blocage des essais)
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header Host $host;
+# Pas de clé dans les journaux : seules les adresses sans leurs paramètres sont notées
+access_log /var/log/nginx/sillon.log sillon_sans_cle;
+# Toujours en HTTPS
+add_header Strict-Transport-Security "max-age=31536000" always;
+# Écoute en continu : pas de coupure sur les longs morceaux
+proxy_buffering off;
+proxy_read_timeout 1h;
+```
+
+et une fois, dans le bloc `http { … }` :
+
+```nginx
+log_format sillon_sans_cle '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent';
+```
+
 ## Pour les curieux
 
 - [docs/architecture.md](docs/architecture.md) : comment c'est construit, l'API, la suite.
