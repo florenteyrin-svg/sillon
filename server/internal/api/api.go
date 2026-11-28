@@ -47,6 +47,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/catalog/search", a.auth(a.catalogSearch))
 	mux.HandleFunc("GET /api/catalog/album/{id}", a.auth(a.catalogAlbum))
 	mux.HandleFunc("GET /api/catalog/artist/{id}", a.auth(a.catalogArtist))
+	mux.HandleFunc("GET /api/catalog/discover", a.auth(a.catalogDiscover))
+	mux.HandleFunc("GET /api/catalog/playlist/{id}", a.auth(a.catalogPlaylist))
 	mux.HandleFunc("GET /api/catalog/artist/{id}/top", a.auth(a.catalogArtistTop))
 	mux.HandleFunc("GET /api/catalog/artist/{id}/logo", a.auth(a.catalogArtistLogo))
 	mux.HandleFunc("POST /api/catalog/download", a.auth(a.catalogDownload))
@@ -602,4 +604,35 @@ func (a *API) smartPreview(w http.ResponseWriter, r *http.Request, u *db.User) {
 		dur += t.Duration
 	}
 	writeJSON(w, map[string]any{"count": len(tracks), "duration": int(dur), "ms": time.Since(start).Milliseconds()})
+}
+
+// catalogDiscover: the Apple Music tab's home (charts, mood playlists), songs and albums already on the
+// server marked.
+func (a *API) catalogDiscover(w http.ResponseWriter, r *http.Request, u *db.User) {
+	if !a.requireAlacarte(w) {
+		return
+	}
+	res, err := a.Alacarte.Discover()
+	if err != nil {
+		alacarteError(w, err)
+		return
+	}
+	a.markOwned(map[string]any{"songs": res["topSongs"], "albums": res["topAlbums"]})
+	writeJSON(w, res)
+}
+
+// catalogPlaylist: an Apple Music playlist, its songs already on the server marked.
+func (a *API) catalogPlaylist(w http.ResponseWriter, r *http.Request, u *db.User) {
+	if !a.requireAlacarte(w) {
+		return
+	}
+	res, err := a.Alacarte.Playlist(r.PathValue("id"))
+	if err != nil {
+		alacarteError(w, err)
+		return
+	}
+	if pl, ok := res["playlist"].(map[string]any); ok {
+		a.markOwned(map[string]any{"songs": pl["tracks"]})
+	}
+	writeJSON(w, res)
 }

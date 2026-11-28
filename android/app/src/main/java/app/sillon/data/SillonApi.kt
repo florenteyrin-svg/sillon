@@ -196,6 +196,11 @@ class SillonApi(private val settings: Settings) {
 
     fun catalogArtistLogoUrl(id: String): String = withKey("$base/api/catalog/artist/$id/logo".toHttpUrl().newBuilder())
 
+    suspend fun discover(): Discover = json.decodeFromString(api("GET", "/api/catalog/discover"))
+
+    suspend fun catalogPlaylist(id: String): CatalogPlaylist? =
+        json.decodeFromString<CatalogPlaylistResponse>(api("GET", "/api/catalog/playlist/" + java.net.URLEncoder.encode(id, "UTF-8"))).playlist
+
     suspend fun catalogAlbum(id: String): CatalogAlbum? =
         json.decodeFromString<CatalogAlbumResponse>(api("GET", "/api/catalog/album/$id")).album
 

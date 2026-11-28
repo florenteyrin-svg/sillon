@@ -7,6 +7,7 @@ import fs from 'node:fs'
 
 import { healthRouter } from './routes/health.mjs'
 import { settingsRouter } from './routes/settings.mjs'
+import { discoverRouter } from './routes/discover.mjs'
 import { searchRouter } from './routes/search.mjs'
 import { albumRouter } from './routes/album.mjs'
 import { artistRouter } from './routes/artist.mjs'
@@ -123,6 +124,7 @@ app.use('/api/search', searchRouter)
 app.use('/api/album', albumRouter)
 app.use('/api/artist', artistRouter)
 app.use('/api/curator', curatorRouter)
+app.use('/api/discover', discoverRouter)
 app.use('/api/label', labelRouter)
 app.use('/api/download', downloadRouter)
 app.use('/api/queue', queueRouter)

@@ -1,5 +1,7 @@
 package app.sillon.ui
 
+import app.sillon.data.CatalogPlaylist
+import app.sillon.data.Discover
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
@@ -64,6 +66,11 @@ fun SearchScreen() {
     var library by remember { mutableStateOf<SillonApi.LibrarySearch?>(null) }
     var catalog by remember { mutableStateOf<CatalogSearch?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    // The Apple Music tab's home before typing: kept while the app runs (the server keeps it an hour too)
+    var discover by remember { mutableStateOf(discoverCache) }
+    LaunchedEffect(appleMusic) {
+        if (appleMusic && discover == null) runCatching { ctx.api.discover() }.onSuccess { discover = it; discoverCache = it }
+    }
 
     LaunchedEffect(query, appleMusic) {
         error = null
@@ -159,8 +166,10 @@ fun SearchScreen() {
             }
         }
         if (error != null) item { Message(if (appleMusic) "Apple Music : $error" else "Serveur : $error") }
-        if (query.isBlank()) item {
-            Message(if (appleMusic) "Cherche dans tout Apple Music." else "Cherche dans ta musique, sur ton serveur.")
+        val d = discover
+        if (query.isBlank() && appleMusic && d != null) discoverItems(ctx, d)
+        else if (query.isBlank()) item {
+            Message(if (appleMusic) "Chargement des nouveautés d'Apple Music…" else "Cherche dans ta musique, sur ton serveur.")
         }
     }
 }
@@ -268,6 +277,98 @@ fun CatalogArtistScreen(id: String) {
                     }
                 }
             }
+        }
+    }
+}
+
+private var discoverCache: Discover? = null
+
+/** Like Apple Music's home: top songs, top albums, playlists of the moment, then playlists by mood. */
+private fun androidx.compose.foundation.lazy.LazyListScope.discoverItems(ctx: AppContext, d: Discover) {
+    if (d.topSongs.isNotEmpty()) {
+        item { SectionTitle("Top titres du moment") }
+        val songs = d.topSongs.take(10)
+        itemsIndexed(songs, key = { _, s -> "top-" + s.id }) { i, s ->
+            val state = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
+            TrackRow(s.name, "${i + 1}. ${s.artistName}", appleArtwork(s.artworkTemplate, 150), download = state,
+                onDownload = {
+                    Downloads.states[s.id] = DownloadState.Pending
+                    ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }
+                },
+            ) { ctx.playCatalog(d.topSongs, i) }
+        }
+    }
+    if (d.topAlbums.isNotEmpty()) item {
+        Spacer(Modifier.height(8.dp))
+        SectionTitle("Top albums")
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(d.topAlbums, key = { "ta-" + it.id }) { a ->
+                AlbumTile(a.name, a.artistName, appleArtwork(a.artworkTemplate, 300), width = 150.dp) {
+                    if (a.inLibrary && a.libraryId != null) ctx.openAlbum(a.libraryId) else ctx.openCatalogAlbum(a.id)
+                }
+            }
+        }
+    }
+    val rows = listOf("Playlists du moment" to d.topPlaylists) + d.moods.map { it.title to it.playlists }
+    rows.forEach { (title, list) ->
+        if (list.isEmpty()) return@forEach
+        item {
+            Spacer(Modifier.height(8.dp))
+            SectionTitle(title)
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(list, key = { "$title-" + it.id }) { p ->
+                    AlbumTile(p.name, p.curatorName, appleArtwork(p.artworkTemplate, 300), width = 150.dp) { ctx.openCatalogPlaylist(p.id) }
+                }
+            }
+        }
+    }
+}
+
+/** An Apple Music playlist: play it, download it all to the server, or song by song. */
+@Composable
+fun CatalogPlaylistScreen(id: String) {
+    val ctx = LocalApp.current
+    var playlist by remember(id) { mutableStateOf<CatalogPlaylist?>(null) }
+    LaunchedEffect(id) {
+        runCatching { ctx.api.catalogPlaylist(id) }.onSuccess { playlist = it }.onFailure { ctx.toast.value = "Apple Music : ${it.message}" }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { BackBar("Apple Music") }
+        val p = playlist ?: run { item { Message("Chargement…") }; return@LazyColumn }
+        val songs = p.tracks
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Artwork(appleArtwork(p.artworkTemplate, 800), Modifier.fillMaxWidth().aspectRatioSquare(), corner = 12.dp)
+                Spacer(Modifier.height(14.dp))
+                Text(p.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Text(p.curatorName, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+                Text("${songs.size} titres · Apple Music", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                if (p.description.isNotBlank()) Text(p.description, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, maxLines = 3, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (songs.isNotEmpty()) PlayButtons(onPlay = { ctx.playCatalog(songs, 0) }, onShuffle = { ctx.playCatalog(songs.shuffled(), 0) })
+            val state = Downloads.states[p.id] ?: DownloadState.None
+            OutlinedButton(
+                onClick = {
+                    if (state == DownloadState.None) {
+                        Downloads.states[p.id] = DownloadState.Pending
+                        ctx.download("playlist", p.id) { ok -> if (!ok) Downloads.states.remove(p.id) }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), shape = RoundedCornerShape(12.dp),
+            ) {
+                if (state == DownloadState.None) Icon(androidx.compose.material.icons.Icons.Outlined.Dns, null, modifier = Modifier.padding(end = 8.dp))
+                Text(if (state == DownloadState.None) "Télécharger la playlist sur le serveur" else "Téléchargement lancé")
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        itemsIndexed(songs, key = { i, s -> "$i-" + s.id }) { i, s ->
+            val st = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
+            TrackRow(s.name, s.artistName, appleArtwork(s.artworkTemplate, 150), download = st,
+                onDownload = {
+                    Downloads.states[s.id] = DownloadState.Pending
+                    ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }
+                }) { ctx.playCatalog(songs, i) }
         }
     }
 }

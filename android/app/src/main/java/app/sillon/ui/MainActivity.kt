@@ -174,6 +174,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                     composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id") ?: "") }
                     composable("catalog-album/{id}") { CatalogAlbumScreen(it.arguments?.getString("id") ?: "") }
                     composable("catalog-artist/{id}") { CatalogArtistScreen(it.arguments?.getString("id") ?: "") }
+                    composable("catalog-playlist/{id}") { CatalogPlaylistScreen(it.arguments?.getString("id") ?: "") }
                 }
             }
             AnimatedVisibility(showPlayer.value, enter = slideInVertically { it }, exit = slideOutVertically { it }) {

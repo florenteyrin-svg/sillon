@@ -32,7 +32,7 @@ function clientSafeSearchError(err) {
   return msg || 'Search failed'
 }
 
-function mapAlbum(x, resolveArtistId) {
+export function mapAlbum(x, resolveArtistId) {
   const relArtistId = x.relationships?.artists?.data?.[0]?.id || null
   return {
     id: x.id,
@@ -75,7 +75,7 @@ export function mapSong(x, resolveArtistId) {
   }
 }
 
-function mapPlaylist(x) {
+export function mapPlaylist(x) {
   return {
     id: x.id,
     type: x.type,

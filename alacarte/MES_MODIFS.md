@@ -34,3 +34,4 @@
 - `GET /api/artist/:id/top-songs` → `{ songs }` (vue Apple `top-songs`, même format que la recherche) ; `mapSong` exporté de `routes/search.mjs`.
 - `lib/queue.mjs` `cancelJob` : sur un téléchargement terminé ou en échec, le retire de la liste (et de `queue_jobs`) au lieu de ne rien faire.
 - `lib/queue.mjs` : un téléchargement de playlist annulé retire les morceaux déjà posés dans la bibliothèque (`placedByJob`, `removePlacedFiles`), et le dossier de la playlist s'il l'avait créé et qu'il n'y reste plus de musique.
+- `routes/discover.mjs` (`GET /api/discover`) : classements Apple (titres, albums, playlists) + playlists par ambiance, gardés 1 h ; `getCharts` dans `lib/appleApi.mjs` ; `mapAlbum`/`mapPlaylist` exportés ; les titres d'une playlist (`normalizePlaylist`) portent leur `albumId`.

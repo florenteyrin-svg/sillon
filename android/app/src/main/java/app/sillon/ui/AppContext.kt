@@ -121,6 +121,7 @@ class AppContext(
 
     fun openCatalogAlbum(id: String) = nav.navigate("catalog-album/$id")
     fun openCatalogArtist(id: String) = nav.navigate("catalog-artist/$id")
+    fun openCatalogPlaylist(id: String) = nav.navigate("catalog-playlist/$id")
 
     /** Plays Apple Music songs right away: the server starts fetching the first one while the player opens. */
     fun playCatalog(songs: List<CatalogSong>, start: Int) {

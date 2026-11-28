@@ -115,6 +115,32 @@ data class CatalogAlbum(
 @Serializable
 data class CatalogArtist(val id: String, val name: String = "", val artworkTemplate: String? = null)
 
+@Serializable
+data class CatalogPlaylist(
+    val id: String,
+    val name: String = "",
+    val curatorName: String = "",
+    val description: String = "",
+    val trackCount: Int? = null,
+    val artworkTemplate: String? = null,
+    val tracks: List<CatalogSong> = emptyList(),
+)
+
+@Serializable
+data class CatalogPlaylistResponse(val playlist: CatalogPlaylist? = null)
+
+@Serializable
+data class DiscoverMood(val title: String = "", val playlists: List<CatalogPlaylist> = emptyList())
+
+/** The Apple Music tab's home: the charts of the moment and playlists by mood. */
+@Serializable
+data class Discover(
+    val topSongs: List<CatalogSong> = emptyList(),
+    val topAlbums: List<CatalogAlbum> = emptyList(),
+    val topPlaylists: List<CatalogPlaylist> = emptyList(),
+    val moods: List<DiscoverMood> = emptyList(),
+)
+
 /** An Apple Music artist page: the artist and their albums. */
 @Serializable
 data class CatalogArtistPage(val artist: CatalogArtist? = null, val albums: List<CatalogAlbum> = emptyList())

@@ -132,6 +132,18 @@ func (c *Client) TopSongs(appleID string, limit int) (map[string]any, error) {
 	return out, c.Do("GET", fmt.Sprintf("/api/artist/%s/top-songs?limit=%d", url.PathEscape(appleID), limit), nil, &out)
 }
 
+// Discover gives Apple Music's charts and mood playlists (the Apple Music tab's home).
+func (c *Client) Discover() (map[string]any, error) {
+	var out map[string]any
+	return out, c.Do("GET", "/api/discover", nil, &out)
+}
+
+// Playlist gives an Apple Music playlist with its songs.
+func (c *Client) Playlist(id string) (map[string]any, error) {
+	var out map[string]any
+	return out, c.Do("GET", "/api/playlist/"+url.PathEscape(id), nil, &out)
+}
+
 func (c *Client) Album(id string) (map[string]any, error) {
 	var out map[string]any
 	return out, c.Do("GET", "/api/album/"+url.PathEscape(id), nil, &out)

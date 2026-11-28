@@ -249,6 +249,12 @@ export async function getArtist({ storefront, id, language = 'en-US' }) {
   return apiGet(url, { language })
 }
 
+// Sillon: Apple Music's charts of the moment (songs, albums, playlists)
+export async function getCharts({ storefront, language = 'en-US', limit = 25 }) {
+  const qs = new URLSearchParams({ types: 'songs,albums,playlists', limit: String(limit), l: language })
+  return apiGet(`${BASE}/${encodeURIComponent(storefront)}/charts?${qs.toString()}`, { language })
+}
+
 // Sillon: an artist's most played songs on Apple Music ("Classement des morceaux")
 export async function getArtistTopSongs({ storefront, id, language = 'en-US', limit = 20 }) {
   const qs = new URLSearchParams({ limit: String(limit), l: language })
@@ -489,6 +495,7 @@ export function normalizePlaylist(raw) {
       artistName: ta.artistName,
       artistId: artistsRel[0]?.id || null,
       albumName: ta.albumName,
+      albumId: t.relationships?.albums?.data?.[0]?.id || (/\/album\/(?:[^/]+\/)?(\d+)(?:\?|$)/.exec(ta.url || '')?.[1] ?? null),
       artworkTemplate: ta.artwork?.url || null,
       hasLossless: Boolean(ta.audioTraits?.includes?.('lossless')),
       hasHiRes: Boolean(ta.audioTraits?.includes?.('hi-res-lossless')),
