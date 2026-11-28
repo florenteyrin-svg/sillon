@@ -446,15 +446,20 @@ private fun ArtistHeader(id: String, name: String, subtitle: String) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = androidx.compose.ui.graphics.Color.White)
         }
         // Like Apple Music: the artist's own logo (stylised name) when Apple has one, else the name written
-        var logo by remember(id) { mutableStateOf(false) }
+        // 0 loading, 1 shown, 2 none. Loaded at its real size from the start (a picture loaded tiny and
+        // enlarged afterwards would be a blur)
+        var logo by remember(id) { mutableStateOf(0) }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalAlignment = if (logo) Alignment.CenterHorizontally else Alignment.Start) {
-            coil3.compose.AsyncImage(
-                ctx.api.artistLogoUrl(id), name, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                onSuccess = { logo = true }, onError = { logo = false },
-                modifier = if (logo) Modifier.fillMaxWidth(0.8f).heightIn(max = 110.dp).padding(bottom = 6.dp) else Modifier.size(1.dp),
+            horizontalAlignment = if (logo == 1) Alignment.CenterHorizontally else Alignment.Start) {
+            if (logo != 2) coil3.compose.AsyncImage(
+                coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                    .data(ctx.api.artistLogoUrl(id)).size(coil3.size.Size.ORIGINAL).build(),
+                name, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onSuccess = { logo = 1 }, onError = { logo = 2 },
+                modifier = Modifier.fillMaxWidth(0.82f).heightIn(max = 110.dp).padding(bottom = 6.dp)
+                    .then(if (logo == 1) Modifier else Modifier.height(0.dp)),
             )
-            if (!logo) Text(name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, maxLines = 2)
+            if (logo != 1) Text(name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, maxLines = 2)
             Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
