@@ -66,7 +66,18 @@ data class PlayQueue(
     val current: String = "",
     val position: Long = 0,
     val entry: List<Song> = emptyList(),
+    val changed: String = "",
+    val changedBy: String = "",
 )
+
+/** The name each app gives itself when it saves where it is ("c"), and how it reads to the person. */
+const val QUEUE_BY_PHONE = "Sillon Android"
+fun queueDeviceLabel(by: String) = when {
+    by.contains("Android") -> "le téléphone"
+    by.contains("Windows") -> "le PC"
+    by.isBlank() -> "un autre appareil"
+    else -> by
+}
 
 // ---- Apple Music catalog, through à la carte ----
 

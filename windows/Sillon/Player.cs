@@ -92,6 +92,8 @@ public sealed class Player
     void OnTick()
     {
         var t = Current;
+        // Where it is, on the server too every 15 s: the phone picks it up from there, like Netflix
+        if (IsPlaying && (DateTime.Now - lastServerSave).TotalSeconds > 15) _ = SaveToServer();
         // A play counts after 30 s, like on the phone
         if (t != null && IsPlaying && !t.IsCatalog && scrobbled != t.Id && (DateTime.Now - playingSince).TotalSeconds > 30)
         {
@@ -152,6 +154,7 @@ public sealed class Player
         }
         Loading = false;
         Save();
+        if (play) _ = SaveToServer();
         UpdateSmtc();
         Changed?.Invoke();
     }
@@ -172,6 +175,7 @@ public sealed class Player
     {
         Engine.Pause();
         Save();
+        _ = SaveToServer();
         UpdateSmtc();
         Changed?.Invoke();
     }
@@ -216,6 +220,27 @@ public sealed class Player
         Engine.Exclusive = settings.Exclusive;
         Engine.DeviceId = settings.OutputDeviceId;
         if (Current != null) _ = Load(Index, Engine.Position, IsPlaying);
+    }
+
+    DateTime lastServerSave = DateTime.MinValue;
+
+    /// <summary>Tells the server where the music is (library songs only), for the other devices.</summary>
+    public async Task SaveToServer()
+    {
+        var t = Current;
+        if (t == null || t.IsCatalog) return;
+        lastServerSave = DateTime.Now;
+        var ids = Queue.Where(x => !x.IsCatalog).Select(x => x.Id).ToList();
+        settings.QueueSavedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        try { await api.SavePlayQueue(ids, t.Id, (long)Engine.Position.TotalMilliseconds); } catch { }
+    }
+
+    /// <summary>Puts a queue in place at a moment, ready to play (taken over from another device).</summary>
+    public void Prepare(IList<Track> tracks, int index, TimeSpan position)
+    {
+        if (tracks.Count == 0) return;
+        Queue = tracks.ToList();
+        _ = Load(Math.Clamp(index, 0, Queue.Count - 1), position, false);
     }
 
     public void Save()

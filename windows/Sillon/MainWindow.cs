@@ -76,17 +76,46 @@ public class MainWindow : Window
             devices = new DeviceLink(App.Api, App.Settings, player, this);
             devices.Start();
             await LoadFavorites();
+            await TakeOverFromOtherDevice();
         };
+        // Back to the window after a while (the phone may have played meanwhile)
+        Activated += async (_, _) => { if ((DateTime.Now - lastResumeCheck).TotalMinutes > 1) await TakeOverFromOtherDevice(); };
         Closing += (_, _) =>
         {
             App.Settings.WindowWidth = Width; App.Settings.WindowHeight = Height;
             player.Save();
+            // Off the window's thread: waiting on it here would block the save itself
+            if (player.Current != null) Task.Run(() => player.SaveToServer()).Wait(2000);
             mini?.Close();
         };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Space && Keyboard.FocusedElement is not TextBox) { player.Toggle(); e.Handled = true; }
         };
+    }
+
+    DateTime lastResumeCheck = DateTime.MinValue;
+
+    /// <summary>
+    /// Like Netflix: if the music stopped later on another device (the phone), it is taken over here,
+    /// ready to play from the same moment.
+    /// </summary>
+    async Task TakeOverFromOtherDevice()
+    {
+        lastResumeCheck = DateTime.Now;
+        if (player.IsPlaying) return;
+        ResumePoint? q;
+        try { q = await App.Api.PlayQueue(); } catch { return; }
+        if (q == null || q.Entry.Count == 0 || q.ChangedBy == ResumePoint.ByPc) return;
+        if (!DateTimeOffset.TryParse(q.Changed, out var changed)) return;
+        var at = changed.ToUnixTimeMilliseconds();
+        if (at <= App.Settings.QueueSavedAt || player.IsPlaying) return;
+        App.Settings.QueueSavedAt = at;
+        var tracks = q.Entry.Select(s => s.ToTrack()).ToList();
+        var idx = Math.Max(0, tracks.FindIndex(t => t.Id == q.Current));
+        player.Prepare(tracks, idx, TimeSpan.FromMilliseconds(q.Position));
+        var pos = TimeSpan.FromMilliseconds(q.Position);
+        Toast($"Reprise depuis {ResumePoint.Label(q.ChangedBy)} : « {tracks[idx].Title} » à {(int)pos.TotalMinutes}:{pos.Seconds:00}. Appuie sur Lecture.");
     }
 
     static ThumbButtonInfo Thumb(string glyph, string tip, Action a)

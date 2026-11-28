@@ -33,6 +33,11 @@ class Settings(context: Context) {
         get() = prefs.getString("maToken", "") ?: ""
         set(v) = prefs.edit().putString("maToken", v.trim()).apply()
 
+    /** When this phone last saved where it is to the server (ms): a newer save from another device is offered. */
+    var queueSavedAt: Long
+        get() = prefs.getLong("queueSavedAt", 0)
+        set(v) = prefs.edit().putLong("queueSavedAt", v).apply()
+
     val isSignedIn: Boolean get() = serverUrl.isNotEmpty() && apiKey.isNotEmpty()
 
     fun signOut() = prefs.edit().remove("apiKey").apply()

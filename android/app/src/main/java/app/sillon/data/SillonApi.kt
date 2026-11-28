@@ -158,7 +158,7 @@ class SillonApi(private val settings: Settings) {
     suspend fun playQueue(): PlayQueue? = subsonic("getPlayQueue").at("playQueue")
 
     suspend fun savePlayQueue(ids: List<String>, current: String, positionMs: Long) {
-        subsonic("savePlayQueue", "id" to ids.take(500), "current" to current, "position" to positionMs)
+        subsonic("savePlayQueue", "id" to ids.take(500), "current" to current, "position" to positionMs, "c" to QUEUE_BY_PHONE)
     }
 
     // ---- Sillon API ----

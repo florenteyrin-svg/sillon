@@ -100,6 +100,16 @@ public class Api(Settings settings)
     public async Task<List<Song>> AllSongs(int count, int offset) =>
         Get<List<Song>>(await Subsonic("search3", ("query", ""), ("songCount", count), ("songOffset", offset), ("albumCount", 0), ("artistCount", 0)), "searchResult3", "song");
 
+    public async Task<ResumePoint?> PlayQueue()
+    {
+        var q = (await Subsonic("getPlayQueue"))?["playQueue"];
+        return q?.Deserialize<ResumePoint>(Json.Options);
+    }
+
+    public Task SavePlayQueue(IEnumerable<string> ids, string current, long positionMs) =>
+        Subsonic("savePlayQueue", ids.Take(500).Select(i => ("id", (object?)i))
+            .Append(("current", current)).Append(("position", positionMs)).Append(("c", ResumePoint.ByPc)).ToArray());
+
     public async Task<Lyrics> Lyrics(string id)
     {
         var list = Get<List<Lyrics>>(await Subsonic("getLyricsBySongId", ("id", id)), "lyricsList", "structuredLyrics");

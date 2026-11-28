@@ -33,6 +33,20 @@ public class Track
     [JsonIgnore] public string AppleId => Id.StartsWith("apple:") ? Id[6..] : Id;
 }
 
+/// <summary>Where the music stopped, kept by the server for every device (Subsonic play queue).</summary>
+public class ResumePoint
+{
+    public string Current { get; set; } = "";
+    public long Position { get; set; }
+    public string Changed { get; set; } = "";
+    public string ChangedBy { get; set; } = "";
+    public List<Song> Entry { get; set; } = new();
+
+    public const string ByPc = "Sillon Windows";
+    public static string Label(string by) =>
+        by.Contains("Android") ? "le téléphone" : by.Contains("Windows") ? "le PC" : by.Length == 0 ? "un autre appareil" : by;
+}
+
 public class Song
 {
     public string Id { get; set; } = "";

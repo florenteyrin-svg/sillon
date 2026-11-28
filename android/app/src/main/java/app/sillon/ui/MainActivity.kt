@@ -93,6 +93,13 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
     val toast = remember { mutableStateOf<String?>(null) }
     val ctx = remember { AppContext(app, player, nav, scope, showPlayer, toast) }
     LaunchedEffect(Unit) { ctx.loadFavorites() }
+    // Each time the app comes back to the screen: take over where another device stopped
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_START) ctx.checkResume() }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(toast.value) {
         toast.value?.let { snackbar.showSnackbar(it); toast.value = null }

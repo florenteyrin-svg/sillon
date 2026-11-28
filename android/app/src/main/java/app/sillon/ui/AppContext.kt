@@ -1,5 +1,8 @@
 package app.sillon.ui
 
+import app.sillon.data.QUEUE_BY_PHONE
+import app.sillon.data.queueDeviceLabel
+import app.sillon.data.formatDuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -88,6 +91,32 @@ class AppContext(
     fun openAlbum(id: String) = nav.navigate("album/$id")
     fun openArtist(id: String) = nav.navigate("artist/$id")
     fun openPlaylist(id: String) = nav.navigate("playlist/$id")
+    /**
+     * Like Netflix: when the app opens and nothing plays, where the music stopped on another device (the PC) is
+     * taken over, ready to play from the same moment.
+     */
+    fun checkResume() {
+        scope.launch {
+            if (player.state.value.isPlaying) return@launch
+            val q = runCatching { api.playQueue() }.getOrNull() ?: return@launch
+            if (q.entry.isEmpty() || q.changedBy == QUEUE_BY_PHONE) return@launch
+            val at = runCatching { java.time.Instant.parse(q.changed).toEpochMilli() }.getOrDefault(0L)
+            if (at <= app.settings.queueSavedAt) return@launch
+            val tracks = q.entry.map { it.toQueueTrack() }
+            val idx = tracks.indexOfFirst { it.id == q.current }.coerceAtLeast(0)
+            repeat(40) { // the player may still be connecting when the app opens
+                if (player.state.value.isPlaying) return@launch
+                if (player.load(tracks, idx, q.position)) {
+                    app.settings.queueSavedAt = at
+                    toast.value = "Reprise depuis ${queueDeviceLabel(q.changedBy)} : « ${tracks[idx].title} » à " +
+                        formatDuration((q.position / 1000).toInt())
+                    return@launch
+                }
+                kotlinx.coroutines.delay(250)
+            }
+        }
+    }
+
     fun openCatalogAlbum(id: String) = nav.navigate("catalog-album/$id")
     fun openCatalogArtist(id: String) = nav.navigate("catalog-artist/$id")
 

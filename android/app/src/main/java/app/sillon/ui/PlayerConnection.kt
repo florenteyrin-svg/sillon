@@ -117,6 +117,15 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         c.play()
     }
 
+    /** Puts a queue in place at a moment without playing it (taken over from another device). False until connected. */
+    fun load(tracks: List<QueueTrack>, start: Int, positionMs: Long): Boolean {
+        val c = controller ?: return false
+        if (tracks.isEmpty()) return true
+        c.setMediaItems(tracks.map<QueueTrack, MediaItem> { it.toMediaItem(api) }, start.coerceIn(0, tracks.size - 1), positionMs)
+        c.prepare()
+        return true
+    }
+
     fun playNext(track: QueueTrack) {
         val c = controller ?: return
         val at = if (c.mediaItemCount == 0) 0 else c.currentMediaItemIndex + 1

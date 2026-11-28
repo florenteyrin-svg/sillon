@@ -180,9 +180,14 @@ class PlaybackService : MediaLibraryService() {
         store.save(SavedQueue(tracks, index, if (onTransition) 0 else player.currentPosition, player.shuffleModeEnabled, player.repeatMode))
     }
 
+    private var ticks = 0
     private val periodicSave = object : Runnable {
         override fun run() {
-            if (player.isPlaying) saveQueue()
+            if (player.isPlaying) {
+                saveQueue()
+                // Where it is, on the server too every 20 s: another device picks it up from there
+                if (++ticks % 2 == 0) saveQueueToServer()
+            }
             handler.postDelayed(this, 10_000)
         }
     }
@@ -194,6 +199,7 @@ class PlaybackService : MediaLibraryService() {
         val current = player.currentMediaItem?.mediaId ?: return
         if (current.startsWith(CATALOG_PREFIX) || current.startsWith(MIX_PREFIX) || ids.isEmpty()) return
         val pos = player.currentPosition
+        (application as SillonApp).settings.queueSavedAt = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) { runCatching { api.savePlayQueue(ids, current, pos) } }
     }
 
