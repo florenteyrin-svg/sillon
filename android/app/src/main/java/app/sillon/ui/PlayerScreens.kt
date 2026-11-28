@@ -253,6 +253,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
         }
 
+        // A soft shade under the top buttons, so they stay visible on a light cover
+        Box(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+            .statusBarsPadding().height(80.dp))
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Fermer", tint = Color.White, modifier = Modifier.size(32.dp)) }
             Spacer(Modifier.weight(1f))

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -231,7 +232,7 @@ fun OfflineButton(tracks: List<app.sillon.player.QueueTrack>, label: String, tin
     }, contentAlignment = Alignment.Center) {
         when {
             all -> Box(Modifier.size(34.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PhoneAndroid, "$label : sur le téléphone", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.PhoneAndroid, "$label : sur le téléphone", tint = if (tint.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(20.dp))
             }
             waiting > 0 -> {
                 CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(34.dp), color = tint, strokeWidth = 2.5.dp,
