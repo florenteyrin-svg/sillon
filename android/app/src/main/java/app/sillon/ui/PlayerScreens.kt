@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -122,7 +123,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
     // Like Apple Music: the cover across the top, melting into a blurred, darkened copy of itself behind
     // the controls
-    Box(Modifier.fillMaxSize().background(Color(0xFF1A1A1F))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF1A1A1F))
+        // The player covers the app: touches on its empty parts must stop here, not reach the list underneath
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final).changes.forEach { it.consume() }
+            }
+        }) {
         if (art != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(90.dp))
         }
@@ -141,7 +148,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     }
             ) {
                 if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                if (t != null && t.animatedCover && !t.isCatalog && t.albumId.isNotEmpty()) AnimatedCover(ctx.api.animatedCoverUrl(t.albumId))
+                // Asked for every library song: shown only if the album has one (nothing appears otherwise)
+                if (t != null && !t.isCatalog && t.albumId.isNotEmpty()) AnimatedCover(ctx.api.animatedCoverUrl(t.albumId))
                 // Apple Music song: the animated cover of its album on Apple Music
                 if (t != null && t.isCatalog && t.albumId.isNotEmpty()) {
                     var video by remember(t.albumId) { mutableStateOf(catalogVideos[t.albumId]) }
