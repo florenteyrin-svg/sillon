@@ -138,6 +138,10 @@ class SillonApi(private val settings: Settings) {
     /** Albums marked with the heart on their page (separate from the favourite songs), last one first. */
     suspend fun starredAlbums(): List<Album> = subsonic("getStarred2").at("starred2", "album") ?: emptyList()
 
+    /** À la carte's own pages through Sillon (admin account): queue, settings, Apple sign-in, maintenance. */
+    suspend fun alacarte(method: String, path: String, body: JsonObject? = null): JsonElement =
+        json.parseToJsonElement(api(method, "/api/alacarte/$path", body ?: if (method == "POST" || method == "PUT") JsonObject(emptyMap()) else null))
+
     /** Lyrics of a library song (from the .lrc file à la carte writes next to it); empty when there are none. */
     suspend fun lyrics(id: String): Lyrics =
         subsonic("getLyricsBySongId", "id" to id).at<JsonObject>("lyricsList")

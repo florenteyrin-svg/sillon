@@ -168,6 +168,59 @@ internal data class SubsonicError(val code: Int = 0, val message: String = "")
 @Serializable
 internal data class SubsonicEnvelope(@SerialName("subsonic-response") val response: kotlinx.serialization.json.JsonObject)
 
+/** A download in à la carte's queue (album, song or playlist). */
+@Serializable
+data class AlacarteJob(
+    val id: String = "",
+    val kind: String = "",
+    val status: String = "",        // queued, running, done, failed
+    val progress: Double = 0.0,     // percent
+    val albumTitle: String = "",
+    val artist: String = "",
+    val artworkUrl: String? = null,
+    val message: String? = null,
+    val error: String? = null,
+    val currentTrack: String? = null,
+    val albumId: String? = null,
+    val playlistId: String? = null,
+)
+
+@Serializable
+data class AlacarteQueue(val jobs: List<AlacarteJob> = emptyList(), val paused: Boolean = false)
+
+@Serializable
+data class AlacarteSettings(
+    val quality: String? = null,
+    val downloadLyrics: Boolean = false,
+    val explicitFilter: String = "explicit",
+    val autoDownloadsEnabled: Boolean = false,
+    val appleEmailMasked: String? = null,
+    val hasAppleCreds: Boolean = false,
+    val hasMediaUserToken: Boolean = false,
+    val storefront: String? = null,
+    val hardBlockReason: String? = null,
+)
+
+@Serializable
+data class AppleLoginPhase(val phase: String? = null, val hint: String? = null, val error: String? = null)
+
+@Serializable
+data class AppleLogin(val inProgress: Boolean = false, val status: AppleLoginPhase? = null)
+
+/** A maintenance job of à la carte (lyrics, animated covers, tags, artists). */
+@Serializable
+data class Backfill(
+    val running: Boolean = false,
+    val scanned: Int? = null,
+    val total: Int? = null,
+    val added: Int? = null,
+    val updated: Int? = null,
+    val failed: Int? = null,
+    val current: kotlinx.serialization.json.JsonElement? = null,
+    val finishedAt: Long? = null,
+    val error: String? = null,
+)
+
 @Serializable
 data class LyricLine(val start: Long? = null, val value: String = "")
 

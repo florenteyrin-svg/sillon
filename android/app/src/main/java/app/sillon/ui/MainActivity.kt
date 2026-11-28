@@ -159,6 +159,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                     composable("starred") { StarredScreen() }
                     composable("favorite-albums") { FavoriteAlbumsScreen() }
                     composable("offline") { OfflineScreen() }
+                    composable("alacarte") { AlacarteScreen() }
                     composable("album/{id}") { AlbumScreen(it.arguments?.getString("id") ?: "") }
                     composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id") ?: "") }
                     composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id") ?: "") }

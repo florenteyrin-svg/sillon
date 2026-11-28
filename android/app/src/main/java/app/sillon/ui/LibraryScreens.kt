@@ -102,6 +102,7 @@ fun LibraryScreen() {
             NavRow("Favoris") { ctx.openPlaylist(app.sillon.data.FAVORITES_ID) }
             NavRow("Albums préférés") { ctx.nav.navigate("favorite-albums") }
             NavRow("Sur le téléphone") { ctx.nav.navigate("offline") }
+            NavRow("À la carte : téléchargements et réglages") { ctx.nav.navigate("alacarte") }
             NavRow("Importer de Jellyfin (favoris et écoutes)") { showImport = true }
             Spacer(Modifier.height(16.dp))
             SectionTitle("Ajoutés récemment")
