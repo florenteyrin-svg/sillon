@@ -118,6 +118,14 @@ func (c *Client) Search(q string, limit int) (map[string]any, error) {
 	return out, c.Do("GET", path, nil, &out)
 }
 
+// SearchArtists looks for artists only, with a long list: a short name ("113", "Nas") is often buried
+// among songs and albums in a mixed search.
+func (c *Client) SearchArtists(q string) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/api/search?q=%s&limit=25&types=artists", url.QueryEscape(q))
+	return out, c.Do("GET", path, nil, &out)
+}
+
 func (c *Client) Album(id string) (map[string]any, error) {
 	var out map[string]any
 	return out, c.Do("GET", "/api/album/"+url.PathEscape(id), nil, &out)

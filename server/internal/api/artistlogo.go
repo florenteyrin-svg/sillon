@@ -30,7 +30,7 @@ func (a *API) artistLogo(w http.ResponseWriter, r *http.Request, u *db.User) {
 		return
 	}
 	dir := filepath.Join(a.Subsonic.DataDir, "artists")
-	img, none := filepath.Join(dir, id+".logo.png"), filepath.Join(dir, id+".nologo")
+	img, none := filepath.Join(dir, id+".logo.png"), filepath.Join(dir, id+".nologo2")
 	m, _ := artistLogoLocks.LoadOrStore(id, &sync.Mutex{})
 	m.(*sync.Mutex).Lock()
 	defer m.(*sync.Mutex).Unlock()
@@ -59,7 +59,7 @@ func (a *API) artistLogo(w http.ResponseWriter, r *http.Request, u *db.User) {
 
 // appleArtistID finds the Apple Music id of a library artist, by exact name.
 func (a *API) appleArtistID(name string) (string, error) {
-	res, err := a.Alacarte.Search(name, 5)
+	res, err := a.Alacarte.SearchArtists(name)
 	if err != nil {
 		return "", err
 	}
