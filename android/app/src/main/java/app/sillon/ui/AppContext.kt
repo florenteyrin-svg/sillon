@@ -125,7 +125,9 @@ class AppContext(
     /** Plays Apple Music songs right away: the server starts fetching the first one while the player opens. */
     fun playCatalog(songs: List<CatalogSong>, start: Int) {
         val first = songs.getOrNull(start) ?: return
-        val tracks = songs.map { s -> if (s.inLibrary && s.libraryId != null) s.toQueueTrack().copy(id = s.libraryId) else s.toQueueTrack() }
+        // A song already on the server plays from it: its cover then comes from the server by the song's id
+        // (Apple's album number means nothing to the server)
+        val tracks = songs.map { s -> if (s.inLibrary && s.libraryId != null) s.toQueueTrack().copy(id = s.libraryId, albumId = "", artwork = null) else s.toQueueTrack() }
         scope.launch {
             if (!(first.inLibrary && first.libraryId != null)) {
                 runCatching { api.catalogPlay(first) }.onFailure { toast.value = "Apple Music : ${it.message}" }

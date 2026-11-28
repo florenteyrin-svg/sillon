@@ -95,7 +95,8 @@ import app.sillon.data.formatDuration
 import app.sillon.player.QueueTrack
 import coil3.compose.AsyncImage
 
-private fun artFor(ctx: AppContext, t: QueueTrack, size: Int) = t.artwork ?: ctx.api.coverUrl(t.albumId.ifEmpty { t.id }, size)
+private fun artFor(ctx: AppContext, t: QueueTrack, size: Int) =
+    t.artwork ?: ctx.api.coverUrl(if (t.isCatalog || t.albumId.startsWith("al-")) t.albumId.ifEmpty { t.id } else t.id, size)
 
 @Composable
 fun MiniPlayer() {
@@ -170,7 +171,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             ) {
                 if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 // Asked for every library song: shown only if the album has one (nothing appears otherwise)
-                if (t != null && !t.isCatalog && t.albumId.isNotEmpty()) AnimatedCover(ctx.api.animatedCoverUrl(t.albumId))
+                if (t != null && !t.isCatalog) AnimatedCover(ctx.api.animatedCoverUrl(t.albumId.takeIf { it.startsWith("al-") } ?: t.id))
                 // Apple Music song: the animated cover of its album on Apple Music
                 if (t != null && t.isCatalog && t.albumId.isNotEmpty()) {
                     var video by remember(t.albumId) { mutableStateOf(catalogVideos[t.albumId]) }

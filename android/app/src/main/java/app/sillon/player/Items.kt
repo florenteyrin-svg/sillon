@@ -58,7 +58,8 @@ fun QueueTrack.toMediaItem(api: SillonApi): MediaItem {
         putBoolean(Extras.MIXABLE, mixable)
         putString(Extras.ARTIST_ID, artistId)
     }
-    val art = artwork ?: api.coverUrl(albumId.ifEmpty { id }, 600)
+    // A library song's cover by its album, or by itself when the album id is not the server's (e.g. Apple's)
+    val art = artwork ?: api.coverUrl(if (isCatalog || albumId.startsWith("al-")) albumId.ifEmpty { id } else id, 600)
     val meta = MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(artist)
