@@ -174,6 +174,11 @@ func (a *API) animatedCover(w http.ResponseWriter, r *http.Request, u *db.User) 
 		jsonError(w, http.StatusNotFound, "no animated cover")
 		return
 	}
+	if p, err := a.playableAnimated(full); err == nil {
+		full = p
+	} else {
+		log.Printf("animated cover: %v", err)
+	}
 	w.Header().Set("Content-Type", "video/mp4")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	http.ServeFile(w, r, full)
