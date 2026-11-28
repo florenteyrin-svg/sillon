@@ -122,6 +122,46 @@ type Covers struct {
 
 	animMu sync.Mutex
 	anim   map[string]animEntry // album folder -> animated cover found, checked at
+
+	dirsMu sync.Mutex
+	dirs   map[string][]string // album id -> every folder holding its songs
+	dirsAt time.Time
+}
+
+// albumDirs lists every folder holding an album's songs (an album can be spread over several folders, e.g.
+// songs downloaded one by one). Rebuilt every 2 minutes from the tracks, in a few ms.
+func (c *Covers) albumDirs(id string) []string {
+	c.dirsMu.Lock()
+	defer c.dirsMu.Unlock()
+	if c.dirs == nil || time.Since(c.dirsAt) > 2*time.Minute {
+		m := map[string][]string{}
+		if rows, err := c.DB.Query(`SELECT album_id, path FROM tracks`); err == nil {
+			seen := map[string]bool{}
+			for rows.Next() {
+				var aid, p string
+				rows.Scan(&aid, &p)
+				d := path.Dir(p)
+				if k := aid + "|" + d; !seen[k] {
+					seen[k] = true
+					m[aid] = append(m[aid], d)
+				}
+			}
+			rows.Close()
+		}
+		c.dirs, c.dirsAt = m, time.Now()
+	}
+	return c.dirs[id]
+}
+
+// AnimatedAlbumDir gives the folder (relative) holding an album's animated cover, looking in every folder
+// of its songs.
+func (c *Covers) AnimatedAlbumDir(id string) (string, bool) {
+	for _, d := range c.albumDirs(id) {
+		if c.Animated(d) {
+			return d, true
+		}
+	}
+	return "", false
 }
 
 type animEntry struct {
@@ -153,11 +193,16 @@ func (c *Covers) AnimatedPath(id string) (string, bool) {
 	var dir string
 	switch {
 	case strings.HasPrefix(id, "al-"):
-		c.DB.QueryRow(`SELECT dir FROM albums WHERE id = ?`, id).Scan(&dir)
+		dir, _ = c.AnimatedAlbumDir(id)
 	case strings.HasPrefix(id, "tr-"):
-		var p string
-		if c.DB.QueryRow(`SELECT path FROM tracks WHERE id = ?`, id).Scan(&p) == nil {
+		var p, albumID string
+		if c.DB.QueryRow(`SELECT path, album_id FROM tracks WHERE id = ?`, id).Scan(&p, &albumID) == nil {
 			dir = path.Dir(p)
+			if !c.Animated(dir) {
+				if d, ok := c.AnimatedAlbumDir(albumID); ok {
+					dir = d
+				}
+			}
 		}
 	}
 	if dir == "" {

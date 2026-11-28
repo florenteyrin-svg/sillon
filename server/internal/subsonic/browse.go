@@ -40,7 +40,7 @@ func (s *Server) song(t *db.Track, ud userData) M {
 		// Sillon's own field: the logo to show (hires | cd | atmos | lossy)
 		"quality": t.Quality,
 	}
-	if s.Covers != nil && s.Covers.Animated(path.Dir(t.Path)) {
+	if s.Covers != nil && s.Covers.Animated(path.Dir(t.Path)) || s.Covers != nil && hasAnimated(s.Covers, t.AlbumID) {
 		m["animatedCover"] = true // video at /api/animated-cover/{id}
 	}
 	if t.BitDepth > 0 {
@@ -82,7 +82,7 @@ func (s *Server) album(a *db.Album, ud userData) M {
 		"coverArt": a.ID, "songCount": a.SongCount, "duration": int(a.Duration + 0.5), "created": iso(a.CreatedAt),
 		"isDir": true, "parent": a.ArtistID, "displayArtist": a.Artist, "quality": a.Quality,
 	}
-	if s.Covers != nil && a.Dir != "" && s.Covers.Animated(a.Dir) {
+	if s.Covers != nil && hasAnimated(s.Covers, a.ID) {
 		m["animatedCover"] = true
 	}
 	if a.Year > 0 {
@@ -506,4 +506,9 @@ func (s *Server) search2(w http.ResponseWriter, r *http.Request, u *db.User) (M,
 		return nil, e
 	}
 	return M{"searchResult2": body["searchResult3"]}, nil
+}
+
+func hasAnimated(c *Covers, albumID string) bool {
+	_, ok := c.AnimatedAlbumDir(albumID)
+	return ok
 }
