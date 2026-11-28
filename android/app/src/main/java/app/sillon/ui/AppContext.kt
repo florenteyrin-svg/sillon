@@ -73,7 +73,10 @@ class AppContext(
     }
 
     fun showArtistOf(t: QueueTrack) {
-        if (t.isCatalog) { showAlbumOf(t); return } // Apple Music songs: their album page links to the artist
+        if (t.isCatalog) { // Apple Music songs: the Apple Music artist page
+            if (t.artistId.isNotEmpty()) { showPlayer.value = false; openCatalogArtist(t.artistId) } else showAlbumOf(t)
+            return
+        }
         scope.launch {
             val id = t.artistId.ifEmpty { runCatching { api.song(t.id).artistId }.getOrDefault("") }
             if (id.isEmpty()) { toast.value = "Artiste introuvable sur le serveur"; return@launch }
@@ -86,6 +89,7 @@ class AppContext(
     fun openArtist(id: String) = nav.navigate("artist/$id")
     fun openPlaylist(id: String) = nav.navigate("playlist/$id")
     fun openCatalogAlbum(id: String) = nav.navigate("catalog-album/$id")
+    fun openCatalogArtist(id: String) = nav.navigate("catalog-artist/$id")
 
     /** Plays Apple Music songs right away: the server starts fetching the first one while the player opens. */
     fun playCatalog(songs: List<CatalogSong>, start: Int) {

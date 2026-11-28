@@ -36,7 +36,7 @@ fun Song.toQueueTrack(mixable: Boolean = false) =
 
 fun CatalogSong.toQueueTrack() = QueueTrack(
     CATALOG_PREFIX + id, name, artistName, albumName, albumId ?: "", appleArtwork(artworkTemplate),
-    ((durationMs ?: 0) / 1000).toInt(), "",
+    ((durationMs ?: 0) / 1000).toInt(), "", artistId = artistId.orEmpty(),
 )
 
 object Extras {

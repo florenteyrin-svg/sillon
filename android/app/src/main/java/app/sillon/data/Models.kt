@@ -82,6 +82,7 @@ data class CatalogSong(
     val artworkTemplate: String? = null,
     val inLibrary: Boolean = false,
     val libraryId: String? = null,
+    val artistId: String? = null,
 )
 
 @Serializable
@@ -96,10 +97,16 @@ data class CatalogAlbum(
     val libraryId: String? = null,
     val tracks: List<CatalogSong> = emptyList(),
     val animatedVideo: String? = null, // Apple's animated cover (HLS), when the album has one
+    val artistId: String? = null,
+    val isSingle: Boolean = false,
 )
 
 @Serializable
-data class CatalogArtist(val id: String, val name: String = "")
+data class CatalogArtist(val id: String, val name: String = "", val artworkTemplate: String? = null)
+
+/** An Apple Music artist page: the artist and their albums. */
+@Serializable
+data class CatalogArtistPage(val artist: CatalogArtist? = null, val albums: List<CatalogAlbum> = emptyList())
 
 @Serializable
 data class CatalogSearch(

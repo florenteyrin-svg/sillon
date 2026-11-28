@@ -47,6 +47,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/catalog/search", a.auth(a.catalogSearch))
 	mux.HandleFunc("GET /api/catalog/album/{id}", a.auth(a.catalogAlbum))
 	mux.HandleFunc("GET /api/catalog/artist/{id}", a.auth(a.catalogArtist))
+	mux.HandleFunc("GET /api/catalog/artist/{id}/top", a.auth(a.catalogArtistTop))
+	mux.HandleFunc("GET /api/catalog/artist/{id}/logo", a.auth(a.catalogArtistLogo))
 	mux.HandleFunc("POST /api/catalog/download", a.auth(a.catalogDownload))
 	mux.HandleFunc("GET /api/catalog/jobs", a.auth(a.catalogJobs))
 	mux.HandleFunc("POST /api/catalog/play", a.auth(a.catalogPlay))

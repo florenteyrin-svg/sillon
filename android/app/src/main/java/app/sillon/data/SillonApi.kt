@@ -188,6 +188,14 @@ class SillonApi(private val settings: Settings) {
     suspend fun artistTop(id: String): List<CatalogSong> =
         json.decodeFromString<CatalogSearch>(api("GET", "/api/artist-top/$id")).songs
 
+    suspend fun catalogArtist(id: String): CatalogArtistPage =
+        json.decodeFromString(api("GET", "/api/catalog/artist/$id"))
+
+    suspend fun catalogArtistTop(id: String): List<CatalogSong> =
+        json.decodeFromString<CatalogSearch>(api("GET", "/api/catalog/artist/$id/top")).songs
+
+    fun catalogArtistLogoUrl(id: String): String = withKey("$base/api/catalog/artist/$id/logo".toHttpUrl().newBuilder())
+
     suspend fun catalogAlbum(id: String): CatalogAlbum? =
         json.decodeFromString<CatalogAlbumResponse>(api("GET", "/api/catalog/album/$id")).album
 

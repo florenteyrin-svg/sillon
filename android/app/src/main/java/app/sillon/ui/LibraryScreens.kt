@@ -452,14 +452,14 @@ private fun JellyfinImportDialog(onClose: () -> Unit) {
  * Without a photo, the plain title.
  */
 @Composable
-private fun ArtistHeader(id: String, name: String, subtitle: String) {
+fun ArtistHeader(id: String, name: String, subtitle: String, photoUrl: String? = null, logoUrl: String? = null) {
     val ctx = LocalApp.current
     var photo by remember(id) { mutableStateOf(true) }
     if (!photo) { BackBar(); ScreenTitle(name, subtitle); return }
     val bg = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxWidth().aspectRatioSquare()) {
         coil3.compose.AsyncImage(
-            ctx.api.artistImageUrl(id), name, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            photoUrl ?: ctx.api.artistImageUrl(id), name, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             onError = { photo = false }, modifier = Modifier.fillMaxSize(),
         )
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -476,7 +476,7 @@ private fun ArtistHeader(id: String, name: String, subtitle: String) {
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (logo != 2) coil3.compose.AsyncImage(
                 coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                    .data(ctx.api.artistLogoUrl(id)).size(coil3.size.Size.ORIGINAL).build(),
+                    .data(logoUrl ?: ctx.api.artistLogoUrl(id)).size(coil3.size.Size.ORIGINAL).build(),
                 name, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 onSuccess = { logo = 1 }, onError = { logo = 2 },
                 modifier = Modifier.fillMaxWidth(0.82f).heightIn(max = 110.dp).padding(bottom = 6.dp)

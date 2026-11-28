@@ -65,3 +65,33 @@ func (a *API) artistTop(w http.ResponseWriter, r *http.Request, u *db.User) {
 	a.markOwned(res)
 	writeJSON(w, res)
 }
+
+// catalogArtistTop: the top songs of an Apple Music artist (by Apple id), for the Apple Music artist page.
+func (a *API) catalogArtistTop(w http.ResponseWriter, r *http.Request, u *db.User) {
+	if !a.requireAlacarte(w) {
+		return
+	}
+	appleID := r.PathValue("id")
+	key := "apple-" + appleID
+	topMu.Lock()
+	e, ok := topCache[key]
+	topMu.Unlock()
+	if !ok || time.Since(e.at) > 12*time.Hour {
+		res, err := a.Alacarte.TopSongs(appleID, 20)
+		if err != nil {
+			alacarteError(w, err)
+			return
+		}
+		songs, _ := res["songs"].([]any)
+		if songs == nil {
+			songs = []any{}
+		}
+		e = topEntry{songs, time.Now()}
+		topMu.Lock()
+		topCache[key] = e
+		topMu.Unlock()
+	}
+	res := map[string]any{"songs": e.songs}
+	a.markOwned(res)
+	writeJSON(w, res)
+}

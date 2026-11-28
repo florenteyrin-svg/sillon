@@ -30,9 +30,27 @@ func (a *API) artistLogo(w http.ResponseWriter, r *http.Request, u *db.User) {
 		jsonError(w, 404, "unknown artist")
 		return
 	}
+	a.serveLogo(w, r, id, func(dir, dest string) error { return a.fetchArtistLogo(id, dir, dest) })
+}
+
+// catalogArtistLogo: the logo of an Apple Music artist, by Apple id (the Apple Music artist page).
+func (a *API) catalogArtistLogo(w http.ResponseWriter, r *http.Request, u *db.User) {
+	id := r.PathValue("id")
+	if id == "" || strings.Trim(id, "0123456789") != "" {
+		jsonError(w, 404, "unknown artist")
+		return
+	}
+	if !a.requireAlacarte(w) {
+		return
+	}
+	a.serveLogo(w, r, "apple-"+id, func(dir, dest string) error { return a.fetchAppleLogo(id, "Apple "+id, dir, dest) })
+}
+
+// serveLogo serves a logo kept in the data folder, fetching it the first time.
+func (a *API) serveLogo(w http.ResponseWriter, r *http.Request, key string, fetch func(dir, dest string) error) {
 	dir := filepath.Join(a.Subsonic.DataDir, "artists")
-	img, none := filepath.Join(dir, id+".logo.png"), filepath.Join(dir, id+".nologo2")
-	m, _ := artistLogoLocks.LoadOrStore(id, &sync.Mutex{})
+	img, none := filepath.Join(dir, key+".logo.png"), filepath.Join(dir, key+".nologo2")
+	m, _ := artistLogoLocks.LoadOrStore(key, &sync.Mutex{})
 	m.(*sync.Mutex).Lock()
 	defer m.(*sync.Mutex).Unlock()
 
@@ -41,12 +59,12 @@ func (a *API) artistLogo(w http.ResponseWriter, r *http.Request, u *db.User) {
 			jsonError(w, 404, "no logo for this artist")
 			return
 		}
-		if err := a.fetchArtistLogo(id, dir, img); err != nil {
+		if err := fetch(dir, img); err != nil {
 			if errors.Is(err, errNoLogo) {
 				os.MkdirAll(dir, 0o755)
 				os.WriteFile(none, nil, 0o644)
 			} else {
-				log.Printf("artist logo: %s: %v", id, err)
+				log.Printf("artist logo: %s: %v", key, err)
 			}
 			jsonError(w, 404, err.Error())
 			return
@@ -91,6 +109,12 @@ func (a *API) fetchArtistLogo(id, dir, dest string) error {
 	if appleID == "" {
 		return fmt.Errorf("%s: %w", ar.Name, errNoLogo)
 	}
+	return a.fetchAppleLogo(appleID, ar.Name, dir, dest)
+}
+
+// fetchAppleLogo saves the logo of an Apple Music artist (by Apple id), if Apple has one.
+func (a *API) fetchAppleLogo(appleID, name, dir, dest string) error {
+	ar := struct{ Name string }{name}
 	var art struct {
 		Logos []struct {
 			Key    string  `json:"key"`

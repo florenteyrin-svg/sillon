@@ -1,5 +1,10 @@
 package app.sillon.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import app.sillon.data.CatalogSong
+import app.sillon.data.CatalogArtistPage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -113,6 +118,21 @@ fun SearchScreen() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
+            // Artists first, round like Apple Music: they open the Apple Music artist page
+            if (cat.artists.isNotEmpty()) {
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(cat.artists.take(10), key = { "art-" + it.id }) { ar ->
+                            Column(Modifier.width(96.dp).clickable { ctx.openCatalogArtist(ar.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Artwork(appleArtwork(ar.artworkTemplate, 300), Modifier.size(96.dp), corner = 48.dp)
+                                Text(ar.name, maxLines = 2, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(top = 6.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
             if (cat.albums.isNotEmpty()) {
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -160,7 +180,8 @@ fun CatalogAlbumScreen(id: String) {
                 AlbumCover(appleArtwork(a.artworkTemplate, 800), a.animatedVideo, Modifier.fillMaxWidth().aspectRatioSquare())
                 Spacer(Modifier.height(14.dp))
                 Text(a.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                Text(a.artistName, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+                Text(a.artistName, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium,
+                    modifier = if (a.artistId != null) Modifier.clickable { ctx.openCatalogArtist(a.artistId) } else Modifier)
                 Text(listOfNotNull(a.year, "${songs.size} titres", "Apple Music").joinToString(" · "),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
@@ -193,6 +214,60 @@ fun CatalogAlbumScreen(id: String) {
                     Downloads.states[s.id] = DownloadState.Pending
                     ctx.download("song", s.id, a.id) { ok -> if (!ok) Downloads.states.remove(s.id) }
                 }) { ctx.playCatalog(songs, i) }
+        }
+    }
+}
+
+/**
+ * An Apple Music artist, like its page in Apple Music: photo and logo, "Classement des morceaux" (songs already
+ * on the server play from it), albums, then singles and EPs.
+ */
+@Composable
+fun CatalogArtistScreen(id: String) {
+    val ctx = LocalApp.current
+    var page by remember(id) { mutableStateOf<CatalogArtistPage?>(null) }
+    var top by remember(id) { mutableStateOf<List<CatalogSong>>(emptyList()) }
+    var allTop by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        runCatching { ctx.api.catalogArtist(id) }.onSuccess { page = it }.onFailure { ctx.toast.value = "Apple Music : ${it.message}" }
+    }
+    LaunchedEffect(id) { runCatching { ctx.api.catalogArtistTop(id) }.onSuccess { top = it } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        val p = page ?: run { item { BackBar("Apple Music"); Message("Chargement…") }; return@LazyColumn }
+        val name = p.artist?.name.orEmpty()
+        val albums = p.albums.filter { !it.isSingle }
+        val singles = p.albums.filter { it.isSingle }
+        item {
+            ArtistHeader("apple-$id", name, "Apple Music", photoUrl = appleArtwork(p.artist?.artworkTemplate, 1200),
+                logoUrl = ctx.api.catalogArtistLogoUrl(id))
+            if (top.isNotEmpty()) PlayButtons(onPlay = { ctx.playCatalog(top, 0) }, onShuffle = { ctx.playCatalog(top.shuffled(), 0) })
+        }
+        val shown = if (allTop) top else top.take(5)
+        if (shown.isNotEmpty()) item {
+            SectionTitle("Classement des morceaux", if (top.size > 5) (if (allTop) "Moins" else "Tout voir") else null) { allTop = !allTop }
+        }
+        itemsIndexed(shown, key = { _, s -> "top-" + s.id }) { i, s ->
+            val state = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
+            TrackRow(s.name, s.albumName, appleArtwork(s.artworkTemplate, 150), download = state,
+                onDownload = {
+                    Downloads.states[s.id] = DownloadState.Pending
+                    ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }
+                },
+            ) { ctx.playCatalog(shown, i) }
+        }
+        listOf("Albums" to albums, "Singles et EP" to singles).forEach { (title, list) ->
+            if (list.isEmpty()) return@forEach
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionTitle(title)
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(list, key = { "$title-" + it.id }) { a ->
+                        AlbumTile(a.name, a.year, appleArtwork(a.artworkTemplate, 300), width = 150.dp) {
+                            if (a.inLibrary && a.libraryId != null) ctx.openAlbum(a.libraryId) else ctx.openCatalogAlbum(a.id)
+                        }
+                    }
+                }
+            }
         }
     }
 }
