@@ -1,5 +1,6 @@
 package app.sillon.ui
 
+import app.sillon.CrashReport
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -93,6 +94,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
     val toast = remember { mutableStateOf<String?>(null) }
     val ctx = remember { AppContext(app, player, nav, scope, showPlayer, toast) }
     LaunchedEffect(Unit) { ctx.loadFavorites() }
+    LaunchedEffect(Unit) { CrashReport.sendPending(ctx.app, ctx.api) }
     // Each time the app comes back to the screen: take over where another device stopped
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {

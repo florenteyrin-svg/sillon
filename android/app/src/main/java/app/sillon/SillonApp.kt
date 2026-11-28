@@ -25,6 +25,7 @@ class SillonApp : Application(), SingletonImageLoader.Factory {
         cache = DiskCache(this)
         musicAssistant = app.sillon.data.MusicAssistant(settings, api.http)
         app.sillon.data.Offline.init(this, api)
+        CrashReport.install(this)
     }
 
     // Covers are kept on the phone (500 MB), so lists show them instantly, even offline

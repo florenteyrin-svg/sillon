@@ -196,6 +196,10 @@ class SillonApi(private val settings: Settings) {
 
     fun catalogArtistLogoUrl(id: String): String = withKey("$base/api/catalog/artist/$id/logo".toHttpUrl().newBuilder())
 
+    suspend fun reportCrash(text: String) {
+        api("POST", "/api/client-log", buildJsonObject { put("kind", "crash"); put("text", text) })
+    }
+
     /** Changes the account's password (the current one is asked again). */
     suspend fun changePassword(current: String, new: String) {
         api("POST", "/api/me/password", buildJsonObject { put("current", current); put("new", new) })

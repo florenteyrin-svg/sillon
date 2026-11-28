@@ -48,9 +48,14 @@ object Widget {
 
     fun attach(context: Context, player: Player, api: SillonApi, scope: CoroutineScope) {
         player.addListener(object : Player.Listener {
-            override fun onEvents(p: Player, events: Player.Events) = update(context, p, scope)
+            // The widget must never take the music down with it
+            override fun onEvents(p: Player, events: Player.Events) { safeUpdate(context, p, scope) }
         })
-        update(context, player, scope)
+        safeUpdate(context, player, scope)
+    }
+
+    private fun safeUpdate(context: Context, player: Player, scope: CoroutineScope) {
+        try { update(context, player, scope) } catch (e: Exception) { android.util.Log.e("Widget", "update failed", e) }
     }
 
     private fun action(context: Context, name: String, code: Int): PendingIntent =
@@ -119,6 +124,7 @@ object Widget {
         if (url != null && url != wantedKey) {
             wantedKey = url
             scope.launch {
+              try {
                 val result = SingletonImageLoader.get(context).execute(
                     ImageRequest.Builder(context).data(url).size(300).allowHardware(false).build())
                 val bmp = result.image?.toBitmap()
@@ -128,6 +134,10 @@ object Widget {
                 art = bmp
                 artKey = url
                 update(context, player, scope)
+              } catch (e: Exception) {
+                android.util.Log.e("Widget", "artwork failed", e)
+                if (wantedKey == url) wantedKey = null
+              }
             }
         }
     }
@@ -144,7 +154,12 @@ object Widget {
             val name = intent.getStringExtra("a") ?: return
             if (name == "spectrum") { SpectrumEngine.nextStyle(context); return }
             val pending = goAsync()
-            controller(context) { c ->
+            val handler = android.os.Handler(context.mainLooper)
+            var finished = false
+            fun finish() { if (!finished) { finished = true; runCatching { pending.finish() } } }
+            handler.postDelayed({ finish() }, 9000) // never longer than Android allows a receiver
+            controller(context, onFail = { finish() }) { c ->
+                try {
                 when (name) {
                     "toggle" -> if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); c.play() }
                     "prev" -> c.seekToPrevious()
@@ -152,14 +167,25 @@ object Widget {
                     "album" -> c.sendCustomCommand(PlaybackService.CMD_ALBUM, android.os.Bundle.EMPTY)
                     "artist" -> c.sendCustomCommand(PlaybackService.CMD_ARTIST, android.os.Bundle.EMPTY)
                 }
-                android.os.Handler(context.mainLooper).postDelayed({ c.release(); pending.finish() }, 800)
+                } catch (e: Exception) {
+                    android.util.Log.e("Widget", "button $name failed", e)
+                }
+                handler.postDelayed({ runCatching { c.release() }; finish() }, 800)
             }
         }
 
-        private fun controller(context: Context, block: (MediaController) -> Unit) {
-            val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-            val future = MediaController.Builder(context, token).buildAsync()
-            future.addListener({ runCatching { block(future.get()) } }, MoreExecutors.directExecutor())
+        private fun controller(context: Context, onFail: () -> Unit = {}, block: (MediaController) -> Unit) {
+            try {
+                val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+                val future = MediaController.Builder(context, token).buildAsync()
+                future.addListener({
+                    val c = runCatching { future.get() }.getOrNull()
+                    if (c == null) onFail() else block(c)
+                }, MoreExecutors.directExecutor())
+            } catch (e: Exception) {
+                android.util.Log.e("Widget", "no player", e)
+                onFail()
+            }
         }
     }
 }

@@ -38,6 +38,7 @@ type API struct {
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/health", a.health)
 	mux.HandleFunc("GET /api/me", a.auth(a.me))
+	mux.HandleFunc("POST /api/client-log", a.auth(a.clientLog))
 	mux.HandleFunc("POST /api/me/password", a.auth(a.changePassword))
 	mux.HandleFunc("POST /api/me/key", a.auth(a.renewKey))
 	mux.HandleFunc("GET /api/events", a.auth(a.events))
@@ -707,4 +708,20 @@ func (a *API) renewKey(w http.ResponseWriter, r *http.Request, u *db.User) {
 	}
 	log.Printf("security: new key for %s from %s, every other app signed out", u.Name, subsonic.ClientIP(r))
 	writeJSON(w, map[string]any{"apiKey": key})
+}
+
+// clientLog: an app tells what went wrong on its side (a crash), written in the server's logs so it can be
+// read with "docker logs sillon".
+func (a *API) clientLog(w http.ResponseWriter, r *http.Request, u *db.User) {
+	var b struct{ Kind, Text string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&b); err != nil {
+		jsonError(w, 400, "demande illisible")
+		return
+	}
+	lines := strings.Split(strings.ReplaceAll(b.Text, "\r", ""), "\n")
+	if len(lines) > 60 {
+		lines = lines[:60]
+	}
+	log.Printf("app %s from %s:\n    %s", strings.ToLower(strings.TrimSpace(b.Kind)), u.Name, strings.Join(lines, "\n    "))
+	writeJSON(w, map[string]any{"ok": true})
 }
