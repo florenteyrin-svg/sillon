@@ -113,20 +113,40 @@ func (a *API) fetchArtistLogo(id, dir, dest string) error {
 	l := art.Logos[0]
 	w, h := 1200.0, 0.0
 	if l.Width > 0 && l.Height > 0 {
+		w = min(w, l.Width) // never larger than Apple's original
 		h = w * l.Height / l.Width
 	} else {
 		h = 400
 	}
-	src := strings.NewReplacer("{w}", fmt.Sprint(int(w)), "{h}", fmt.Sprint(int(h)), "{f}", "png", "{c}", "").Replace(l.URL)
+	// Apple's picture addresses are templates ({w}x{h}{c}.{f}); the crop code and the format they accept
+	// vary, so the usual ones are tried in turn (png and webp keep the transparent background)
 	hc := &http.Client{Timeout: 30 * time.Second}
-	resp, err := hc.Get(src)
-	if err != nil {
-		return err
+	var resp *http.Response
+	var tried []string
+	crops := []string{""}
+	if strings.Contains(l.URL, "{c}") {
+		crops = []string{"bb", "", "sr"}
+	}
+try:
+	for _, c := range crops {
+		for _, f := range []string{"png", "webp"} {
+			src := strings.NewReplacer("{w}", fmt.Sprint(int(w)), "{h}", fmt.Sprint(int(h)), "{f}", f, "{c}", c).Replace(l.URL)
+			r, err := hc.Get(src)
+			if err != nil {
+				return err
+			}
+			if r.StatusCode == 200 {
+				resp = r
+				break try
+			}
+			r.Body.Close()
+			tried = append(tried, fmt.Sprintf("%s → %d", src, r.StatusCode))
+		}
+	}
+	if resp == nil {
+		return fmt.Errorf("logo %s (%s): Apple refused every form tried: %s", l.Key, l.URL, strings.Join(tried, "; "))
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("logo: %s", resp.Status)
-	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
