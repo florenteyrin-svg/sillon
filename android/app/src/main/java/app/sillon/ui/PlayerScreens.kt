@@ -73,6 +73,9 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import coil3.toBitmap
+import coil3.request.allowHardware
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -139,10 +142,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final).changes.forEach { it.consume() }
             }
         }) {
-        if (art != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(100.dp))
-        }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)))
+        // Like Apple Music: not a blurred photo but a smooth gradient in the cover's own colours, starting with
+        // the colour of the cover's lower edge so the cover melts into it
+        val (edge, deep) = coverColors(art)
+        val top by androidx.compose.animation.animateColorAsState(edge, androidx.compose.animation.core.tween(600), label = "top")
+        val bottom by androidx.compose.animation.animateColorAsState(deep, androidx.compose.animation.core.tween(600), label = "bottom")
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to top, 1f to bottom)))
 
         Column(Modifier.fillMaxSize()) {
             if (!showQueue && !showLyrics) Box(
@@ -288,6 +293,39 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         }
         if (showOutput) OutputSheet { showOutput = false }
     }
+}
+
+/**
+ * The two colours of the player's background, from the cover: its lower edge, and a deeper shade of the
+ * whole picture for the bottom of the screen. Kept dark enough for white text.
+ */
+@Composable
+private fun coverColors(url: String?): Pair<Color, Color> {
+    val context = LocalContext.current
+    var colors by remember { mutableStateOf(Color(0xFF2A2A30) to Color(0xFF141418)) }
+    LaunchedEffect(url) {
+        if (url == null) return@LaunchedEffect
+        val bmp = runCatching {
+            coil3.SingletonImageLoader.get(context).execute(
+                coil3.request.ImageRequest.Builder(context).data(url).size(64).allowHardware(false).build()).image?.toBitmap()
+        }.getOrNull() ?: return@LaunchedEffect
+        val small = android.graphics.Bitmap.createScaledBitmap(bmp, 32, 32, true)
+        fun avg(rows: IntRange): Color {
+            var r = 0L; var g = 0L; var b = 0L; var n = 0
+            for (y in rows) for (x in 0 until 32) { val p = small.getPixel(x, y); r += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255; n++ }
+            return Color(r / n / 255f, g / n / 255f, b / n / 255f)
+        }
+        fun dim(c: Color, maxLum: Float): Color {
+            var x = c
+            while (x.luminance() > maxLum) x = Color(x.red * 0.88f, x.green * 0.88f, x.blue * 0.88f)
+            return x
+        }
+        val edge = avg(27..31)
+        val whole = avg(0..31)
+        val deep = Color((whole.red + edge.red) / 2 * 0.6f, (whole.green + edge.green) / 2 * 0.6f, (whole.blue + edge.blue) / 2 * 0.6f)
+        colors = dim(edge, 0.32f) to dim(deep, 0.12f)
+    }
+    return colors
 }
 
 /** The "…" of Apple Music: album and artist pages, play next, keep on the phone. */
