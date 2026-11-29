@@ -110,6 +110,33 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == Widget.ACTION) {
+            runCatching { widgetButton(intent.getStringExtra("a")) }.onFailure { android.util.Log.e("Widget", "button failed", it) }
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** A widget button: on the speaker when Music Assistant was chosen, else on the phone's player. */
+    private fun widgetButton(a: String?) {
+        val maId = getSharedPreferences("sillon", MODE_PRIVATE).getString("maPlayerId", null)
+        if (maId != null && a in setOf("toggle", "prev", "next")) {
+            val cmd = when (a) { "toggle" -> "play_pause"; "prev" -> "previous"; else -> "next" }
+            scope.launch(Dispatchers.IO) { runCatching { (application as SillonApp).musicAssistant.command(maId, cmd) } }
+            return
+        }
+        when (a) {
+            "toggle" -> if (player.isPlaying) player.pause() else {
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
+            }
+            "prev" -> player.seekToPrevious()
+            "next" -> player.seekToNextMediaItem()
+            "album", "artist" -> scope.launch { runCatching { queueAfterCurrent(a) } }
+        }
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         saveQueue()
         if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()

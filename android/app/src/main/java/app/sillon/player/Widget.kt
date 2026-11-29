@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
  * previous / play / next, Album and Artist.
  */
 object Widget {
-    private const val ACTION = "app.sillon.widget.ACTION"
+    const val ACTION = "app.sillon.widget.ACTION"
     private var art: Bitmap? = null
     private var artKey: String? = null // the art the bitmap above belongs to
     private var wantedKey: String? = null // the art of the song playing, maybe still loading
@@ -58,8 +58,12 @@ object Widget {
         try { update(context, player, scope) } catch (e: Exception) { android.util.Log.e("Widget", "update failed", e) }
     }
 
+    // The buttons go straight to the playback service (the usual way for a music widget): no remote control
+    // to connect first, which could fail silently. The spectrum button only changes the widget's look.
     private fun action(context: Context, name: String, code: Int): PendingIntent =
-        PendingIntent.getBroadcast(context, code, Intent(context, Receiver::class.java).setAction(ACTION).putExtra("a", name),
+        if (name == "spectrum") PendingIntent.getBroadcast(context, code, Intent(context, Receiver::class.java).setAction(ACTION).putExtra("a", name),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        else PendingIntent.getService(context, code, Intent(context, PlaybackService::class.java).setAction(ACTION).putExtra("a", name),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun openApp(context: Context) = PendingIntent.getActivity(context, 9, Intent(context, MainActivity::class.java),
