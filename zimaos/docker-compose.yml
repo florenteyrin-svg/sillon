@@ -46,6 +46,8 @@ services:
       - target: 4747
         published: "4747"
         protocol: tcp
+    networks:
+      - reseau-media
     x-casaos:
       envs:
         - container: ALACARTE_USER
@@ -65,6 +67,11 @@ services:
         - container: /data
           description:
             en_us: Sillon's data (library, favourites, plays)
+
+# The network shared with Jellyfin, Nginx Proxy Manager… (made once: docker network create reseau-media)
+networks:
+  reseau-media:
+    external: true
 
 x-casaos:
   architectures: [amd64]
