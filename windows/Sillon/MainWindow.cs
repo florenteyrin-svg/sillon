@@ -87,7 +87,7 @@ public class MainWindow : Window
             // Off the window's thread: waiting on it here would block the save itself
             if (player.Current != null) Task.Run(() => player.SaveToServer()).Wait(2000);
             mini?.Close();
-            player.Engine.Close(); // gives the card (and Windows' volume) back
+            player.Engine.ReleaseForExit(); // gives the card, Windows' volume and the other apps' sound back
         };
         PreviewKeyDown += (_, e) =>
         {

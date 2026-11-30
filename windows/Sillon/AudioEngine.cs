@@ -64,6 +64,16 @@ public sealed class AudioEngine : IDisposable
     IWaveProvider? source;      // what is sent to the card (the decoder, or the decoder padded to the card's format)
     bool sentExclusive;         // the card is held alone (bit-perfect)
     bool released;              // paused in exclusive mode: the card is given back to Windows (games, videos...)
+    bool heldAlone;             // the card was taken from the other apps (they are woken up when it is given back)
+
+    /// <summary>Gives the card back to the other apps, if Sillon held it alone.</summary>
+    void GiveBack()
+    {
+        RestoreWindowsVolume();
+        if (!heldAlone) return;
+        heldAlone = false;
+        WindowsAudio.WakeOtherApps();
+    }
 
     /// <summary>Opens a song (the network part runs in the background) and starts it at <paramref name="start"/>.</summary>
     public async Task<bool> Open(string url, TimeSpan start, bool play, bool quiet = false)
@@ -126,7 +136,7 @@ public sealed class AudioEngine : IDisposable
             catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
         }
         OutputDetail = why ?? "";
-        if (!sentExclusive) RestoreWindowsVolume();
+        if (sentExclusive) heldAlone = true; else GiveBack();
         ApplyVolume();
         OutputInfo = (sentExclusive ? "Bit-perfect" : Exclusive ? $"Partagé ({why ?? "format refusé"})" : "Partagé") +
             $" · {src.BitsPerSample} bits / {src.SampleRate / 1000.0:0.#} kHz";
@@ -206,8 +216,17 @@ public sealed class AudioEngine : IDisposable
             stopping = false;
             output = null;
             released = true;
-            RestoreWindowsVolume();
+            GiveBack();
         }
+    }
+
+    /// <summary>Sillon closes: the card, Windows' volume and the other apps' sound are given back.</summary>
+    public void ReleaseForExit()
+    {
+        var wake = heldAlone;
+        heldAlone = false;
+        Close();
+        if (wake) { Thread.Sleep(300); WindowsAudio.WakeNow(); }
     }
 
     public void Close()
