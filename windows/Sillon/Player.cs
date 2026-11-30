@@ -1,3 +1,5 @@
+using System.IO;
+using System.Net.Http;
 using System.Windows.Threading;
 using Windows.Media;
 using Windows.Storage.Streams;
@@ -145,20 +147,16 @@ public sealed class Player
         }
         else url = api.StreamUrl(t.Id);
         if (Current != t) return; // another song was chosen meanwhile
-        var ok = false;
-        if (t.IsCatalog || converted != t.Id) ok = await Engine.Open(url, position, play, quiet: true);
-        // A format Windows cannot read (Ogg, Opus, WavPack, APE...): the server sends it as FLAC (lossless)
+        var ok = await Engine.Open(url, position, play, quiet: true);
+        // Windows' player refuses some streams (some formats, or read from a web address): the server converts the
+        // song to FLAC (lossless), kept in a temporary file, and that file is played
         if (!ok && !t.IsCatalog && Current == t)
         {
-            ok = await Engine.Open(api.FlacStreamUrl(t.Id, (int)position.TotalSeconds), TimeSpan.Zero, play);
-            if (ok)
-            {
-                converted = t.Id;
-                Engine.Offset = TimeSpan.FromSeconds((int)position.TotalSeconds);
-                if (t.Duration > 0) Engine.DurationHint = TimeSpan.FromSeconds(t.Duration);
-            }
+            var local = await ConvertedFile(t);
+            if (Current != t) return;
+            ok = local != null && await Engine.Open(local, position, play);
+            if (local == null) Message?.Invoke("Lecture impossible : le serveur n'a pas pu convertir ce titre");
         }
-        else if (!ok && !t.IsCatalog) return;
         // An Apple Music song still downloading may not open yet in Windows' player: again until it is complete
         for (var attempt = 0; !ok && t.IsCatalog && attempt < 20 && Current == t; attempt++)
         {
@@ -210,15 +208,32 @@ public sealed class Player
 
     public void SkipTo(int index) { if (index >= 0 && index < Queue.Count) _ = Load(index, TimeSpan.Zero, true); }
 
-    // A converted stream cannot jump: it is asked again from the new moment
-    public void Seek(TimeSpan to)
+    public void Seek(TimeSpan to) { Engine.Position = to; Tick?.Invoke(); }
+
+    static readonly string ConvertDir = Path.Combine(Path.GetTempPath(), "Sillon");
+
+    /// <summary>The song as FLAC in a temporary file (kept a day, so playing it again is instant).</summary>
+    async Task<string?> ConvertedFile(Track t)
     {
-        if (Current is { } t && !t.IsCatalog && converted == t.Id) { _ = Load(Index, to, IsPlaying); return; }
-        Engine.Position = to;
-        Tick?.Invoke();
+        try
+        {
+            Directory.CreateDirectory(ConvertDir);
+            foreach (var old in Directory.GetFiles(ConvertDir))
+                if (File.GetLastWriteTime(old) < DateTime.Now.AddDays(-1)) try { File.Delete(old); } catch { }
+            var path = Path.Combine(ConvertDir, string.Concat(t.Id.Split(Path.GetInvalidFileNameChars())) + ".flac");
+            if (File.Exists(path)) return path;
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            using var resp = await http.GetAsync(api.FlacStreamUrl(t.Id, 0), HttpCompletionOption.ResponseHeadersRead);
+            if (!resp.IsSuccessStatusCode) return null;
+            var part = path + ".part";
+            await using (var f = File.Create(part)) await resp.Content.CopyToAsync(f);
+            if (new FileInfo(part).Length < 1024) { File.Delete(part); return null; }
+            File.Move(part, path, true);
+            return path;
+        }
+        catch { return null; }
     }
 
-    string? converted; // the library song being played converted to FLAC by the server
 
     public void ToggleShuffle()
     {
