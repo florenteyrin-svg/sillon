@@ -29,8 +29,10 @@ public static class SettingsPage
         var exclusive = new CheckBox { Content = "Bit-perfect (mode exclusif) : le son part tel quel, sans le mixeur de Windows", IsChecked = s.Exclusive, Foreground = Ui.Text };
         exclusive.Click += (_, _) => { s.Exclusive = exclusive.IsChecked == true; s.Save(); App.Player.ReopenOutput(); };
         body.Children.Add(exclusive);
-        body.Children.Add(T("En mode exclusif, les autres applis ne peuvent pas jouer de son en même temps sur cette sortie, et le volume est celui de la carte son. " +
-            "Sous le titre en cours, « Bit-perfect » confirme que le fichier arrive intact ; « Converti » veut dire que la carte refuse ce format.", 12, Dim, wrap: true));
+        body.Children.Add(T("Bit-perfect : pendant que Sillon joue, la carte son est à lui seul (Windows ne peut pas mélanger d'autres sons sans toucher " +
+            "à la musique). Dès que tu mets en pause, elle est rendue à Windows : un jeu ou une vidéo s'entend de nouveau. Le volume est celui de la carte son. " +
+            "Décoché : Sillon passe par le mixeur de Windows, avec les autres sons en même temps, mais Windows convertit la musique au format de la carte. " +
+            "Sous le titre, « Bit-perfect » confirme que le fichier arrive intact ; « Mode partagé » que la carte est occupée ou refuse ce format.", 12, Dim, wrap: true));
 
         body.Children.Add(Sec("Music Assistant"));
         var ma = Input("Adresse", s.MaUrl);

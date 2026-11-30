@@ -46,6 +46,10 @@ public sealed class AudioEngine : IDisposable
         return en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
     }
 
+    IWaveProvider? source;      // what is sent to the card (the decoder, or the decoder padded to the card's format)
+    bool sentExclusive;         // the card is held alone (bit-perfect)
+    bool released;              // paused in exclusive mode: the card is given back to Windows (games, videos...)
+
     /// <summary>Opens a song (the network part runs in the background) and starts it at <paramref name="start"/>.</summary>
     public async Task<bool> Open(string url, TimeSpan start, bool play, bool quiet = false)
     {
@@ -63,34 +67,82 @@ public sealed class AudioEngine : IDisposable
 
         reader = r;
         if (start > TimeSpan.Zero) Position = start;
-        var src = r.WaveFormat;
-        var exclusive = Exclusive;
-        try
-        {
-            output = Create(exclusive ? AudioClientShareMode.Exclusive : AudioClientShareMode.Shared);
-        }
-        catch when (exclusive)
-        {
-            // The card is busy (another app uses it alone) or refuses: Windows' shared mode instead
-            exclusive = false;
-            try { output = Create(AudioClientShareMode.Shared); }
-            catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
-        }
-        catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
-
-        var outFmt = output.OutputWaveFormat;
-        var exact = exclusive && outFmt != null && outFmt.SampleRate == src.SampleRate && outFmt.BitsPerSample >= src.BitsPerSample;
-        OutputInfo = (exact ? "Bit-perfect" : exclusive ? "Converti" : Exclusive ? "Mode partagé (carte occupée)" : "Mode partagé") +
-            $" · {src.BitsPerSample} bits / {src.SampleRate / 1000.0:0.#} kHz";
-        if (play) output.Play();
+        if (!OpenOutput()) return false;
+        if (play) output!.Play();
         return true;
     }
 
-    WasapiOut Create(AudioClientShareMode mode)
+    /// <summary>
+    /// Bit-perfect: the card is asked, format by format, what it accepts at the file's own sample rate (in the
+    /// "extensible" description sound cards need above 16 bits: 24 bits packed, or 24 bits in 32 as on most
+    /// cards). The samples are only padded with zeros to fit, never changed. A card that accepts none of them,
+    /// or is held by another app, gets Windows' shared mode.
+    /// </summary>
+    bool OpenOutput()
+    {
+        var src = reader!.WaveFormat;
+        sentExclusive = false;
+        if (Exclusive && src.Encoding is WaveFormatEncoding.Pcm or WaveFormatEncoding.Extensible && src.BitsPerSample is 16 or 24 or 32)
+        {
+            var fmt = ExclusiveFormat(src);
+            if (fmt != null)
+            {
+                try
+                {
+                    source = fmt.Value.container == src.BitsPerSample && fmt.Value.valid == src.BitsPerSample && src.Encoding == WaveFormatEncoding.Extensible
+                        ? reader : new PadProvider(reader, src.BitsPerSample, fmt.Value.format);
+                    output = Create(AudioClientShareMode.Exclusive, source);
+                    sentExclusive = true;
+                }
+                catch { output = null; }
+            }
+        }
+        if (!sentExclusive)
+        {
+            try { source = reader; output = Create(AudioClientShareMode.Shared, reader!); }
+            catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
+        }
+        OutputInfo = (sentExclusive ? "Bit-perfect" : Exclusive ? "Mode partagé (carte occupée ou format refusé)" : "Mode partagé") +
+            $" · {src.BitsPerSample} bits / {src.SampleRate / 1000.0:0.#} kHz";
+        return true;
+    }
+
+    (WaveFormat format, int container, int valid)? ExclusiveFormat(WaveFormat src)
+    {
+        var bits = src.BitsPerSample;
+        // (container, valid bits): exact first, then the same bits in a bigger container
+        var tries = new List<(int c, int v)> { (bits, bits) };
+        if (bits <= 24) tries.Add((32, bits));
+        if (bits == 16) tries.Add((24, 24));
+        if (bits <= 24) tries.Add((32, 24));
+        tries.Add((32, 32));
+        try
+        {
+            var dev = Device();
+            foreach (var (c, v) in tries.Distinct())
+            {
+                var f = Extensible(src.SampleRate, c, v, src.Channels);
+                try { if (dev.AudioClient.IsFormatSupported(AudioClientShareMode.Exclusive, f)) return (f, c, v); } catch { }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    static WaveFormat Extensible(int rate, int container, int valid, int channels)
+    {
+        var f = new WaveFormatExtensible(rate, container, channels);
+        // NAudio fills "valid bits" with the container size: set the real ones (24 bits in a 32-bit container)
+        typeof(WaveFormatExtensible).GetField("wValidBitsPerSample", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            ?.SetValue(f, (short)valid);
+        return f;
+    }
+
+    WasapiOut Create(AudioClientShareMode mode, IWaveProvider from)
     {
         var o = new WasapiOut(Device(), mode, true, 200);
         o.PlaybackStopped += OnStopped;
-        o.Init(reader!);
+        o.Init(from);
         return o;
     }
 
@@ -101,8 +153,32 @@ public sealed class AudioEngine : IDisposable
         Ended?.Invoke();
     }
 
-    public void Play() => output?.Play();
-    public void Pause() => output?.Pause();
+    public void Play()
+    {
+        if (released && reader != null)
+        {
+            // Back from pause: the card is taken again (bit-perfect) where the song stopped
+            released = false;
+            if (!OpenOutput()) return;
+        }
+        output?.Play();
+    }
+
+    public void Pause()
+    {
+        output?.Pause();
+        // In bit-perfect the card belongs to Sillon alone: at pause it is given back to Windows, so a game or a
+        // video can be heard. The song stays where it is.
+        if (sentExclusive && output != null)
+        {
+            stopping = true;
+            try { output.Stop(); } catch { }
+            try { output.Dispose(); } catch { }
+            stopping = false;
+            output = null;
+            released = true;
+        }
+    }
 
     public void Close()
     {
@@ -112,6 +188,8 @@ public sealed class AudioEngine : IDisposable
         try { reader?.Dispose(); } catch { }
         output = null;
         reader = null;
+        source = null;
+        released = false;
         stopping = false;
         OutputInfo = "";
     }
@@ -124,4 +202,55 @@ public sealed class AudioEngine : IDisposable
     }
 
     public void Dispose() => Close();
+}
+
+/// <summary>
+/// Puts each sample of the decoded song, unchanged, into the container the sound card wants (e.g. 24 bits
+/// inside 32): the extra low bits are zeros, so what the card plays is exactly the file.
+/// </summary>
+sealed class PadProvider : IWaveProvider
+{
+    readonly IWaveProvider src;
+    readonly int srcBytes, dstBytes;
+    byte[] buf = Array.Empty<byte>();
+
+    public PadProvider(IWaveProvider src, int srcBits, WaveFormat target)
+    {
+        this.src = src;
+        srcBytes = srcBits / 8;
+        dstBytes = target.BitsPerSample / 8;
+        WaveFormat = target;
+    }
+
+    public WaveFormat WaveFormat { get; }
+
+    public int Read(byte[] buffer, int offset, int count)
+    {
+        var samples = count / dstBytes;
+        var need = samples * srcBytes;
+        if (buf.Length < need) buf = new byte[need];
+        var got = 0;
+        while (got < need)
+        {
+            var n = src.Read(buf, got, need - got);
+            if (n <= 0) break;
+            got += n;
+        }
+        var count2 = got / srcBytes;
+        for (int i = 0; i < count2; i++)
+        {
+            // The sample, left-aligned in 32 bits
+            int si = i * srcBytes;
+            uint v = srcBytes switch
+            {
+                2 => (uint)(buf[si] << 16 | buf[si + 1] << 24),
+                3 => (uint)(buf[si] << 8 | buf[si + 1] << 16 | buf[si + 2] << 24),
+                _ => (uint)(buf[si] | buf[si + 1] << 8 | buf[si + 2] << 16 | buf[si + 3] << 24),
+            };
+            // Its top bytes, in the card's container
+            int di = offset + i * dstBytes;
+            for (int k = 0; k < dstBytes; k++) buffer[di + k] = (byte)(v >> (8 * (4 - dstBytes + k)));
+        }
+        return count2 * dstBytes;
+    }
 }
