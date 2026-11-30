@@ -221,7 +221,7 @@ public sealed class Player
             foreach (var old in Directory.GetFiles(ConvertDir))
                 if (File.GetLastWriteTime(old) < DateTime.Now.AddDays(-1)) try { File.Delete(old); } catch { }
             var path = Path.Combine(ConvertDir, string.Concat(t.Id.Split(Path.GetInvalidFileNameChars())) + ".flac");
-            if (File.Exists(path)) return path;
+            if (File.Exists(path)) { StripToFlac(path); return path; }
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
             using var resp = await http.GetAsync(api.FlacStreamUrl(t.Id, 0), HttpCompletionOption.ResponseHeadersRead);
             if (!resp.IsSuccessStatusCode) return null;
@@ -229,9 +229,41 @@ public sealed class Player
             await using (var f = File.Create(part)) await resp.Content.CopyToAsync(f);
             if (new FileInfo(part).Length < 1024) { File.Delete(part); return null; }
             File.Move(part, path, true);
+            StripToFlac(path);
             return path;
         }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// Some FLAC files start with a tag block (ID3) before the real FLAC start ("fLaC"): Windows' player refuses
+    /// them. The copy is cut so it starts at "fLaC" (the music and its FLAC tags are untouched).
+    /// </summary>
+    static void StripToFlac(string path)
+    {
+        try
+        {
+            long at;
+            using (var f = File.OpenRead(path))
+            {
+                var head = new byte[Math.Min(8 << 20, (int)Math.Min(f.Length, int.MaxValue))];
+                var n = f.Read(head, 0, head.Length);
+                if (n >= 4 && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') return;
+                at = -1;
+                for (int i = 1; i + 3 < n; i++)
+                    if (head[i] == 'f' && head[i + 1] == 'L' && head[i + 2] == 'a' && head[i + 3] == 'C') { at = i; break; }
+            }
+            if (at <= 0) return;
+            var tmp = path + ".cut";
+            using (var src = File.OpenRead(path))
+            using (var dst = File.Create(tmp))
+            {
+                src.Seek(at, SeekOrigin.Begin);
+                src.CopyTo(dst);
+            }
+            File.Move(tmp, path, true);
+        }
+        catch { }
     }
 
 
