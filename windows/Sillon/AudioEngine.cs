@@ -254,7 +254,14 @@ public sealed class AudioEngine : IDisposable
                 windowsVolume ??= ep.MasterVolumeLevelScalar;
                 ep.MasterVolumeLevelScalar = appVolume;
             }
-            else if (output != null) output.Volume = appVolume;
+            else if (output != null)
+            {
+                // Sillon's own stream only (WasapiOut.Volume would move the whole card, so Windows' volume)
+                var asv = output.AudioStreamVolume;
+                var levels = new float[asv.ChannelCount];
+                Array.Fill(levels, appVolume);
+                asv.SetAllVolumes(levels);
+            }
         }
         catch { }
     }
