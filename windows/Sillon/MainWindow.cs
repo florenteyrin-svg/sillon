@@ -372,6 +372,8 @@ public class MainWindow : Window
         heartGlyph.Text = fav ? GHeartFill : GHeart;
         heartGlyph.Foreground = fav ? Accent : (t == null || t.IsCatalog ? Brushes.Transparent : Dim);
         barOutput.Text = player.Loading ? "Chargement…" : player.Engine.OutputInfo;
+        barOutput.ToolTip = (player.Engine.OutputDetail.Length > 0 ? "Bit-perfect refusé : " + player.Engine.OutputDetail + ". Ferme-la (ou mets-la en pause) puis relance le titre.\n" : "") +
+            "Clique pour choisir : Bit-perfect (la carte son pour Sillon seul) ou Partagé (avec le son des jeux et vidéos)";
         Title = t == null ? "Sillon" : $"{t.Title} · {t.Artist} — Sillon";
         RefreshPosition();
         mini?.Refresh();

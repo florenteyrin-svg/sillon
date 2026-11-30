@@ -24,6 +24,9 @@ public sealed class AudioEngine : IDisposable
     /// <summary>What reaches the sound card, e.g. "Bit-perfect · 24 bits / 96 kHz".</summary>
     public string OutputInfo { get; private set; } = "";
 
+    /// <summary>Why bit-perfect was refused, when it was.</summary>
+    public string OutputDetail { get; private set; } = "";
+
     public bool IsPlaying => output?.PlaybackState == PlaybackState.Playing;
     public TimeSpan Position
     {
@@ -82,19 +85,27 @@ public sealed class AudioEngine : IDisposable
     {
         var src = reader!.WaveFormat;
         sentExclusive = false;
+        string? why = null;
         if (Exclusive && src.Encoding is WaveFormatEncoding.Pcm or WaveFormatEncoding.Extensible && src.BitsPerSample is 16 or 24 or 32)
         {
-            var fmt = ExclusiveFormat(src);
-            if (fmt != null)
+            // Each format the card may take, actually tried (the card's answer is the only one that counts)
+            foreach (var (fmt, c, v) in ExclusiveFormats(src))
             {
                 try
                 {
-                    source = fmt.Value.container == src.BitsPerSample && fmt.Value.valid == src.BitsPerSample && src.Encoding == WaveFormatEncoding.Extensible
-                        ? reader : new PadProvider(reader, src.BitsPerSample, fmt.Value.format);
+                    source = new PadProvider(reader, src.BitsPerSample, fmt);
                     output = Create(AudioClientShareMode.Exclusive, source);
                     sentExclusive = true;
+                    break;
                 }
-                catch { output = null; }
+                catch (Exception e)
+                {
+                    output = null;
+                    var reason = Reason(e);
+                    // Another app holds the card: no other format would change that
+                    if (reason.busy) { why = reason.text; break; }
+                    why ??= reason.text;
+                }
             }
         }
         if (!sentExclusive)
@@ -102,31 +113,35 @@ public sealed class AudioEngine : IDisposable
             try { source = reader; output = Create(AudioClientShareMode.Shared, reader!); }
             catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
         }
-        OutputInfo = (sentExclusive ? "Bit-perfect" : Exclusive ? "Partagé (carte occupée ou format refusé)" : "Partagé") +
+        OutputDetail = why ?? "";
+        OutputInfo = (sentExclusive ? "Bit-perfect" : Exclusive ? $"Partagé ({why ?? "format refusé"})" : "Partagé") +
             $" · {src.BitsPerSample} bits / {src.SampleRate / 1000.0:0.#} kHz";
         return true;
     }
 
-    (WaveFormat format, int container, int valid)? ExclusiveFormat(WaveFormat src)
+    static IEnumerable<(WaveFormat format, int container, int valid)> ExclusiveFormats(WaveFormat src)
     {
         var bits = src.BitsPerSample;
-        // (container, valid bits): exact first, then the same bits in a bigger container
+        // (container, valid bits): exact first, then the same bits in a bigger container (24 in 32 on most cards)
         var tries = new List<(int c, int v)> { (bits, bits) };
         if (bits <= 24) tries.Add((32, bits));
-        if (bits == 16) tries.Add((24, 24));
-        if (bits <= 24) tries.Add((32, 24));
+        if (bits == 16) tries.Add((24, 16));
         tries.Add((32, 32));
-        try
+        foreach (var (c, v) in tries.Distinct()) yield return (Extensible(src.SampleRate, c, v, src.Channels), c, v);
+    }
+
+    /// <summary>Why Windows refused the card alone, in words.</summary>
+    static (string text, bool busy) Reason(Exception e)
+    {
+        var code = (uint)e.HResult;
+        return code switch
         {
-            var dev = Device();
-            foreach (var (c, v) in tries.Distinct())
-            {
-                var f = Extensible(src.SampleRate, c, v, src.Channels);
-                try { if (dev.AudioClient.IsFormatSupported(AudioClientShareMode.Exclusive, f)) return (f, c, v); } catch { }
-            }
-        }
-        catch { }
-        return null;
+            0x8889000A => ("carte utilisée par une autre appli : navigateur, jeu, Discord…", true), // AUDCLNT_E_DEVICE_IN_USE
+            0x8889000E => ("mode exclusif interdit dans les réglages de Windows", true),           // AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED
+            0x88890004 => ("carte son débranchée ou changée", true),                               // AUDCLNT_E_DEVICE_INVALIDATED
+            0x88890008 => ("format refusé par la carte", false),                                    // AUDCLNT_E_UNSUPPORTED_FORMAT
+            _ => ($"refus de la carte : {e.Message}", false),
+        };
     }
 
     static WaveFormat Extensible(int rate, int container, int valid, int channels)
