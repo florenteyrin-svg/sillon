@@ -1,0 +1,88 @@
+# Sillon for the ZimaOS / CasaOS dashboard: put this file in /var/lib/casaos/apps/sillon/
+# Everything lives in /DATA/AppData/sillon: data (Sillon), cache, alacarte (Apple session, settings).
+# Fill the three values marked <<< below (from your old .env), nothing else.
+name: sillon
+
+services:
+  sillon:
+    image: ghcr.io/florenteyrin-svg/sillon:latest
+    container_name: sillon
+    restart: unless-stopped
+    environment:
+      ALACARTE_USER: "ton-compte-a-la-carte"          # <<< ALACARTE_USER of the old .env
+      ALACARTE_PASSWORD: "son-mot-de-passe"           # <<< ALACARTE_PASSWORD of the old .env
+      AMDL_SECRET_KEY: ""                             # <<< AMDL_SECRET_KEY of the old .env (empty if it was)
+      SILLON_CACHE_MAX_GB: "10"
+      SILLON_INCLUDE_ATMOS: "false"
+      AMDL_DISCOVERY_DAYS: "30"
+      AMDL_ANIMATED_ARTWORK: "1"
+      AMDL_CLIPS_FOLDER: "Mes Clips"
+      TZ: Europe/Paris
+    volumes:
+      - type: bind
+        source: /media/Stockage/Mes Musiques
+        target: /music
+      - type: bind
+        source: /DATA/AppData/sillon/data
+        target: /data
+      - type: bind
+        source: /DATA/AppData/sillon/cache
+        target: /cache
+      - type: bind
+        source: /DATA/AppData/sillon/alacarte/web
+        target: /config
+      - type: bind
+        source: /DATA/AppData/sillon/alacarte/wrapper
+        target: /app/rootfs/data
+      - type: bind
+        source: /DATA/AppData/sillon/alacarte/supervisor
+        target: /supervisor-secret
+      # the Apple sign-in helper needs these devices in its own folder
+      - /dev/null:/app/rootfs/dev/null
+      - /dev/urandom:/app/rootfs/dev/urandom
+      - /dev/random:/app/rootfs/dev/random
+      - /dev/zero:/app/rootfs/dev/zero
+    ports:
+      - target: 4747
+        published: "4747"
+        protocol: tcp
+    x-casaos:
+      envs:
+        - container: ALACARTE_USER
+          description:
+            en_us: Your à la carte account
+        - container: ALACARTE_PASSWORD
+          description:
+            en_us: Its password
+      ports:
+        - container: "4747"
+          description:
+            en_us: Sillon (apps, Music Assistant, Nginx)
+      volumes:
+        - container: /music
+          description:
+            en_us: Your music
+        - container: /data
+          description:
+            en_us: Sillon's data (library, favourites, plays)
+
+x-casaos:
+  architectures: [amd64]
+  author: self
+  category: Media
+  developer: Sillon
+  hostname: ""
+  icon: https://raw.githubusercontent.com/florenteyrin-svg/sillon/main/assets/icon.png
+  index: /
+  is_uncontrolled: false
+  main: sillon
+  port_map: "4747"
+  scheme: http
+  store_app_id: sillon
+  description:
+    en_us: Your music, like Apple Music, with à la carte inside.
+  tagline:
+    en_us: Music server
+  title:
+    custom: Sillon
+    en_us: Sillon
