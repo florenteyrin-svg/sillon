@@ -102,7 +102,7 @@ public sealed class AudioEngine : IDisposable
             try { source = reader; output = Create(AudioClientShareMode.Shared, reader!); }
             catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
         }
-        OutputInfo = (sentExclusive ? "Bit-perfect" : Exclusive ? "Mode partagé (carte occupée ou format refusé)" : "Mode partagé") +
+        OutputInfo = (sentExclusive ? "Bit-perfect" : Exclusive ? "Partagé (carte occupée ou format refusé)" : "Partagé") +
             $" · {src.BitsPerSample} bits / {src.SampleRate / 1000.0:0.#} kHz";
         return true;
     }

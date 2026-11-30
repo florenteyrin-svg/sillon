@@ -258,6 +258,19 @@ public class MainWindow : Window
         barArtist.MouseLeftButtonUp += (_, _) => ShowArtistOfCurrent();
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         info.Children.Add(barTitle); info.Children.Add(barArtist); info.Children.Add(barOutput);
+        // A click on "Bit-perfect · …" switches: the card for Sillon alone, or shared with the other sounds
+        barOutput.Cursor = System.Windows.Input.Cursors.Hand;
+        barOutput.ToolTip = "Clique pour choisir : Bit-perfect (la carte son pour Sillon seul) ou Partagé (avec le son des jeux et vidéos)";
+        barOutput.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            App.Settings.Exclusive = !App.Settings.Exclusive;
+            App.Settings.Save();
+            player.ReopenOutput();
+            Toast(App.Settings.Exclusive
+                ? "Bit-perfect : la musique arrive intacte, les autres sons attendent la pause"
+                : "Partagé : la musique passe par le mixeur de Windows, avec les autres sons");
+        };
         var heart = Btn(heartGlyph, () => { var t = player.Current; if (t != null && !t.IsCatalog) _ = ToggleFavorite(t.Id, false); }, "Favori");
         var left = Columns((barArt, Auto), (info, Star), (heart, Auto));
         left.Margin = new Thickness(14, 0, 0, 0);
