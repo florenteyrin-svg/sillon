@@ -145,7 +145,20 @@ public sealed class Player
         }
         else url = api.StreamUrl(t.Id);
         if (Current != t) return; // another song was chosen meanwhile
-        var ok = await Engine.Open(url, position, play, quiet: t.IsCatalog);
+        var ok = false;
+        if (t.IsCatalog || converted != t.Id) ok = await Engine.Open(url, position, play, quiet: true);
+        // A format Windows cannot read (Ogg, Opus, WavPack, APE...): the server sends it as FLAC (lossless)
+        if (!ok && !t.IsCatalog && Current == t)
+        {
+            ok = await Engine.Open(api.FlacStreamUrl(t.Id, (int)position.TotalSeconds), TimeSpan.Zero, play);
+            if (ok)
+            {
+                converted = t.Id;
+                Engine.Offset = TimeSpan.FromSeconds((int)position.TotalSeconds);
+                if (t.Duration > 0) Engine.DurationHint = TimeSpan.FromSeconds(t.Duration);
+            }
+        }
+        else if (!ok && !t.IsCatalog) return;
         // An Apple Music song still downloading may not open yet in Windows' player: again until it is complete
         for (var attempt = 0; !ok && t.IsCatalog && attempt < 20 && Current == t; attempt++)
         {
@@ -197,7 +210,15 @@ public sealed class Player
 
     public void SkipTo(int index) { if (index >= 0 && index < Queue.Count) _ = Load(index, TimeSpan.Zero, true); }
 
-    public void Seek(TimeSpan to) { Engine.Position = to; Tick?.Invoke(); }
+    // A converted stream cannot jump: it is asked again from the new moment
+    public void Seek(TimeSpan to)
+    {
+        if (Current is { } t && !t.IsCatalog && converted == t.Id) { _ = Load(Index, to, IsPlaying); return; }
+        Engine.Position = to;
+        Tick?.Invoke();
+    }
+
+    string? converted; // the library song being played converted to FLAC by the server
 
     public void ToggleShuffle()
     {

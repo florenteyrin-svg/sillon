@@ -43,6 +43,9 @@ public class Api(Settings settings)
     }
 
     public string StreamUrl(string id) => WithKey("/rest/stream", ("id", id));
+    /// <summary>The song converted by the server to FLAC (lossless) from a moment: for formats Windows cannot read.</summary>
+    public string FlacStreamUrl(string id, int fromSec) =>
+        WithKey("/rest/stream", ("id", id), ("format", "flac"), ("timeOffset", fromSec > 0 ? fromSec.ToString() : null));
     public string CatalogStreamUrl(string appleId, string? albumId) => WithKey("/api/catalog/stream/" + appleId, ("albumId", string.IsNullOrEmpty(albumId) ? null : albumId));
     public string? CoverUrl(string id, int size = 600) => string.IsNullOrEmpty(id) ? null : WithKey("/rest/getCoverArt", ("id", id), ("size", size.ToString()));
     public string ArtistImageUrl(string id) => WithKey("/api/artist-image/" + id);

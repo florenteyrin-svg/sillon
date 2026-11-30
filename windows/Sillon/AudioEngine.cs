@@ -28,12 +28,24 @@ public sealed class AudioEngine : IDisposable
     public string OutputDetail { get; private set; } = "";
 
     public bool IsPlaying => output?.PlaybackState == PlaybackState.Playing;
+    /// <summary>A song converted by the server from a moment: where its stream starts in the song.</summary>
+    public TimeSpan Offset { get; set; }
+    /// <summary>The song's length when the stream does not know it (converted on the fly).</summary>
+    public TimeSpan? DurationHint { get; set; }
+
     public TimeSpan Position
     {
-        get { try { return reader?.CurrentTime ?? TimeSpan.Zero; } catch { return TimeSpan.Zero; } }
-        set { try { if (reader != null) reader.CurrentTime = value < TimeSpan.Zero ? TimeSpan.Zero : value; } catch { } }
+        get { try { return (reader?.CurrentTime ?? TimeSpan.Zero) + Offset; } catch { return Offset; } }
+        set { try { if (reader != null) { var t = value - Offset; reader.CurrentTime = t < TimeSpan.Zero ? TimeSpan.Zero : t; } } catch { } }
     }
-    public TimeSpan Duration { get { try { return reader?.TotalTime ?? TimeSpan.Zero; } catch { return TimeSpan.Zero; } } }
+    public TimeSpan Duration
+    {
+        get
+        {
+            if (DurationHint is TimeSpan d) return d;
+            try { return reader?.TotalTime ?? TimeSpan.Zero; } catch { return TimeSpan.Zero; }
+        }
+    }
 
     public static List<(string id, string name)> Devices()
     {
@@ -208,6 +220,8 @@ public sealed class AudioEngine : IDisposable
         reader = null;
         source = null;
         released = false;
+        Offset = TimeSpan.Zero;
+        DurationHint = null;
         RestoreWindowsVolume();
         stopping = false;
         OutputInfo = "";
