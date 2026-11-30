@@ -60,6 +60,14 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, u *db.User) *api
 	if maxBR == 0 || maxBR > 320 {
 		maxBR = 320
 	}
+	if format == "wav" { // uncompressed, same bits as the file (for players that refuse a file's own format)
+		switch {
+		case t.BitDepth > 24:
+			format = "wav32"
+		case t.BitDepth > 16:
+			format = "wav24"
+		}
+	}
 	transcode(w, r, full, format, maxBR, offset)
 	return nil
 }
@@ -83,6 +91,10 @@ func transcode(w http.ResponseWriter, r *http.Request, full, format string, kbps
 	case "aac", "m4a":
 		w.Header().Set("Content-Type", "audio/aac")
 		args = append(args, "-c:a", "aac", "-b:a", fmt.Sprintf("%dk", kbps), "-f", "adts", "pipe:1")
+	case "wav", "wav24", "wav32":
+		w.Header().Set("Content-Type", "audio/wav")
+		codec := map[string]string{"wav": "pcm_s16le", "wav24": "pcm_s24le", "wav32": "pcm_s32le"}[format]
+		args = append(args, "-c:a", codec, "-f", "wav", "pipe:1")
 	case "flac":
 		w.Header().Set("Content-Type", "audio/flac")
 		args = append(args, "-c:a", "flac", "-f", "flac", "pipe:1")

@@ -44,6 +44,8 @@ public class Api(Settings settings)
 
     public string StreamUrl(string id) => WithKey("/rest/stream", ("id", id));
     /// <summary>The song converted by the server to FLAC (lossless) from a moment: for formats Windows cannot read.</summary>
+    /// <summary>The song as WAV (uncompressed, same bits): what Windows' player always reads.</summary>
+    public string WavStreamUrl(string id) => WithKey("/rest/stream", ("id", id), ("format", "wav"));
     public string FlacStreamUrl(string id, int fromSec) =>
         WithKey("/rest/stream", ("id", id), ("format", "flac"), ("timeOffset", fromSec > 0 ? fromSec.ToString() : null));
     public string CatalogStreamUrl(string appleId, string? albumId) => WithKey("/api/catalog/stream/" + appleId, ("albumId", string.IsNullOrEmpty(albumId) ? null : albumId));

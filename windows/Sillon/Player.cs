@@ -220,19 +220,51 @@ public sealed class Player
             Directory.CreateDirectory(ConvertDir);
             foreach (var old in Directory.GetFiles(ConvertDir))
                 if (File.GetLastWriteTime(old) < DateTime.Now.AddDays(-1)) try { File.Delete(old); } catch { }
-            var path = Path.Combine(ConvertDir, string.Concat(t.Id.Split(Path.GetInvalidFileNameChars())) + ".flac");
-            if (File.Exists(path)) { StripToFlac(path); return path; }
+            var path = Path.Combine(ConvertDir, string.Concat(t.Id.Split(Path.GetInvalidFileNameChars())) + ".wav");
+            if (File.Exists(path)) return path;
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-            using var resp = await http.GetAsync(api.FlacStreamUrl(t.Id, 0), HttpCompletionOption.ResponseHeadersRead);
+            using var resp = await http.GetAsync(api.WavStreamUrl(t.Id), HttpCompletionOption.ResponseHeadersRead);
             if (!resp.IsSuccessStatusCode) return null;
             var part = path + ".part";
             await using (var f = File.Create(part)) await resp.Content.CopyToAsync(f);
             if (new FileInfo(part).Length < 1024) { File.Delete(part); return null; }
+            FixWavSizes(part);
             File.Move(part, path, true);
-            StripToFlac(path);
             return path;
         }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// A WAV sent while it was being made cannot know its length: its header holds placeholder sizes, which
+    /// Windows' player may refuse. They are set to the real ones once the file is complete.
+    /// </summary>
+    static void FixWavSizes(string path)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite);
+            var len = f.Length;
+            var head = new byte[Math.Min(4096, (int)len)];
+            f.Read(head, 0, head.Length);
+            if (head.Length < 12 || head[0] != 'R' || head[1] != 'I' || head[2] != 'F' || head[3] != 'F') return;
+            f.Seek(4, SeekOrigin.Begin);
+            f.Write(BitConverter.GetBytes((uint)Math.Min(len - 8, uint.MaxValue)));
+            // The "data" chunk: its size is the rest of the file
+            for (int i = 12; i + 8 <= head.Length; )
+            {
+                var id = System.Text.Encoding.ASCII.GetString(head, i, 4);
+                var size = BitConverter.ToUInt32(head, i + 4);
+                if (id == "data")
+                {
+                    f.Seek(i + 4, SeekOrigin.Begin);
+                    f.Write(BitConverter.GetBytes((uint)Math.Min(len - (i + 8), uint.MaxValue)));
+                    return;
+                }
+                i += 8 + (int)size + (int)(size & 1);
+            }
+        }
+        catch { }
     }
 
     /// <summary>
