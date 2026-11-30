@@ -140,10 +140,30 @@ public static class Ui
         PanningMode = PanningMode.VerticalOnly,
     };
 
-    public static ScrollViewer HScroll(UIElement content) => new()
+    /// <summary>
+    /// A horizontal row (albums, playlists). The mouse wheel scrolls the page, not the row: a row would catch it
+    /// and the page would not move. Shift + wheel scrolls the row sideways.
+    /// </summary>
+    public static ScrollViewer HScroll(UIElement content)
     {
-        Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-    };
+        var sv = new ScrollViewer
+        {
+            Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        sv.PreviewMouseWheel += (o, e) =>
+        {
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);
+                e.Handled = true;
+                return;
+            }
+            e.Handled = true;
+            if (VisualTreeHelper.GetParent(sv) is UIElement parent)
+                parent.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = UIElement.MouseWheelEvent, Source = sv });
+        };
+        return sv;
+    }
 
     public static TextBox Input(string placeholder, string value = "", bool password = false)
     {
