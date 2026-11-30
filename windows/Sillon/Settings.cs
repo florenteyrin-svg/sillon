@@ -20,6 +20,8 @@ public class Settings
     public List<Track> Queue { get; set; } = new();
     public int QueueIndex { get; set; }
     public long PositionMs { get; set; }
+    /// <summary>Sillon's own volume (0..1).</summary>
+    public float Volume { get; set; } = 1f;
     /// <summary>When this PC last saved where it is to the server (ms): a newer save from another device is taken over.</summary>
     public long QueueSavedAt { get; set; }
 

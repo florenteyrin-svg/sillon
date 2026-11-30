@@ -37,6 +37,7 @@ public sealed class Player
         this.settings = settings;
         Engine.Exclusive = settings.Exclusive;
         Engine.DeviceId = settings.OutputDeviceId;
+        Engine.Volume = settings.Volume;
         Engine.Ended += () => { if (Repeat == 2) _ = Load(Index, TimeSpan.Zero, true); else Next(auto: true); };
         Engine.Failed += m => { Message?.Invoke(m); Changed?.Invoke(); };
         timer.Tick += (_, _) => OnTick();

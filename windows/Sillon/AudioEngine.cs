@@ -114,6 +114,8 @@ public sealed class AudioEngine : IDisposable
             catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
         }
         OutputDetail = why ?? "";
+        if (!sentExclusive) RestoreWindowsVolume();
+        ApplyVolume();
         OutputInfo = (sentExclusive ? "Bit-perfect" : Exclusive ? $"Partagé ({why ?? "format refusé"})" : "Partagé") +
             $" · {src.BitsPerSample} bits / {src.SampleRate / 1000.0:0.#} kHz";
         return true;
@@ -192,6 +194,7 @@ public sealed class AudioEngine : IDisposable
             stopping = false;
             output = null;
             released = true;
+            RestoreWindowsVolume();
         }
     }
 
@@ -205,15 +208,48 @@ public sealed class AudioEngine : IDisposable
         reader = null;
         source = null;
         released = false;
+        RestoreWindowsVolume();
         stopping = false;
         OutputInfo = "";
     }
 
-    /// <summary>Volume of the sound card itself (in exclusive mode there is no software volume, which would change the bits).</summary>
+    // ---- volume ----
+    // Partagé: Sillon's own volume (like any app in Windows' mixer): Windows' volume is not touched.
+    // Bit-perfect: no software volume is possible without changing the bits, so the card's volume is used, but
+    // only while Sillon holds the card: Windows' own level is put back as soon as the card is given back.
+    float appVolume = 1f;
+    float? windowsVolume; // the card's level before Sillon took it alone
+
     public float Volume
     {
-        get { try { return Device().AudioEndpointVolume.MasterVolumeLevelScalar; } catch { return 1; } }
-        set { try { Device().AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(value, 0, 1); } catch { } }
+        get => appVolume;
+        set
+        {
+            appVolume = Math.Clamp(value, 0, 1);
+            ApplyVolume();
+        }
+    }
+
+    void ApplyVolume()
+    {
+        try
+        {
+            if (sentExclusive && output != null)
+            {
+                var ep = Device().AudioEndpointVolume;
+                windowsVolume ??= ep.MasterVolumeLevelScalar;
+                ep.MasterVolumeLevelScalar = appVolume;
+            }
+            else if (output != null) output.Volume = appVolume;
+        }
+        catch { }
+    }
+
+    void RestoreWindowsVolume()
+    {
+        if (windowsVolume is not float v) return;
+        try { Device().AudioEndpointVolume.MasterVolumeLevelScalar = v; } catch { }
+        windowsVolume = null;
     }
 
     public void Dispose() => Close();

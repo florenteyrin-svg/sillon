@@ -87,6 +87,7 @@ public class MainWindow : Window
             // Off the window's thread: waiting on it here would block the save itself
             if (player.Current != null) Task.Run(() => player.SaveToServer()).Wait(2000);
             mini?.Close();
+            player.Engine.Close(); // gives the card (and Windows' volume) back
         };
         PreviewKeyDown += (_, e) =>
         {
@@ -301,7 +302,7 @@ public class MainWindow : Window
 
         // right: lyrics, queue, devices, volume, mini player
         var volume = new Slider { Minimum = 0, Maximum = 1, Width = 100, Value = player.Engine.Volume, VerticalAlignment = VerticalAlignment.Center };
-        volume.ValueChanged += (_, e) => player.Engine.Volume = (float)e.NewValue;
+        volume.ValueChanged += (_, e) => { player.Engine.Volume = (float)e.NewValue; App.Settings.Volume = (float)e.NewValue; };
         var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
         tools.Children.Add(IconBtn(GLyrics, () => TogglePanel("lyrics"), "Paroles"));
         tools.Children.Add(IconBtn(GQueue, () => TogglePanel("queue"), "À suivre"));
