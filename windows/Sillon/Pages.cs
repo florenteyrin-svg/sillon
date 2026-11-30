@@ -430,6 +430,7 @@ public static class Pages
         body.Children.Add(Section("Apple Music"));
         var cat = await catTask;
         if (cat == null) { body.Children.Add(T("Apple Music indisponible", 14, Dim)); return Scroll(body); }
+        if (cat.Artists.Count > 0) body.Children.Add(Row(cat.Artists.Take(10).Select(ArtistTile)));
         if (cat.Albums.Count > 0)
             body.Children.Add(Row(cat.Albums.Select(a => AlbumTile(a.Name, a.ArtistName, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
                 () => Main.Navigate(() => CatalogAlbum(a.Id)), 150))));
@@ -467,7 +468,8 @@ public static class Pages
         var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
         head.Children.Add(T("APPLE MUSIC", 12, Dim, FontWeights.SemiBold));
         head.Children.Add(T(a.Name, 30, Text, FontWeights.Bold, wrap: true));
-        head.Children.Add(T(a.ArtistName, 18, Accent, FontWeights.SemiBold));
+        var artistName = T(a.ArtistName, 18, Accent, FontWeights.SemiBold);
+        head.Children.Add(a.ArtistId != null ? Clickable(artistName, () => Main.Navigate(() => CatalogArtist(a.ArtistId)), 6, new Thickness(0)) : artistName);
         head.Children.Add(T(string.Join(" · ", new[] { a.Year, $"{tracks.Count} titres" }.Where(x => !string.IsNullOrEmpty(x))), 14, Dim));
         var buttons = (StackPanel)PlayButtons(tracks);
         var dl = Pill(a.InLibrary ? "Déjà dans ma bibliothèque" : "Télécharger l'album sur le serveur", () => { if (!a.InLibrary) _ = DownloadToServer("album", a.Id); }, false, GServer);
@@ -485,6 +487,120 @@ public static class Pages
             list.Children.Add(TrackRow(tracks[i], i + 1, () => Player.PlayList(tracks, idx), s.InLibrary ? null : () => _ = DownloadToServer("song", s.Id, a.Id)));
         }
         body.Children.Add(list);
+        return Scroll(body);
+    }
+
+    // ---- Apple Music: home, playlists, artists (like the phone) ----
+
+    static FrameworkElement ArtistTile(CatalogArtist a)
+    {
+        var sp = new StackPanel { Width = 120, Margin = new Thickness(0, 0, 14, 0) };
+        sp.Children.Add(Img(Api.AppleArtwork(a.ArtworkTemplate, 300), 120, 60));
+        sp.Children.Add(T(a.Name, 13, Text, FontWeights.SemiBold, wrap: true));
+        return Clickable(sp, () => Main.Navigate(() => CatalogArtist(a.Id)), 8, new Thickness(0));
+    }
+
+    static FrameworkElement PlaylistTile(CatalogPlaylist p) =>
+        AlbumTile(p.Name, p.CuratorName, Api.AppleArtwork(p.ArtworkTemplate, 300), null, () => Main.Navigate(() => CatalogPlaylist(p.Id)), 150);
+
+    static StackPanel CatalogTracks(List<CatalogSong> songs, bool numbers = false)
+    {
+        var tracks = songs.Select(x => x.ToTrack()).ToList();
+        var list = new StackPanel();
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            var idx = i;
+            var s = songs[i];
+            list.Children.Add(TrackRow(tracks[i], numbers ? i + 1 : null, () => Player.PlayList(tracks, idx),
+                s.InLibrary ? null : () => _ = DownloadToServer("song", s.Id, s.AlbumId)));
+        }
+        return list;
+    }
+
+    static Discover? discoverCache;
+    static DateTime discoverAt;
+
+    /// <summary>Apple Music's home: top songs, top albums, playlists of the moment, playlists by mood.</summary>
+    public static async Task<UIElement> Discover()
+    {
+        var body = PageBody();
+        body.Children.Add(Header("Apple Music", "Les tops du moment et les playlists", back: false));
+        if (discoverCache == null || DateTime.Now - discoverAt > TimeSpan.FromHours(1))
+        {
+            discoverCache = await Api.Discover();
+            discoverAt = DateTime.Now;
+        }
+        var d = discoverCache;
+        if (d.TopSongs.Count > 0)
+        {
+            body.Children.Add(Section("Top titres du moment"));
+            var top = d.TopSongs.Take(10).ToList();
+            body.Children.Add(CatalogTracks(top, numbers: true));
+        }
+        if (d.TopAlbums.Count > 0)
+        {
+            body.Children.Add(Section("Top albums"));
+            body.Children.Add(Row(d.TopAlbums.Select(a => AlbumTile(a.Name, a.ArtistName, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
+                () => Main.Navigate(() => a.InLibrary && a.LibraryId != null ? Album(a.LibraryId) : CatalogAlbum(a.Id)), 150))));
+        }
+        foreach (var (title, list) in new[] { ("Playlists du moment", d.TopPlaylists) }.Concat(d.Moods.Select(m => (m.Title, m.Playlists))))
+        {
+            if (list.Count == 0) continue;
+            body.Children.Add(Section(title));
+            body.Children.Add(Row(list.Select(PlaylistTile)));
+        }
+        return Scroll(body);
+    }
+
+    public static async Task<UIElement> CatalogPlaylist(string id)
+    {
+        var p = await Api.CatalogPlaylist(id) ?? throw new ApiException("Playlist introuvable");
+        var tracks = p.Tracks.Select(x => x.ToTrack()).ToList();
+        var body = PageBody();
+        body.Children.Add(BackButton());
+        var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
+        head.Children.Add(T("PLAYLIST APPLE MUSIC", 12, Dim, FontWeights.SemiBold));
+        head.Children.Add(T(p.Name, 30, Text, FontWeights.Bold, wrap: true));
+        head.Children.Add(T(p.CuratorName, 18, Accent, FontWeights.SemiBold));
+        head.Children.Add(T($"{tracks.Count} titres", 14, Dim));
+        if (p.Description.Length > 0) head.Children.Add(T(p.Description, 13, Dim, wrap: true));
+        var buttons = (StackPanel)PlayButtons(tracks);
+        var dl = Pill("Télécharger la playlist sur le serveur", () => _ = DownloadToServer("playlist", p.Id), false, GServer);
+        dl.Margin = new Thickness(10, 0, 0, 0);
+        buttons.Children.Add(dl);
+        head.Children.Add(buttons);
+        body.Children.Add(Columns((Img(Api.AppleArtwork(p.ArtworkTemplate, 600), 220, 10), Auto), (head, Star)));
+        body.Children.Add(new Border { Height = 12 });
+        body.Children.Add(CatalogTracks(p.Tracks));
+        return Scroll(body);
+    }
+
+    /// <summary>An Apple Music artist: photo, top songs, albums, singles.</summary>
+    public static async Task<UIElement> CatalogArtist(string id)
+    {
+        var pageTask = Api.CatalogArtist(id);
+        var topTask = Safe(() => Api.CatalogArtistTop(id));
+        var p = await pageTask;
+        var body = PageBody();
+        body.Children.Add(BackButton());
+        var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
+        head.Children.Add(T("ARTISTE · APPLE MUSIC", 12, Dim, FontWeights.SemiBold));
+        head.Children.Add(T(p.Artist?.Name ?? "", 34, Text, FontWeights.Bold, wrap: true));
+        var top = await topTask ?? new List<CatalogSong>();
+        if (top.Count > 0) head.Children.Add(PlayButtons(top.Select(x => x.ToTrack()).ToList()));
+        body.Children.Add(Columns((Img(Api.AppleArtwork(p.Artist?.ArtworkTemplate, 600), 220, 110), Auto), (head, Star)));
+        if (top.Count > 0)
+        {
+            body.Children.Add(Section("Classement des morceaux"));
+            body.Children.Add(CatalogTracks(top.Take(10).ToList(), numbers: true));
+        }
+        foreach (var (title, list) in new[] { ("Albums", p.Albums.Where(a => !a.IsSingle).ToList()), ("Singles et EP", p.Albums.Where(a => a.IsSingle).ToList()) })
+        {
+            if (list.Count == 0) continue;
+            body.Children.Add(Section(title));
+            body.Children.Add(Row(list.Select(a => AlbumTile(a.Name, a.Year, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
+                () => Main.Navigate(() => a.InLibrary && a.LibraryId != null ? Album(a.LibraryId) : CatalogAlbum(a.Id)), 150))));
+        }
         return Scroll(body);
     }
 }

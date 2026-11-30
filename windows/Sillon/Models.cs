@@ -125,12 +125,13 @@ public class CatalogSong
     public string? ArtworkTemplate { get; set; }
     public bool InLibrary { get; set; }
     public string? LibraryId { get; set; }
+    public string? ArtistId { get; set; }
 
     public Track ToTrack() => InLibrary && LibraryId != null
         ? new Track { Id = LibraryId, Title = Name, Artist = ArtistName, Album = AlbumName, AlbumId = "", Duration = (int)((DurationMs ?? 0) / 1000) }
         : new Track
         {
-            Id = "apple:" + Id, Title = Name, Artist = ArtistName, Album = AlbumName, AlbumId = AlbumId ?? "",
+            Id = "apple:" + Id, Title = Name, Artist = ArtistName, Album = AlbumName, AlbumId = AlbumId ?? "", ArtistId = ArtistId ?? "",
             Artwork = Api.AppleArtwork(ArtworkTemplate, 600), Duration = (int)((DurationMs ?? 0) / 1000),
         };
 }
@@ -145,12 +146,53 @@ public class CatalogAlbum
     public bool InLibrary { get; set; }
     public string? LibraryId { get; set; }
     public List<CatalogSong> Tracks { get; set; } = new();
+    public string? ArtistId { get; set; }
+    public bool IsSingle { get; set; }
+}
+
+public class CatalogArtist
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? ArtworkTemplate { get; set; }
+}
+
+public class CatalogArtistPage
+{
+    public CatalogArtist? Artist { get; set; }
+    public List<CatalogAlbum> Albums { get; set; } = new();
+}
+
+public class CatalogPlaylist
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string CuratorName { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string? ArtworkTemplate { get; set; }
+    public List<CatalogSong> Tracks { get; set; } = new();
+}
+
+public class DiscoverMood
+{
+    public string Title { get; set; } = "";
+    public List<CatalogPlaylist> Playlists { get; set; } = new();
+}
+
+/// <summary>Apple Music's home: the charts of the moment and playlists by mood.</summary>
+public class Discover
+{
+    public List<CatalogSong> TopSongs { get; set; } = new();
+    public List<CatalogAlbum> TopAlbums { get; set; } = new();
+    public List<CatalogPlaylist> TopPlaylists { get; set; } = new();
+    public List<DiscoverMood> Moods { get; set; } = new();
 }
 
 public class CatalogSearch
 {
     public List<CatalogSong> Songs { get; set; } = new();
     public List<CatalogAlbum> Albums { get; set; } = new();
+    public List<CatalogArtist> Artists { get; set; } = new();
 }
 
 public class LyricLine { public long? Start { get; set; } public string Value { get; set; } = ""; }

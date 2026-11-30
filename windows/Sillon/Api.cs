@@ -147,6 +147,13 @@ public class Api(Settings settings)
     public Task<List<RecentItem>> Recent(int limit = 30) => Call<List<RecentItem>>(HttpMethod.Get, $"/api/recent?limit={limit}");
     public Task<CatalogSearch> CatalogSearch(string q) => Call<CatalogSearch>(HttpMethod.Get, "/api/catalog/search?limit=20&q=" + Uri.EscapeDataString(q));
 
+    public Task<Discover> Discover() => Call<Discover>(HttpMethod.Get, "/api/catalog/discover", timeout: TimeSpan.FromMinutes(2));
+    public async Task<CatalogPlaylist?> CatalogPlaylist(string id) =>
+        JsonNode.Parse(await Call(HttpMethod.Get, "/api/catalog/playlist/" + Uri.EscapeDataString(id)))?["playlist"]?.Deserialize<CatalogPlaylist>(Json.Options);
+    public Task<CatalogArtistPage> CatalogArtist(string id) => Call<CatalogArtistPage>(HttpMethod.Get, "/api/catalog/artist/" + id);
+    public async Task<List<CatalogSong>> CatalogArtistTop(string id) =>
+        JsonNode.Parse(await Call(HttpMethod.Get, $"/api/catalog/artist/{id}/top"))?["songs"]?.Deserialize<List<CatalogSong>>(Json.Options) ?? new();
+
     public async Task<CatalogAlbum?> CatalogAlbum(string id) =>
         JsonNode.Parse(await Call(HttpMethod.Get, "/api/catalog/album/" + id))?["album"]?.Deserialize<CatalogAlbum>(Json.Options);
 
