@@ -429,7 +429,7 @@ public static class Pages
 
         body.Children.Add(Section("Apple Music"));
         var cat = await catTask;
-        if (cat == null) { body.Children.Add(T("Apple Music indisponible (à la carte)", 14, Dim)); return Scroll(body); }
+        if (cat == null) { body.Children.Add(T("Apple Music indisponible", 14, Dim)); return Scroll(body); }
         if (cat.Albums.Count > 0)
             body.Children.Add(Row(cat.Albums.Select(a => AlbumTile(a.Name, a.ArtistName, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
                 () => Main.Navigate(() => CatalogAlbum(a.Id)), 150))));

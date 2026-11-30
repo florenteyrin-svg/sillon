@@ -504,7 +504,7 @@ fun SettingsScreen() {
         item {
             BackBar()
             ScreenTitle("Réglages", null)
-            NavRow("À la carte : téléchargements et compte Apple") { ctx.nav.navigate("alacarte") }
+            NavRow("Apple Music : téléchargements et compte") { ctx.nav.navigate("alacarte") }
             NavRow("Importer de Jellyfin (favoris et écoutes)") { showImport = true }
             NavRow("Changer le mot de passe") { security = "password" }
             NavRow("Déconnecter les autres appareils") { security = "key" }

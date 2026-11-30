@@ -95,7 +95,7 @@ fun AlacarteScreen() {
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-        item { BackBar(); ScreenTitle("À la carte", "Téléchargements, compte Apple, maintenance") }
+        item { BackBar(); ScreenTitle("Apple Music", "Téléchargements, compte Apple, maintenance") }
         if (error != null) item { Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp)) }
 
         // ---- downloads ----

@@ -23,7 +23,7 @@ public static class AlacartePage
     public static Task<UIElement> Build()
     {
         var body = new StackPanel { Margin = new Thickness(32, 24, 32, 32) };
-        body.Children.Add(T("À la carte", 30, Text, FontWeights.Bold));
+        body.Children.Add(T("Apple Music", 30, Text, FontWeights.Bold));
         body.Children.Add(T("Téléchargements, compte Apple, maintenance", 14, Dim));
         var error = T("", 13, Error, wrap: true);
         body.Children.Add(error);

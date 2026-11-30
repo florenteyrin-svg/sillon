@@ -241,7 +241,7 @@ public class MainWindow : Window
         Item(GHeart, "Favoris", () => Pages.Playlist("pl-favoris"));
         Item(GStar, "Albums préférés", Pages.FavoriteAlbums);
         Section("APPLE MUSIC");
-        Item(GServer, "À la carte", AlacartePage.Build);
+        Item(GServer, "Téléchargements et compte", AlacartePage.Build);
         Section("");
         Item(GSettings, "Réglages", SettingsPage.Build);
         var scroll = Scroll(sp);
