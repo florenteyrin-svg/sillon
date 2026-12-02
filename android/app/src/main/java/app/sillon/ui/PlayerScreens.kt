@@ -252,9 +252,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     Text("-" + formatDuration(((dur - pos * dur) / 1000).toInt()), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
                 }
 
-                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { ctx.player.previous() }, modifier = Modifier.size(72.dp)) {
-                        Icon(Icons.Filled.FastRewind, "Précédent", tint = Color.White, modifier = Modifier.size(50.dp))
+                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    // Shuffle and repeat, on the main screen (red when on)
+                    IconButton(onClick = { ctx.player.setShuffle(!s.shuffle) }) {
+                        Icon(Icons.Filled.Shuffle, "Aléatoire", tint = if (s.shuffle) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f))
+                    }
+                    IconButton(onClick = { ctx.player.previous() }, modifier = Modifier.size(64.dp)) {
+                        Icon(Icons.Filled.FastRewind, "Précédent", tint = Color.White, modifier = Modifier.size(46.dp))
                     }
                     Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) {
                         if (s.isBuffering && !s.isPlaying) CircularProgressIndicator(Modifier.size(80.dp), color = Color.White.copy(alpha = 0.5f), strokeWidth = 2.dp)
@@ -263,8 +267,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 tint = Color.White, modifier = Modifier.size(64.dp))
                         }
                     }
-                    IconButton(onClick = { ctx.player.next() }, modifier = Modifier.size(72.dp)) {
-                        Icon(Icons.Filled.FastForward, "Suivant", tint = Color.White, modifier = Modifier.size(50.dp))
+                    IconButton(onClick = { ctx.player.next() }, modifier = Modifier.size(64.dp)) {
+                        Icon(Icons.Filled.FastForward, "Suivant", tint = Color.White, modifier = Modifier.size(46.dp))
+                    }
+                    IconButton(onClick = { ctx.player.cycleRepeat() }) {
+                        Icon(if (s.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat, "Répéter",
+                            tint = if (s.repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f))
                     }
                 }
 
