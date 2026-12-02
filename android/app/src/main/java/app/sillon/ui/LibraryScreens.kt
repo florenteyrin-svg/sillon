@@ -506,6 +506,12 @@ fun SettingsScreen() {
             ScreenTitle("Réglages", null)
             NavRow("Apple Music : téléchargements et compte") { ctx.nav.navigate("alacarte") }
             NavRow("Importer de Jellyfin (favoris et écoutes)") { showImport = true }
+            var cacheMb by remember { mutableStateOf(app.sillon.player.StreamCache.sizeBytes(ctx.app) / 1_000_000) }
+            NavRow("Vider le cache d'écoute ($cacheMb Mo sur 2 Go)") {
+                app.sillon.player.StreamCache.clear(ctx.app)
+                cacheMb = app.sillon.player.StreamCache.sizeBytes(ctx.app) / 1_000_000
+                ctx.toast.value = "Cache d'écoute vidé"
+            }
             NavRow("Changer le mot de passe") { security = "password" }
             NavRow("Déconnecter les autres appareils") { security = "key" }
             Spacer(Modifier.height(24.dp))

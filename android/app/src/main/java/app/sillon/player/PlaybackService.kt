@@ -61,9 +61,15 @@ class PlaybackService : MediaLibraryService() {
         val renderers = DefaultRenderersFactory(this)
             // FFmpeg decoders for ALAC, APE, WavPack... when the phone has none
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        // A longer reserve than the player's default (about 50 s): two minutes ahead, within 64 MB of memory
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
+            .setTargetBufferBytes(64 * 1024 * 1024)
+            .build()
         player = ExoPlayer.Builder(this, renderers)
-            // DefaultDataSource: the server through OkHttp, and the files kept on the phone
-            .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, OkHttpDataSource.Factory(api.http))))
+            .setLoadControl(loadControl)
+            // DefaultDataSource: the server through OkHttp (library songs kept in the 2 GB cache), and the files kept on the phone
+            .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, StreamCache.httpFactory(this, api.http))))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -75,13 +81,14 @@ class PlaybackService : MediaLibraryService() {
                 reportDevice()
                 saveQueue()
                 prefetchNextCatalog()
+                prefetchAhead()
                 scheduleScrobble(mediaItem)
             }
-            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = saveQueue()
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { saveQueue(); prefetchAhead() }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 reportDevice()
                 saveQueue()
-                if (!isPlaying) saveQueueToServer()
+                if (!isPlaying) saveQueueToServer() else prefetchAhead()
             }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = saveQueue()
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) = recoverFromError()
@@ -242,6 +249,39 @@ class PlaybackService : MediaLibraryService() {
         scope.launch(Dispatchers.IO) {
             runCatching {
                 api.http.newCall(okhttp3.Request.Builder().url(uri).header("Range", "bytes=0-0").build()).execute().close()
+            }
+        }
+    }
+
+    private var prefetchJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * The next 3 songs of the queue (in the playing order) are downloaded whole into the cache, one after the
+     * other, while the network is there: a dead zone then does not cut the music. The song playing is left to
+     * the player itself. Songs kept on the phone and Apple Music songs are skipped.
+     */
+    private fun prefetchAhead() {
+        prefetchJob?.cancel()
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return
+        val uris = mutableListOf<android.net.Uri>()
+        var i = player.currentMediaItemIndex
+        repeat(3) {
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            if (i == C.INDEX_UNSET) return@repeat
+            player.getMediaItemAt(i).localConfiguration?.uri?.takeIf { StreamCache.isLibraryStream(it) }?.let { uris.add(it) }
+        }
+        if (uris.isEmpty()) return
+        prefetchJob = scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2_000) // not while the person is skipping through songs
+            for (uri in uris) {
+                if (offline()) return@launch
+                runCatching {
+                    val writer = androidx.media3.datasource.cache.CacheWriter(
+                        StreamCache.writer(this@PlaybackService, api.http), androidx.media3.datasource.DataSpec(uri), null, null)
+                    val stop = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!.invokeOnCompletion { writer.cancel() }
+                    try { writer.cache() } finally { stop.dispose() }
+                }
             }
         }
     }
