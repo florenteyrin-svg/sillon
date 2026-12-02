@@ -75,19 +75,62 @@ public sealed class AudioEngine : IDisposable
         WindowsAudio.WakeOtherApps();
     }
 
+    static MediaFoundationReader OpenReader(string url) => new(url, new MediaFoundationReader.MediaFoundationReaderSettings
+    {
+        RequestFloatOutput = false, // integer PCM, as in the file
+        RepositionInRead = true,
+    });
+
+    // ---- gapless: the next song is opened in advance and joined to the current one inside the same output ----
+
+    ChainProvider? chain;
+    WaveFormat? srcFormat;   // decoded format of the song playing
+    WaveFormat? padFormat;   // the card's format when held alone (samples padded to it), else null
+
+    /// <summary>Raised (on the audio thread) when playback has moved on to the prepared song, with no gap.</summary>
+    public event Action? Advanced;
+
+    public bool HasPrepared => chain?.HasNext == true;
+
+    /// <summary>
+    /// Opens the next song now (network included), so it can follow the current one without a gap. Only when it
+    /// has the same sample rate, channels and bits (the output cannot change format without being reopened).
+    /// <paramref name="wanted"/> says whether it is still the song to play next once it is open.
+    /// </summary>
+    public async Task<bool> Prepare(string url, Func<bool> wanted)
+    {
+        var c = chain; var sf = srcFormat;
+        if (c == null || sf == null || stopping) return false;
+        if (c.HasNext) return true;
+        MediaFoundationReader r;
+        try { r = await Task.Run(() => OpenReader(url)); }
+        catch { return false; }
+        var wf = r.WaveFormat;
+        var same = wf.SampleRate == sf.SampleRate && wf.Channels == sf.Channels && wf.BitsPerSample == sf.BitsPerSample;
+        if (!same || chain != c || stopping || !wanted()) { r.Dispose(); return false; }
+        IWaveProvider p = padFormat != null ? new PadProvider(r, wf.BitsPerSample, padFormat) : r;
+        c.SetNext(new Prepared(r, p));
+        return true;
+    }
+
+    public void CancelPrepared() => chain?.SetNext(null);
+
+    void OnChainSwitch(Prepared next)
+    {
+        var old = reader;
+        reader = next.Reader;
+        Offset = TimeSpan.Zero;
+        DurationHint = null;
+        if (old != null) Task.Run(() => { try { old.Dispose(); } catch { } });
+        Advanced?.Invoke();
+    }
+
     /// <summary>Opens a song (the network part runs in the background) and starts it at <paramref name="start"/>.</summary>
     public async Task<bool> Open(string url, TimeSpan start, bool play, bool quiet = false)
     {
         Close();
         MediaFoundationReader r;
-        try
-        {
-            r = await Task.Run(() => new MediaFoundationReader(url, new MediaFoundationReader.MediaFoundationReaderSettings
-            {
-                RequestFloatOutput = false, // integer PCM, as in the file
-                RepositionInRead = true,
-            }));
-        }
+        try { r = await Task.Run(() => OpenReader(url)); }
         catch (Exception e) { if (!quiet) Failed?.Invoke("Lecture impossible : " + e.Message); return false; }
 
         reader = r;
@@ -115,14 +158,18 @@ public sealed class AudioEngine : IDisposable
             {
                 try
                 {
-                    source = new PadProvider(reader, src.BitsPerSample, fmt);
-                    output = Create(AudioClientShareMode.Exclusive, source);
+                    var pad = new PadProvider(reader, src.BitsPerSample, fmt);
+                    chain = new ChainProvider(pad, OnChainSwitch);
+                    output = Create(AudioClientShareMode.Exclusive, chain);
+                    source = pad;
+                    padFormat = fmt;
                     sentExclusive = true;
                     break;
                 }
                 catch (Exception e)
                 {
                     output = null;
+                    chain = null;
                     var reason = Reason(e);
                     // Another app holds the card: no other format would change that
                     if (reason.busy) { why = reason.text; break; }
@@ -132,9 +179,16 @@ public sealed class AudioEngine : IDisposable
         }
         if (!sentExclusive)
         {
-            try { source = reader; output = Create(AudioClientShareMode.Shared, reader!); }
-            catch (Exception e) { Failed?.Invoke("Sortie audio : " + e.Message); return false; }
+            try
+            {
+                chain = new ChainProvider(reader!, OnChainSwitch);
+                source = reader;
+                padFormat = null;
+                output = Create(AudioClientShareMode.Shared, chain);
+            }
+            catch (Exception e) { chain = null; Failed?.Invoke("Sortie audio : " + e.Message); return false; }
         }
+        srcFormat = src;
         OutputDetail = why ?? "";
         if (sentExclusive) heldAlone = true; else GiveBack();
         ApplyVolume();
@@ -215,6 +269,8 @@ public sealed class AudioEngine : IDisposable
             try { output.Dispose(); } catch { }
             stopping = false;
             output = null;
+            chain?.SetNext(null);
+            chain = null;
             released = true;
             GiveBack();
         }
@@ -235,6 +291,10 @@ public sealed class AudioEngine : IDisposable
         try { output?.Stop(); } catch { }
         try { output?.Dispose(); } catch { }
         try { reader?.Dispose(); } catch { }
+        chain?.SetNext(null);
+        chain = null;
+        srcFormat = null;
+        padFormat = null;
         output = null;
         reader = null;
         source = null;
@@ -343,5 +403,51 @@ sealed class PadProvider : IWaveProvider
             for (int k = 0; k < dstBytes; k++) buffer[di + k] = (byte)(v >> (8 * (4 - dstBytes + k)));
         }
         return count2 * dstBytes;
+    }
+}
+
+/// <summary>The next song, open and ready to follow.</summary>
+sealed class Prepared(MediaFoundationReader reader, IWaveProvider provider) : IDisposable
+{
+    public MediaFoundationReader Reader { get; } = reader;
+    public IWaveProvider Provider { get; } = provider;
+    public void Dispose() { try { Reader.Dispose(); } catch { } }
+}
+
+/// <summary>
+/// What the sound card is fed from: the song playing, then, when its last sample has been read, the prepared
+/// next song in the very same buffer. The card never stops in between, so there is no gap between songs.
+/// </summary>
+sealed class ChainProvider : IWaveProvider
+{
+    IWaveProvider current;
+    Prepared? next;
+    readonly Action<Prepared> switched;
+
+    public ChainProvider(IWaveProvider first, Action<Prepared> switched)
+    {
+        current = first;
+        this.switched = switched;
+        WaveFormat = first.WaveFormat;
+    }
+
+    public WaveFormat WaveFormat { get; }
+    public bool HasNext => Volatile.Read(ref next) != null;
+
+    public void SetNext(Prepared? p) => Interlocked.Exchange(ref next, p)?.Dispose();
+
+    public int Read(byte[] buffer, int offset, int count)
+    {
+        var total = 0;
+        while (total < count)
+        {
+            var n = current.Read(buffer, offset + total, count - total);
+            if (n > 0) { total += n; continue; }
+            var nx = Interlocked.Exchange(ref next, null);
+            if (nx == null) break;
+            current = nx.Provider;
+            switched(nx);
+        }
+        return total;
     }
 }

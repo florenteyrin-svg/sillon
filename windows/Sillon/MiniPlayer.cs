@@ -13,6 +13,7 @@ public class MiniPlayer : Window
     readonly Image art = Img(null, 76, 8);
     readonly TextBlock title = T("", 14, Text, FontWeights.SemiBold), artist = T("", 12, Dim);
     readonly TextBlock play = Icon(GPlay, 18);
+    readonly TextBlock shuffleGlyph = Icon(GShuffle, 14), repeatGlyph = Icon(GRepeat, 14);
     readonly ProgressBar progress = new() { Height = 3, Minimum = 0, Maximum = 1, Foreground = Ui.Text, Background = Hex("#33FFFFFF"), BorderThickness = new Thickness(0) };
 
     public MiniPlayer(Player player, Action expand)
@@ -31,9 +32,11 @@ public class MiniPlayer : Window
         var info = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(title); info.Children.Add(artist);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
+        controls.Children.Add(Btn(shuffleGlyph, player.ToggleShuffle, "Aléatoire"));
         controls.Children.Add(IconBtn(GPrev, player.Previous, "Précédent", 14));
         controls.Children.Add(Btn(play, player.Toggle, "Lecture / pause"));
         controls.Children.Add(IconBtn(GNext, () => player.Next(), "Suivant", 14));
+        controls.Children.Add(Btn(repeatGlyph, player.CycleRepeat, "Répéter"));
         info.Children.Add(controls);
         info.Children.Add(progress);
         var side = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
@@ -52,6 +55,9 @@ public class MiniPlayer : Window
         artist.Text = t?.Artist ?? "";
         SetSource(art, t == null ? null : App.Api.ArtFor(t, 200), 150);
         play.Text = player.IsPlaying ? GPause : GPlay;
+        shuffleGlyph.Foreground = player.Shuffle ? Accent : Dim;
+        repeatGlyph.Text = player.Repeat == 2 ? GRepeatOne : GRepeat;
+        repeatGlyph.Foreground = player.Repeat > 0 ? Accent : Dim;
         RefreshPosition();
     }
 

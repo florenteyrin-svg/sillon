@@ -42,6 +42,7 @@ public sealed class Player
         Engine.Volume = settings.Volume;
         Engine.Ended += () => { if (Repeat == 2) _ = Load(Index, TimeSpan.Zero, true); else Next(auto: true); };
         Engine.Failed += m => { Message?.Invoke(m); Changed?.Invoke(); };
+        Engine.Advanced += () => System.Windows.Application.Current?.Dispatcher.BeginInvoke(OnAdvanced);
         timer.Tick += (_, _) => OnTick();
         timer.Start();
         if (settings.Queue.Count > 0)
@@ -92,8 +93,75 @@ public sealed class Player
         catch { }
     }
 
+    // ---- gapless: the next song is prepared a little before the end of the current one ----
+
+    Track? pendingTrack;
+    int pendingIndex = -1;
+    int prepareToken;
+    bool preparing;
+    Track? prepareFailed;
+
+    /// <summary>The queue or what plays changed: the prepared next song is not the right one any more.</summary>
+    void InvalidatePrepared()
+    {
+        prepareToken++;
+        pendingTrack = null;
+        pendingIndex = -1;
+        preparing = false;
+        Engine.CancelPrepared();
+    }
+
+    void MaybePrepare()
+    {
+        var t = Current;
+        if (t == null || t.IsCatalog || !IsPlaying || Loading || preparing || Engine.HasPrepared) return;
+        var d = Engine.Duration;
+        if (d <= TimeSpan.Zero || d - Engine.Position > TimeSpan.FromSeconds(25)) return;
+        if (Engine.Offset > TimeSpan.Zero) return; // a converted song cannot be chained
+        var ni = Repeat == 2 ? Index : Index + 1 < Queue.Count ? Index + 1 : Repeat == 1 ? 0 : -1;
+        if (ni < 0) return;
+        var nt = Queue[ni];
+        if (nt.IsCatalog || ReferenceEquals(prepareFailed, nt)) return;
+        var token = prepareToken;
+        preparing = true;
+        pendingTrack = nt;
+        pendingIndex = ni;
+        var url = api.StreamUrl(nt.Id);
+        _ = Task.Run(async () =>
+        {
+            var ok = await Engine.Prepare(url, () => token == prepareToken);
+            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                if (token != prepareToken) return;
+                preparing = false;
+                if (!ok) { prepareFailed = nt; pendingTrack = null; pendingIndex = -1; }
+            });
+        });
+    }
+
+    /// <summary>Playback went on to the prepared song by itself: the queue follows.</summary>
+    void OnAdvanced()
+    {
+        var t = pendingTrack;
+        if (t == null) return;
+        var i = pendingIndex >= 0 && pendingIndex < Queue.Count && ReferenceEquals(Queue[pendingIndex], t) ? pendingIndex : Queue.IndexOf(t);
+        pendingTrack = null;
+        pendingIndex = -1;
+        preparing = false;
+        if (i < 0) return;
+        Index = i;
+        scrobbled = null;
+        playingSince = DateTime.Now;
+        Loading = false;
+        Save();
+        _ = SaveToServer();
+        UpdateSmtc();
+        Changed?.Invoke();
+    }
+
     void OnTick()
     {
+        MaybePrepare();
         var t = Current;
         // Where it is, on the server too every 15 s: the phone picks it up from there, like Netflix
         if (IsPlaying && (DateTime.Now - lastServerSave).TotalSeconds > 15) _ = SaveToServer();
@@ -126,11 +194,13 @@ public sealed class Player
         _ = Load(Math.Clamp(index, 0, Queue.Count - 1), position, true);
     }
 
-    public void PlayNext(Track t) { Queue.Insert(Math.Max(Index + 1, 0), t); Save(); Changed?.Invoke(); }
-    public void AddToQueue(Track t) { Queue.Add(t); Save(); Changed?.Invoke(); }
+    public void PlayNext(Track t) { InvalidatePrepared(); Queue.Insert(Math.Max(Index + 1, 0), t); Save(); Changed?.Invoke(); }
+    public void AddToQueue(Track t) { InvalidatePrepared(); Queue.Add(t); Save(); Changed?.Invoke(); }
 
     async Task Load(int index, TimeSpan position, bool play)
     {
+        InvalidatePrepared();
+        prepareFailed = null;
         Index = index;
         var t = Current;
         if (t == null) return;
@@ -301,6 +371,7 @@ public sealed class Player
 
     public void ToggleShuffle()
     {
+        InvalidatePrepared();
         var cur = Current;
         Shuffle = !Shuffle;
         if (Shuffle && cur != null)
@@ -313,7 +384,7 @@ public sealed class Player
         Changed?.Invoke();
     }
 
-    public void CycleRepeat() { Repeat = (Repeat + 1) % 3; Changed?.Invoke(); }
+    public void CycleRepeat() { InvalidatePrepared(); Repeat = (Repeat + 1) % 3; Changed?.Invoke(); }
 
     /// <summary>Sound card or mode changed: the song starts again on the new output at the same place.</summary>
     public void ReopenOutput()
