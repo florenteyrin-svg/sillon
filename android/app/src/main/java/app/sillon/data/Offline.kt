@@ -17,6 +17,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.sillon.R
 import app.sillon.player.QueueTrack
+import app.sillon.player.toQueueTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -60,6 +61,12 @@ object Offline {
         appContext = context.applicationContext
         dir = File(context.filesDir, "offline").apply { mkdirs() }
         read("index.json")?.forEach { t -> if (file(t.id).isFile) tracks[t.id] = t }
+        runCatching { File(dir, "followed.txt").readLines().filter { it.isNotBlank() } }.getOrNull()?.let { synchronized(followed) { followed.addAll(it) } }
+        // Every 6 hours, with network: the followed playlists get their new songs even if the app is not opened
+        WorkManager.getInstance(appContext).enqueueUniquePeriodicWork("offline-sync", androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+            androidx.work.PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS)
+                .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+                .build())
         read("queue.json")?.filter { it.id !in tracks }?.let { q ->
             synchronized(this) { waiting.addAll(q) }
             q.forEach { pending[it.id] = true }
@@ -80,6 +87,33 @@ object Offline {
     private fun file(id: String) = File(dir, id.replace(Regex("[^A-Za-z0-9_-]"), "_"))
 
     fun has(id: String) = id in tracks
+
+    // ---- followed playlists: downloaded to the phone and kept in step (Favoris, for instance) ----
+
+    private val followed = mutableSetOf<String>() // playlist ids, guarded by itself
+
+    fun isFollowed(id: String) = synchronized(followed) { id in followed }
+
+    /** The playlist stays on the phone: its new songs are downloaded by themselves. */
+    fun follow(id: String) {
+        synchronized(followed) { if (!followed.add(id)) return; saveFollowed() }
+    }
+
+    fun unfollow(id: String) {
+        synchronized(followed) { if (!followed.remove(id)) return; saveFollowed() }
+    }
+
+    private fun saveFollowed() = runCatching { File(dir, "followed.txt").writeText(followed.joinToString("\n")) }
+
+    /** Downloads the songs added to the followed playlists since last time (those already here are skipped). */
+    suspend fun syncFollowed() {
+        if (!::api.isInitialized) return
+        val ids = synchronized(followed) { followed.toList() }
+        for (id in ids) {
+            runCatching { withContext(Dispatchers.IO) { api.playlist(id) } }
+                .onSuccess { p -> download(p.entry.map { it.toQueueTrack() }) }
+        }
+    }
 
     /** The file to play instead of the server, when the song is on the phone. */
     fun uri(id: String): String? = if (::dir.isInitialized && id in tracks) Uri.fromFile(file(id)).toString() else null
@@ -185,5 +219,13 @@ object Offline {
             runQueue { p -> runCatching { setForeground(info(p)) } }
             return Result.success()
         }
+    }
+}
+
+/** Every few hours: the followed playlists' new songs (see Offline.syncFollowed). */
+class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        Offline.syncFollowed()
+        return Result.success()
     }
 }

@@ -387,7 +387,7 @@ fun PlaylistScreen(id: String) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text((if (p.smart) "Playlist intelligente · " else "") + "${p.entry.size} titres · ${formatDuration(p.duration)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OfflineButton(p.entry.map { it.toQueueTrack() }, "La playlist")
+                    OfflineButton(p.entry.map { it.toQueueTrack() }, "La playlist", followId = p.id)
                 }
             }
             PlayButtons(onPlay = { ctx.play(p.entry.map { it.toQueueTrack() }, mixable = true) },

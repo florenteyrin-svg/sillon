@@ -1,5 +1,7 @@
 package app.sillon.ui
 
+import app.sillon.data.FAVORITES_ID
+import app.sillon.data.Offline
 import app.sillon.data.QUEUE_BY_PHONE
 import app.sillon.data.queueDeviceLabel
 import app.sillon.data.formatDuration
@@ -60,7 +62,11 @@ class AppContext(
         favorites.value = if (on) favorites.value + id else favorites.value - id
         scope.launch {
             runCatching { api.star(id, on) }
-                .onSuccess { toast.value = if (on) "Ajouté aux Favoris" else "Retiré des Favoris" }
+                .onSuccess {
+                    toast.value = if (on) "Ajouté aux Favoris" else "Retiré des Favoris"
+                    // Favoris kept on the phone: the new favourite is downloaded at once
+                    if (on && Offline.isFollowed(FAVORITES_ID)) Offline.syncFollowed()
+                }
                 .onFailure {
                     favorites.value = if (on) favorites.value - id else favorites.value + id
                     toast.value = "Favori impossible : ${it.message}"

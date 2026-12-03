@@ -207,7 +207,8 @@ fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier = this.clickable(
  * Empty circle = not on the phone, ring turning = downloading, filled circle = on the phone (tap to remove).
  */
 @Composable
-fun OfflineButton(tracks: List<app.sillon.player.QueueTrack>, label: String, tint: Color = MaterialTheme.colorScheme.primary) {
+fun OfflineButton(tracks: List<app.sillon.player.QueueTrack>, label: String, tint: Color = MaterialTheme.colorScheme.primary,
+                  followId: String? = null) {
     val ctx = LocalApp.current
     val list = tracks.filter { !it.isCatalog }
     if (list.isEmpty()) return
@@ -219,11 +220,14 @@ fun OfflineButton(tracks: List<app.sillon.player.QueueTrack>, label: String, tin
     val cur = app.sillon.data.Offline.progress.value
     val fraction = (onPhone + (if (cur != null && list.any { it.id == cur.id }) cur.fraction else 0f)) / list.size
     var confirm by remember { mutableStateOf(false) }
+    if (all && followId != null) androidx.compose.runtime.LaunchedEffect(followId) { app.sillon.data.Offline.follow(followId) }
     Box(Modifier.size(48.dp).clip(CircleShape).clickable {
         when {
             all -> confirm = true
             waiting > 0 -> ctx.nav.navigate("offline")
             else -> {
+                // A playlist downloaded to the phone stays in step: its new songs come by themselves
+                followId?.let { app.sillon.data.Offline.follow(it) }
                 app.sillon.data.Offline.download(list)
                 ctx.toast.value = (if (failedHere > 0) "Nouvel essai : " else "Téléchargement sur le téléphone : ") +
                     "${list.size - onPhone} titre(s). Suivi dans la notification."
@@ -249,6 +253,7 @@ fun OfflineButton(tracks: List<app.sillon.player.QueueTrack>, label: String, tin
         title = { Text("Retirer du téléphone ?") },
         text = { Text("$label ne sera plus disponible sans réseau. Rien n'est supprimé du serveur.") },
         confirmButton = { androidx.compose.material3.TextButton(onClick = {
+            followId?.let { app.sillon.data.Offline.unfollow(it) }
             app.sillon.data.Offline.remove(list.map { it.id }); confirm = false
         }) { Text("Retirer") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text("Annuler") } },
