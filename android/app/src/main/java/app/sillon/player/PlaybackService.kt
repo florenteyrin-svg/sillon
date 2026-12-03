@@ -90,9 +90,9 @@ class PlaybackService : MediaLibraryService() {
                 saveQueue()
                 if (!isPlaying) saveQueueToServer() else prefetchAhead()
             }
-            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = saveQueue()
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { saveQueue(); refreshButtons() }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) = recoverFromError()
-            override fun onRepeatModeChanged(repeatMode: Int) = saveQueue()
+            override fun onRepeatModeChanged(repeatMode: Int) { saveQueue(); refreshButtons() }
         })
         handler.post(periodicSave)
 
@@ -100,12 +100,7 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setSessionActivity(openApp)
-            .setMediaButtonPreferences(listOf(
-                androidx.media3.session.CommandButton.Builder(androidx.media3.session.CommandButton.ICON_ALBUM)
-                    .setDisplayName("Album à la suite").setSessionCommand(CMD_ALBUM).build(),
-                androidx.media3.session.CommandButton.Builder(androidx.media3.session.CommandButton.ICON_ARTIST)
-                    .setDisplayName("Artiste à la suite").setSessionCommand(CMD_ARTIST).build(),
-            ))
+            .setMediaButtonPreferences(mediaButtons())
             .build()
         Widget.attach(this, player, api, scope)
         watchNetwork()
@@ -251,6 +246,37 @@ class PlaybackService : MediaLibraryService() {
                 api.http.newCall(okhttp3.Request.Builder().url(uri).header("Range", "bytes=0-0").build()).execute().close()
             }
         }
+    }
+
+    /**
+     * The buttons beside play/pause in Android Auto, the notification and the lock screen: shuffle and repeat
+     * (their icon shows their state), then album and artist "à la suite".
+     */
+    private fun mediaButtons(): List<androidx.media3.session.CommandButton> {
+        val shuffleOn = ::player.isInitialized && player.shuffleModeEnabled
+        val repeat = if (::player.isInitialized) player.repeatMode else Player.REPEAT_MODE_OFF
+        return listOf(
+            androidx.media3.session.CommandButton.Builder(
+                if (shuffleOn) androidx.media3.session.CommandButton.ICON_SHUFFLE_ON else androidx.media3.session.CommandButton.ICON_SHUFFLE_OFF)
+                .setDisplayName(if (shuffleOn) "Aléatoire activé" else "Aléatoire").setSessionCommand(CMD_SHUFFLE).build(),
+            androidx.media3.session.CommandButton.Builder(when (repeat) {
+                Player.REPEAT_MODE_ONE -> androidx.media3.session.CommandButton.ICON_REPEAT_ONE
+                Player.REPEAT_MODE_ALL -> androidx.media3.session.CommandButton.ICON_REPEAT_ALL
+                else -> androidx.media3.session.CommandButton.ICON_REPEAT_OFF
+            }).setDisplayName(when (repeat) {
+                Player.REPEAT_MODE_ONE -> "Répéter ce titre"
+                Player.REPEAT_MODE_ALL -> "Tout répéter"
+                else -> "Répéter"
+            }).setSessionCommand(CMD_REPEAT).build(),
+            androidx.media3.session.CommandButton.Builder(androidx.media3.session.CommandButton.ICON_ALBUM)
+                .setDisplayName("Album à la suite").setSessionCommand(CMD_ALBUM).build(),
+            androidx.media3.session.CommandButton.Builder(androidx.media3.session.CommandButton.ICON_ARTIST)
+                .setDisplayName("Artiste à la suite").setSessionCommand(CMD_ARTIST).build(),
+        )
+    }
+
+    private fun refreshButtons() {
+        if (::session.isInitialized) session.setMediaButtonPreferences(mediaButtons())
     }
 
     private var prefetchJob: kotlinx.coroutines.Job? = null
@@ -539,12 +565,26 @@ class PlaybackService : MediaLibraryService() {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
             MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(CMD_ALBUM).add(CMD_ARTIST).build()
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(CMD_ALBUM).add(CMD_ARTIST).add(CMD_SHUFFLE).add(CMD_REPEAT).build()
                 ).build()
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
                                      customCommand: androidx.media3.session.SessionCommand, args: Bundle):
             ListenableFuture<androidx.media3.session.SessionResult> = scope.future {
+            when (customCommand.customAction) {
+                CMD_SHUFFLE.customAction -> {
+                    player.shuffleModeEnabled = !player.shuffleModeEnabled
+                    return@future androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS)
+                }
+                CMD_REPEAT.customAction -> {
+                    player.repeatMode = when (player.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    return@future androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS)
+                }
+            }
             val kind = if (customCommand.customAction == CMD_ALBUM.customAction) "album" else "artist"
             val ok = runCatching { queueAfterCurrent(kind) }.getOrDefault(false)
             androidx.media3.session.SessionResult(
@@ -627,6 +667,8 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         val CMD_ALBUM = androidx.media3.session.SessionCommand("sillon.album", Bundle.EMPTY)
         val CMD_ARTIST = androidx.media3.session.SessionCommand("sillon.artist", Bundle.EMPTY)
+        val CMD_SHUFFLE = androidx.media3.session.SessionCommand("sillon.shuffle", Bundle.EMPTY)
+        val CMD_REPEAT = androidx.media3.session.SessionCommand("sillon.repeat", Bundle.EMPTY)
         const val ROOT = "root"
         const val RECENT = "recent"
         const val PLAYLISTS = "playlists"
