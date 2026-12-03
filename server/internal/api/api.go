@@ -427,8 +427,10 @@ func (a *API) catalogStream(w http.ResponseWriter, r *http.Request, u *db.User) 
 		jsonError(w, 404, "unknown song")
 		return
 	}
-	// Opened without a "play" call first (e.g. resumed after a restart): start fetching it now
-	if a.Cache.Status(id) == nil && a.Alacarte != nil {
+	// Opened without a "play" call first (e.g. resumed after a restart): start fetching it now.
+	// A song that failed (Apple's helper stalled, sign-in lost...) is tried again, at most every 15 s:
+	// otherwise it would stay refused for good even once Apple works again.
+	if st := a.Cache.Status(id); a.Alacarte != nil && (st == nil || st.Status == "failed" && retryStreamAllowed(id)) {
 		if _, err := a.Alacarte.StartStream(id, r.Form.Get("albumId")); err != nil {
 			alacarteError(w, err)
 			return
@@ -724,4 +726,15 @@ func (a *API) clientLog(w http.ResponseWriter, r *http.Request, u *db.User) {
 	}
 	log.Printf("app %s from %s:\n    %s", strings.ToLower(strings.TrimSpace(b.Kind)), u.Name, strings.Join(lines, "\n    "))
 	writeJSON(w, map[string]any{"ok": true})
+}
+
+var streamRetries sync.Map // Apple song id -> time of the last new attempt after a failure
+
+func retryStreamAllowed(id string) bool {
+	now := time.Now()
+	if v, ok := streamRetries.Load(id); ok && now.Sub(v.(time.Time)) < 15*time.Second {
+		return false
+	}
+	streamRetries.Store(id, now)
+	return true
 }
