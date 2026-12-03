@@ -288,15 +288,19 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun prefetchAhead() {
         prefetchJob?.cancel()
-        val timeline = player.currentTimeline
-        if (timeline.isEmpty) return
-        val uris = mutableListOf<android.net.Uri>()
-        var i = player.currentMediaItemIndex
-        repeat(3) {
-            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
-            if (i == C.INDEX_UNSET) return@repeat
-            player.getMediaItemAt(i).localConfiguration?.uri?.takeIf { StreamCache.isLibraryStream(it) }?.let { uris.add(it) }
-        }
+        // Never allowed to stop the music: a queue being changed can give a position that is not valid yet
+        val uris = runCatching {
+            val timeline = player.currentTimeline
+            val list = mutableListOf<android.net.Uri>()
+            var i = player.currentMediaItemIndex
+            if (timeline.isEmpty || i < 0 || i >= timeline.windowCount) return@runCatching list
+            for (k in 0 until 3) {
+                i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+                if (i == C.INDEX_UNSET || i < 0 || i >= player.mediaItemCount) break
+                player.getMediaItemAt(i).localConfiguration?.uri?.takeIf { StreamCache.isLibraryStream(it) }?.let { list.add(it) }
+            }
+            list
+        }.getOrElse { emptyList() }
         if (uris.isEmpty()) return
         prefetchJob = scope.launch(Dispatchers.IO) {
             kotlinx.coroutines.delay(2_000) // not while the person is skipping through songs
