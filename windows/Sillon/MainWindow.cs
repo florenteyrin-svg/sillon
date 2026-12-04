@@ -164,9 +164,10 @@ public class MainWindow : Window
         {
             var f = await App.Api.CatalogFavorite(t);
             waitingFavorites.Add(f.Id);
-            Toast(f.Released < f.Total
-                ? $"Album « {f.Album} » en téléchargement. Attention : pas encore complet ({f.Released} titres sortis sur {f.Total})."
-                : $"Album « {f.Album} » en téléchargement ({f.Total} titres). Un message te préviendra à la fin.");
+            Toast(f.MissingAtStart.Count > 0 || f.Released < f.Total
+                ? $"Album « {f.Album} » en téléchargement. Attention : pas complet chez Apple ({f.Released} titres sur {f.Total}" +
+                  (f.MissingAtStart.Count > 0 ? $", manquants : {PendingFavorite.Numbers(f.MissingAtStart)})." : ").")
+                : $"Album « {f.Album} » en téléchargement ({f.Total} titres, numérotation complète). Un message te préviendra à la fin.");
             favoriteTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             favoriteTimer.Tick -= CheckFavorites;
             favoriteTimer.Tick += CheckFavorites;
@@ -191,7 +192,8 @@ public class MainWindow : Window
             Toast(f.State == "failed" ? $"Échec : « {f.Album} » — {f.Message}"
                 : f.Complete ? $"Album complet : « {f.Album} », {f.Total} titres sur {f.Total}." + (f.Favorited ? $" « {f.Title} » est dans tes Favoris." : "")
                 : $"Album incomplet : « {f.Album} », {f.Imported} titres sur {f.Total}." +
-                  (f.Released < f.Total ? " Les autres ne sont pas encore sortis." : "") + (f.Favorited ? $" « {f.Title} » est dans tes Favoris." : ""));
+                  (f.Missing.Count > 0 ? $" Manquants : {PendingFavorite.Numbers(f.Missing)}." : "") +
+                  (f.Released < f.Total ? " Pas encore sortis chez Apple." : "") + (f.Favorited ? $" « {f.Title} » est dans tes Favoris." : ""));
         }
         if (waitingFavorites.Count == 0) { favoriteTimer?.Stop(); await LoadFavorites(); }
     }

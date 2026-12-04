@@ -4,11 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,27 +23,80 @@ import (
 // Kept in the data folder, so a restart does not lose them.
 
 type pendingFav struct {
-	ID          string `json:"id"`
-	UserID      int64  `json:"userId"`
-	SongID      string `json:"songId"`
-	AlbumID     string `json:"albumId"`
-	Title       string `json:"title"`
-	Artist      string `json:"artist"`
-	Album       string `json:"album"`
-	Total       int    `json:"total"`    // songs on the album
-	Released    int    `json:"released"` // songs already out when the heart was put
-	State       string `json:"state"`    // downloading | done | failed
-	Imported    int    `json:"imported"` // songs of the album found in the library at the end
-	Favorited   bool   `json:"favorited"`
-	Message     string `json:"message,omitempty"`
-	CreatedAt   int64  `json:"createdAt"`
-	JobDoneAt   int64  `json:"jobDoneAt,omitempty"`
-	CompletedAt int64  `json:"completedAt,omitempty"`
+	ID       string `json:"id"`
+	UserID   int64  `json:"userId"`
+	SongID   string `json:"songId"`
+	AlbumID  string `json:"albumId"`
+	Title    string `json:"title"`
+	Artist   string `json:"artist"`
+	Album    string `json:"album"`
+	Total    int    `json:"total"`    // songs on the album
+	Released int    `json:"released"` // songs already out when the heart was put
+	State    string `json:"state"`    // downloading | done | failed
+	Imported int    `json:"imported"` // songs of the album found in the library at the end
+	// Track numbers ("4", or "2-4" for disc 2): the album's numbering is checked for holes, before (songs not
+	// out yet) and after the download (songs that did not arrive)
+	Expected       []string `json:"expected,omitempty"`
+	MissingAtStart []string `json:"missingAtStart,omitempty"`
+	Missing        []string `json:"missing,omitempty"`
+	Favorited      bool     `json:"favorited"`
+	Message        string   `json:"message,omitempty"`
+	CreatedAt      int64    `json:"createdAt"`
+	JobDoneAt      int64    `json:"jobDoneAt,omitempty"`
+	CompletedAt    int64    `json:"completedAt,omitempty"`
 }
 
-// Complete: every song of the album is out and in the library.
+// Complete: every song of the album is out and in the library, with no hole in its numbering.
 func (p pendingFav) complete() bool {
-	return p.Total > 0 && p.Released >= p.Total && p.Imported >= p.Total
+	return p.Total > 0 && p.Released >= p.Total && p.Imported >= p.Total && len(p.Missing) == 0
+}
+
+func trackKey(disc, track, discs int) string {
+	if discs > 1 {
+		return fmt.Sprintf("%d-%d", disc, track)
+	}
+	return fmt.Sprint(track)
+}
+
+// albumNumbering reads Apple's track list: every number from 1 to the last one of each disc is expected
+// (a number missing from Apple's own list is a hole too), and those not out yet are noted.
+func albumNumbering(tracks []any) (expected, notOut []string) {
+	type key struct{ d, t int }
+	last := map[int]int{}
+	out := map[key]bool{}
+	for _, x := range tracks {
+		m, _ := x.(map[string]any)
+		t, _ := m["trackNumber"].(float64)
+		d, _ := m["discNumber"].(float64)
+		if d == 0 {
+			d = 1
+		}
+		if t <= 0 {
+			continue
+		}
+		if int(t) > last[int(d)] {
+			last[int(d)] = int(t)
+		}
+		if rel, ok := m["released"].(bool); !ok || rel {
+			out[key{int(d), int(t)}] = true
+		}
+	}
+	discs := len(last)
+	ds := make([]int, 0, discs)
+	for d := range last {
+		ds = append(ds, d)
+	}
+	sort.Ints(ds)
+	for _, d := range ds {
+		for t := 1; t <= last[d]; t++ {
+			k := trackKey(d, t, discs)
+			expected = append(expected, k)
+			if !out[key{d, t}] {
+				notOut = append(notOut, k)
+			}
+		}
+	}
+	return expected, notOut
 }
 
 var (
@@ -104,6 +159,10 @@ func (a *API) catalogFavorite(w http.ResponseWriter, r *http.Request, u *db.User
 		total = len(tracks)
 	}
 	name, _ := album["name"].(string)
+	expected, notOut := albumNumbering(tracks)
+	if len(expected) > total {
+		total = len(expected) // a hole in Apple's own numbering counts as a missing song
+	}
 	if _, err := a.Alacarte.Download("album", b.AlbumID, ""); err != nil {
 		alacarteError(w, err)
 		return
@@ -112,7 +171,11 @@ func (a *API) catalogFavorite(w http.ResponseWriter, r *http.Request, u *db.User
 	rand.Read(id)
 	p := pendingFav{
 		ID: hex.EncodeToString(id), UserID: u.ID, SongID: b.SongID, AlbumID: b.AlbumID, Title: b.Title, Artist: b.Artist,
-		Album: name, Total: total, Released: released, State: "downloading", CreatedAt: time.Now().UnixMilli(),
+		Album: name, Total: total, Released: total - len(notOut), State: "downloading", CreatedAt: time.Now().UnixMilli(),
+		Expected: expected, MissingAtStart: notOut,
+	}
+	if len(expected) == 0 {
+		p.Released = released
 	}
 	favMu.Lock()
 	a.saveFavs(append(a.loadFavs(), p))
@@ -136,7 +199,8 @@ func (a *API) catalogFavorites(w http.ResponseWriter, r *http.Request, u *db.Use
 		if p.UserID == u.ID {
 			mine = append(mine, map[string]any{"id": p.ID, "songId": p.SongID, "albumId": p.AlbumID, "title": p.Title,
 				"artist": p.Artist, "album": p.Album, "total": p.Total, "released": p.Released, "state": p.State,
-				"imported": p.Imported, "favorited": p.Favorited, "complete": p.complete(), "message": p.Message})
+				"imported": p.Imported, "favorited": p.Favorited, "complete": p.complete(), "message": p.Message,
+				"missingAtStart": p.MissingAtStart, "missing": p.Missing})
 		}
 	}
 	writeJSON(w, map[string]any{"favorites": mine})
@@ -217,6 +281,7 @@ func (a *API) checkFavs() {
 				a.DB.Star(p.UserID, []string{tid})
 				p.Favorited = true
 				a.DB.QueryRow(`SELECT COUNT(*) FROM tracks WHERE album_id = (SELECT album_id FROM tracks WHERE id = ?)`, tid).Scan(&p.Imported)
+				p.Missing = a.missingNumbers(tid, p.Expected)
 				p.State, p.CompletedAt, changed = "done", now.UnixMilli(), true
 				log.Printf("favourite: %q in Favoris, album %q: %d of %d songs", p.Title, p.Album, p.Imported, p.Total)
 			} else if now.Sub(time.UnixMilli(p.JobDoneAt)) > 10*time.Minute {
@@ -276,4 +341,42 @@ func firstWord(s string) string {
 		}
 	}
 	return s
+}
+
+// missingNumbers lists the expected track numbers that are not in the library's copy of the album.
+func (a *API) missingNumbers(trackID string, expected []string) []string {
+	if len(expected) == 0 {
+		return nil
+	}
+	rows, err := a.DB.Query(`SELECT disc_no, track_no FROM tracks WHERE album_id = (SELECT album_id FROM tracks WHERE id = ?)`, trackID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	discs := map[string]bool{}
+	for _, k := range expected {
+		if i := strings.IndexByte(k, '-'); i > 0 {
+			discs[k[:i]] = true
+		}
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var d, t int
+		rows.Scan(&d, &t)
+		if d == 0 {
+			d = 1
+		}
+		n := 1
+		if len(discs) > 1 {
+			n = 2
+		}
+		have[trackKey(d, t, n)] = true
+	}
+	var missing []string
+	for _, k := range expected {
+		if !have[k] {
+			missing = append(missing, k)
+		}
+	}
+	return missing
 }

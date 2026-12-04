@@ -1,5 +1,6 @@
 package app.sillon.ui
 
+import app.sillon.data.trackList
 import app.sillon.data.FavoriteWatch
 import app.sillon.data.FAVORITES_ID
 import app.sillon.data.Offline
@@ -67,9 +68,10 @@ class AppContext(
             runCatching { api.catalogFavorite(t) }
                 .onSuccess { f ->
                     FavoriteWatch.requested(this@AppContext.app, f.id)
-                    toast.value = if (f.released < f.total)
-                        "Album « ${f.album} » en téléchargement. Attention : pas encore complet (${f.released} titres sortis sur ${f.total})."
-                    else "Album « ${f.album} » en téléchargement (${f.total} titres). Une notification te préviendra à la fin."
+                    toast.value = if (f.missingAtStart.isNotEmpty() || f.released < f.total)
+                        "Album « ${f.album} » en téléchargement. Attention : pas complet chez Apple (${f.released} titres sur ${f.total}" +
+                            (if (f.missingAtStart.isNotEmpty()) ", manquants : ${trackList(f.missingAtStart)})." else ").")
+                    else "Album « ${f.album} » en téléchargement (${f.total} titres, numérotation complète). Une notification te préviendra à la fin."
                 }
                 .onFailure {
                     favorites.value = favorites.value - t.id

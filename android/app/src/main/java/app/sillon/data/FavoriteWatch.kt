@@ -70,10 +70,11 @@ object FavoriteWatch {
             val (title, text) = when {
                 f.state == "failed" -> "Échec : « ${f.album} »" to (f.message?.takeIf { it.isNotBlank() } ?: "Le téléchargement de l'album n'a pas abouti.")
                 f.complete -> "Album complet : « ${f.album} »" to
-                    "${f.total} titres sur ${f.total}." + (if (f.favorited) " « ${f.title} » est dans tes Favoris." else "")
+                    "${f.total} titres sur ${f.total}, numérotation sans trou." + (if (f.favorited) " « ${f.title} » est dans tes Favoris." else "")
                 else -> "Album incomplet : « ${f.album} »" to
                     ("${f.imported} titres sur ${f.total} téléchargés." +
-                        (if (f.released < f.total) " Les autres ne sont pas encore sortis : remets un cœur à sa sortie complète." else " Certains n'ont pas pu être téléchargés.") +
+                        (if (f.missing.isNotEmpty()) " Manquants : ${trackList(f.missing)}." else "") +
+                        (if (f.released < f.total) " Pas encore sortis chez Apple : remets un cœur à la sortie complète." else " Certains n'ont pas pu être téléchargés.") +
                         (if (f.favorited) " « ${f.title} » est dans tes Favoris." else ""))
             }
             val n = NotificationCompat.Builder(applicationContext, channel)

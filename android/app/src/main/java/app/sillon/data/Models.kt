@@ -157,7 +157,14 @@ data class PendingFavorite(
     val favorited: Boolean = false,
     val complete: Boolean = false,
     val message: String? = null,
+    val missingAtStart: List<String> = emptyList(), // track numbers not out (or not listed) when the heart was put
+    val missing: List<String> = emptyList(),        // track numbers not in the library at the end
 )
+
+/** "3, 4" or "CD 2 : 4" for track numbers like "3" or "2-4". */
+fun trackList(numbers: List<String>): String = numbers.joinToString(", ") { n ->
+    if ('-' in n) "CD ${n.substringBefore('-')} n°${n.substringAfter('-')}" else n
+}
 
 @Serializable
 data class PendingFavorites(val favorites: List<PendingFavorite> = emptyList())

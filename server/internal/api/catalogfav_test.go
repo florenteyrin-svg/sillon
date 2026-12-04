@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,7 +27,7 @@ func TestCatalogFavoriteDownloadsAlbumThenStars(t *testing.T) {
 			w.Write([]byte(`{"ok":true}`))
 		case strings.HasPrefix(r.URL.Path, "/api/album/"):
 			w.Write([]byte(`{"album":{"id":"900","name":"Polaire","trackCount":3,"tracks":[
-				{"id":"1","name":"Lumière","released":true},{"id":"2","name":"Nord","released":true},{"id":"3","name":"Bientôt","released":false}]}}`))
+				{"id":"1","name":"Lumière","trackNumber":1,"released":true},{"id":"2","name":"Nord","trackNumber":2,"released":true},{"id":"3","name":"Bientôt","trackNumber":4,"released":false}]}}`))
 		case r.URL.Path == "/api/download":
 			downloads.Add(1)
 			w.WriteHeader(202)
@@ -60,15 +61,16 @@ func TestCatalogFavoriteDownloadsAlbumThenStars(t *testing.T) {
 	}
 	var p pendingFav
 	json.Unmarshal(rec.Body.Bytes(), &p)
-	if p.Total != 3 || p.Released != 2 || p.State != "downloading" || downloads.Load() != 1 {
+	// Numbers 1, 2, 4 on Apple: 3 is a hole, 4 is not out yet
+	if p.Total != 4 || p.Released != 2 || strings.Join(p.MissingAtStart, ",") != "3,4" || p.State != "downloading" || downloads.Load() != 1 {
 		t.Fatalf("heart: %+v, downloads %d", p, downloads.Load())
 	}
 
 	// Download over and the album scanned: 2 songs in the library
 	jobDone.Store(true)
 	d.UpsertTracks([]*db.Track{
-		{ID: "tr-a", Path: "Mes FLAC/Aurore Nord - Polaire/01.flac", Title: "Lumière", Artist: "Aurore Nord", AlbumArtist: "Aurore Nord", Album: "Polaire", AlbumID: "al-p"},
-		{ID: "tr-b", Path: "Mes FLAC/Aurore Nord - Polaire/02.flac", Title: "Nord", Artist: "Aurore Nord", AlbumArtist: "Aurore Nord", Album: "Polaire", AlbumID: "al-p"},
+		{ID: "tr-a", TrackNo: 1, Path: "Mes FLAC/Aurore Nord - Polaire/01.flac", Title: "Lumière", Artist: "Aurore Nord", AlbumArtist: "Aurore Nord", Album: "Polaire", AlbumID: "al-p"},
+		{ID: "tr-b", TrackNo: 2, Path: "Mes FLAC/Aurore Nord - Polaire/02.flac", Title: "Nord", Artist: "Aurore Nord", AlbumArtist: "Aurore Nord", Album: "Polaire", AlbumID: "al-p"},
 	})
 	a.checkFavs()
 
@@ -80,7 +82,7 @@ func TestCatalogFavoriteDownloadsAlbumThenStars(t *testing.T) {
 		t.Fatalf("favorites: %s", rec.Body)
 	}
 	f := out.Favorites[0]
-	if f["state"] != "done" || f["favorited"] != true || f["imported"] != float64(2) || f["complete"] != false {
+	if f["state"] != "done" || f["favorited"] != true || f["imported"] != float64(2) || f["complete"] != false || fmt.Sprint(f["missing"]) != "[3 4]" {
 		t.Fatalf("after download: %v", f)
 	}
 	var starred int

@@ -201,6 +201,12 @@ public class PendingFavorite
     public bool Favorited { get; set; }
     public bool Complete { get; set; }
     public string? Message { get; set; }
+    public List<string> MissingAtStart { get; set; } = new();
+    public List<string> Missing { get; set; } = new();
+
+    /// <summary>"3, 4" or "CD 2 n°4" for track numbers like "3" or "2-4".</summary>
+    public static string Numbers(List<string> n) =>
+        string.Join(", ", n.Select(x => x.Contains('-') ? $"CD {x.Split('-')[0]} n°{x.Split('-')[1]}" : x));
 }
 
 public class CatalogSearch

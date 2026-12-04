@@ -82,6 +82,7 @@ class PlaybackService : MediaLibraryService() {
                 saveQueue()
                 prefetchNextCatalog()
                 prefetchAhead()
+                refreshFavorite()
                 scheduleScrobble(mediaItem)
             }
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { saveQueue(); prefetchAhead() }
@@ -268,11 +269,49 @@ class PlaybackService : MediaLibraryService() {
                 Player.REPEAT_MODE_ALL -> "Tout répéter"
                 else -> "Répéter"
             }).setSessionCommand(CMD_REPEAT).build(),
+            androidx.media3.session.CommandButton.Builder(
+                if (currentFavorite) androidx.media3.session.CommandButton.ICON_HEART_FILLED else androidx.media3.session.CommandButton.ICON_HEART_UNFILLED)
+                .setDisplayName(if (currentFavorite) "Dans les Favoris" else "Ajouter aux Favoris").setSessionCommand(CMD_FAVORITE).build(),
             androidx.media3.session.CommandButton.Builder(androidx.media3.session.CommandButton.ICON_ALBUM)
                 .setDisplayName("Album à la suite").setSessionCommand(CMD_ALBUM).build(),
             androidx.media3.session.CommandButton.Builder(androidx.media3.session.CommandButton.ICON_ARTIST)
                 .setDisplayName("Artiste à la suite").setSessionCommand(CMD_ARTIST).build(),
         )
+    }
+
+    // ---- the heart (car, notification, lock screen) ----
+
+    private var currentFavorite = false
+    private val catalogHearts = mutableSetOf<String>() // Apple Music songs given a heart (album downloading)
+
+    /** The heart of the song now playing: asked to the server for a library song. */
+    private fun refreshFavorite() {
+        val item = player.currentMediaItem ?: return
+        val id = item.mediaId
+        if (id.startsWith(CATALOG_PREFIX)) { currentFavorite = id in catalogHearts; refreshButtons(); return }
+        scope.launch {
+            val fav = runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.song(id).starred != null } }.getOrDefault(false)
+            if (player.currentMediaItem?.mediaId == id) { currentFavorite = fav; refreshButtons() }
+        }
+    }
+
+    /** Heart pressed: a library song goes in or out of Favoris; an Apple Music song gets its album downloaded. */
+    private suspend fun toggleFavorite(): Boolean {
+        val item = player.currentMediaItem ?: return false
+        val t = item.toQueueTrack()
+        if (t.isCatalog) {
+            if (t.id in catalogHearts || t.albumId.isEmpty()) return true
+            val f = runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.catalogFavorite(t) } }.getOrNull() ?: return false
+            catalogHearts.add(t.id)
+            app.sillon.data.FavoriteWatch.requested(this, f.id)
+            currentFavorite = true
+        } else {
+            val on = !currentFavorite
+            runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.star(t.id, on) } }.getOrElse { return false }
+            currentFavorite = on
+        }
+        refreshButtons()
+        return true
     }
 
     private fun refreshButtons() {
@@ -340,10 +379,15 @@ class PlaybackService : MediaLibraryService() {
                 .build()
         ).build()
 
-    private fun playable(parent: String, tracks: List<QueueTrack>): List<MediaItem> {
+    /** [numbers]: track numbers shown before the titles in the car (an album's list), as in Apple Music. */
+    private fun playable(parent: String, tracks: List<QueueTrack>, numbers: List<Int>? = null): List<MediaItem> {
         lists[parent] = tracks
         tracks.forEach { known[it.id] = it }
-        return tracks.map { it.toMediaItem(api) }
+        return tracks.mapIndexed { i, t ->
+            val item = t.toMediaItem(api)
+            val n = numbers?.getOrNull(i)?.takeIf { it > 0 } ?: return@mapIndexed item
+            item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setTitle("$n. ${t.title}").setTrackNumber(n).build()).build()
+        }
     }
 
     // ---- "Appareils": this phone seen and driven from the other Sillon apps (PC...) ----
@@ -524,7 +568,9 @@ class PlaybackService : MediaLibraryService() {
         parentId.startsWith("pl:") -> playable(parentId, api.playlist(parentId.removePrefix("pl:")).also {
             cache.write("playlist-${it.id}", app.sillon.data.Playlist.serializer(), it)
         }.entry.map { it.toQueueTrack() })
-        parentId.startsWith("al:") -> playable(parentId, api.album(parentId.removePrefix("al:")).song.map { it.toQueueTrack() })
+        parentId.startsWith("al:") -> api.album(parentId.removePrefix("al:")).song.let { songs ->
+            playable(parentId, songs.map { it.toQueueTrack() }, songs.map { it.track })
+        }
         parentId.startsWith("ar:") -> api.artist(parentId.removePrefix("ar:")).album.map {
             browsable("al:${it.id}", it.name, it.year.takeIf { y -> y > 0 }?.toString(), api.coverUrl(it.id, 300), MediaMetadata.MEDIA_TYPE_ALBUM)
         }
@@ -533,8 +579,8 @@ class PlaybackService : MediaLibraryService() {
 
     /** Rebuilds playable items (the stream address is not passed between app parts). */
     private suspend fun resolve(item: MediaItem): MediaItem {
-        if (item.mediaMetadata.title != null) return item.toQueueTrack().toMediaItem(api)
         known[item.mediaId]?.let { return it.toMediaItem(api) }
+        if (item.mediaMetadata.title != null) return item.toQueueTrack().toMediaItem(api)
         if (item.mediaId.startsWith(CATALOG_PREFIX)) return item
         app.sillon.data.Offline.tracks[item.mediaId]?.let { return it.toMediaItem(api) }
         return api.song(item.mediaId).toQueueTrack().also { known[it.id] = it }.toMediaItem(api)
@@ -569,13 +615,18 @@ class PlaybackService : MediaLibraryService() {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
             MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(CMD_ALBUM).add(CMD_ARTIST).add(CMD_SHUFFLE).add(CMD_REPEAT).build()
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(CMD_ALBUM).add(CMD_ARTIST).add(CMD_SHUFFLE).add(CMD_REPEAT).add(CMD_FAVORITE).build()
                 ).build()
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
                                      customCommand: androidx.media3.session.SessionCommand, args: Bundle):
             ListenableFuture<androidx.media3.session.SessionResult> = scope.future {
             when (customCommand.customAction) {
+                CMD_FAVORITE.customAction -> {
+                    val ok = toggleFavorite()
+                    return@future androidx.media3.session.SessionResult(
+                        if (ok) androidx.media3.session.SessionResult.RESULT_SUCCESS else androidx.media3.session.SessionError.ERROR_UNKNOWN)
+                }
                 CMD_SHUFFLE.customAction -> {
                     player.shuffleModeEnabled = !player.shuffleModeEnabled
                     return@future androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS)
@@ -672,6 +723,7 @@ class PlaybackService : MediaLibraryService() {
         val CMD_ALBUM = androidx.media3.session.SessionCommand("sillon.album", Bundle.EMPTY)
         val CMD_ARTIST = androidx.media3.session.SessionCommand("sillon.artist", Bundle.EMPTY)
         val CMD_SHUFFLE = androidx.media3.session.SessionCommand("sillon.shuffle", Bundle.EMPTY)
+        val CMD_FAVORITE = androidx.media3.session.SessionCommand("sillon.favorite", Bundle.EMPTY)
         val CMD_REPEAT = androidx.media3.session.SessionCommand("sillon.repeat", Bundle.EMPTY)
         const val ROOT = "root"
         const val RECENT = "recent"
