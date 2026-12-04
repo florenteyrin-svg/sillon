@@ -86,6 +86,16 @@
                     android:textColor="#B3FFFFFF"
                     android:textSize="11sp" />
 
+                <!-- When paused: a fixed time (the home screen would keep a stopped chronometer counting) -->
+                <TextView
+                    android:id="@+id/widget_elapsed_paused"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:visibility="gone"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="11sp" />
+
                 <TextView
                     android:id="@+id/widget_duration"
                     android:layout_width="wrap_content"

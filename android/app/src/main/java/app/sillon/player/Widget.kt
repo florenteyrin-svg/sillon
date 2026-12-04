@@ -98,7 +98,12 @@ object Widget {
             v.setProgressBar(R.id.widget_progress, 1000, 0, false)
             v.setTextViewText(R.id.widget_duration, "")
         }
+        // Playing: a running chronometer. Paused: a fixed time, which a stopped chronometer would not keep
+        v.setViewVisibility(R.id.widget_elapsed, if (playing) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.widget_elapsed_paused, if (playing) View.GONE else View.VISIBLE)
         v.setChronometer(R.id.widget_elapsed, SystemClock.elapsedRealtime() - position, null, playing)
+        val shown = if (duration != null) position.coerceAtMost(duration) else position
+        v.setTextViewText(R.id.widget_elapsed_paused, "%02d:%02d".format(shown / 60000, shown / 1000 % 60))
 
         v.setViewVisibility(R.id.widget_quality, View.GONE) // no quality logo on the widget
 
