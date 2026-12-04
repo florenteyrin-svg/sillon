@@ -18,6 +18,7 @@ import (
 // A heart on an Apple Music song: the album (2 songs out of 3) is downloaded, then the song is put in Favoris
 // and the album's songs are counted.
 func TestCatalogFavoriteDownloadsAlbumThenStars(t *testing.T) {
+	favWatcher.Do(func() {}) // the test drives checkFavs itself: no background watcher writing in its folder
 	var jobDone atomic.Bool
 	var downloads atomic.Int32
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
