@@ -1,5 +1,6 @@
 package app.sillon.player
 
+import app.sillon.data.FavoriteStore
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -104,6 +105,7 @@ class PlaybackService : MediaLibraryService() {
             .setMediaButtonPreferences(mediaButtons())
             .build()
         Widget.attach(this, player, api, scope)
+        scope.launch { androidx.compose.runtime.snapshotFlow { FavoriteStore.ids.value }.collect { refreshButtons() } }
         watchNetwork()
         linkDevice()
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
@@ -281,17 +283,21 @@ class PlaybackService : MediaLibraryService() {
 
     // ---- the heart (car, notification, lock screen) ----
 
-    private var currentFavorite = false
-    private val catalogHearts = mutableSetOf<String>() // Apple Music songs given a heart (album downloading)
+    /** The playing song's heart, from the favourites shared with the phone's screens. */
+    private val currentFavorite: Boolean
+        get() = ::player.isInitialized && player.currentMediaItem?.mediaId?.let { it in FavoriteStore.ids.value } == true
 
-    /** The heart of the song now playing: asked to the server for a library song. */
+    /** A new song: its heart is checked with the server (a heart put on the PC shows here too). */
     private fun refreshFavorite() {
-        val item = player.currentMediaItem ?: return
-        val id = item.mediaId
-        if (id.startsWith(CATALOG_PREFIX)) { currentFavorite = id in catalogHearts; refreshButtons(); return }
+        refreshButtons()
+        val id = player.currentMediaItem?.mediaId ?: return
+        if (id.startsWith(CATALOG_PREFIX)) return
         scope.launch {
-            val fav = runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.song(id).starred != null } }.getOrDefault(false)
-            if (player.currentMediaItem?.mediaId == id) { currentFavorite = fav; refreshButtons() }
+            if (!FavoriteStore.loaded) runCatching {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { api.starred() }
+            }.onSuccess { list -> FavoriteStore.set(list.map { it.id }.toSet()) }
+            val fav = runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.song(id).starred != null } }.getOrNull() ?: return@launch
+            FavoriteStore.put(id, fav)
         }
     }
 
@@ -300,17 +306,18 @@ class PlaybackService : MediaLibraryService() {
         val item = player.currentMediaItem ?: return false
         val t = item.toQueueTrack()
         if (t.isCatalog) {
-            if (t.id in catalogHearts || t.albumId.isEmpty()) return true
+            if (currentFavorite || t.albumId.isEmpty()) return true
             val f = runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.catalogFavorite(t) } }.getOrNull() ?: return false
-            catalogHearts.add(t.id)
             app.sillon.data.FavoriteWatch.requested(this, f.id)
-            currentFavorite = true
+            FavoriteStore.put(t.id, true)
         } else {
             val on = !currentFavorite
-            runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.star(t.id, on) } }.getOrElse { return false }
-            currentFavorite = on
+            FavoriteStore.put(t.id, on)
+            runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.star(t.id, on) } }.getOrElse {
+                FavoriteStore.put(t.id, !on)
+                return false
+            }
         }
-        refreshButtons()
         return true
     }
 

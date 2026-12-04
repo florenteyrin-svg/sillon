@@ -1,5 +1,6 @@
 package app.sillon.ui
 
+import app.sillon.data.FavoriteStore
 import app.sillon.data.trackList
 import app.sillon.data.FavoriteWatch
 import app.sillon.data.FAVORITES_ID
@@ -36,13 +37,13 @@ class AppContext(
     val api get() = app.api
 
     /** Songs marked with the heart (kept in the "Favoris" playlist on the server). */
-    val favorites = mutableStateOf<Set<String>>(emptySet())
+    val favorites = FavoriteStore.ids // shared with Android Auto and the notification
 
     /** Albums marked with the heart on their page ("Albums préférés", also in Android Auto). */
     val favoriteAlbums = mutableStateOf<Set<String>>(emptySet())
 
     fun loadFavorites() {
-        scope.launch { runCatching { api.starred() }.onSuccess { list -> favorites.value = list.map { it.id }.toSet() } }
+        scope.launch { runCatching { api.starred() }.onSuccess { list -> FavoriteStore.set(list.map { it.id }.toSet()) } }
         scope.launch { runCatching { api.starredAlbums() }.onSuccess { list -> favoriteAlbums.value = list.map { it.id }.toSet() } }
     }
 
