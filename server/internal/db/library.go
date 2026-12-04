@@ -79,7 +79,8 @@ func (t *Track) FillIDs() {
 
 // Known returns path -> (mtime, size) of every indexed file, to skip unchanged files when scanning.
 func (d *DB) Known() (map[string][2]int64, error) {
-	rows, err := d.Query(`SELECT path, mtime, size FROM tracks`)
+	// FLAC files without a track number are read again: older versions missed "3/12" numbers
+	rows, err := d.Query(`SELECT path, mtime, size FROM tracks WHERE NOT (suffix = 'flac' AND track_no = 0)`)
 	if err != nil {
 		return nil, err
 	}

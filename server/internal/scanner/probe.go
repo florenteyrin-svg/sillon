@@ -108,6 +108,13 @@ func probeFLAC(full string, t *db.Track) error {
 	t.TrackNo, _ = m.Track()
 	t.DiscNo, _ = m.Disc()
 	raw := m.Raw()
+	// "3/12" (number/total, as à la carte writes them) is not read by the tag library: the leading number is kept
+	if t.TrackNo == 0 {
+		t.TrackNo = leadingInt(rawString(raw, "tracknumber", "track"))
+	}
+	if t.DiscNo == 0 {
+		t.DiscNo = leadingInt(rawString(raw, "discnumber", "disc"))
+	}
 	if t.Year == 0 {
 		t.Year = yearOf(rawString(raw, "date", "originaldate", "year"))
 	}
