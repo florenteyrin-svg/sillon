@@ -184,6 +184,7 @@ fun CatalogAlbumScreen(id: String) {
         val a = album ?: run { item { Message("Chargement…") }; return@LazyColumn }
         val songs = a.tracks.map { it.copy(albumId = it.albumId ?: a.id, albumName = it.albumName.ifEmpty { a.name },
             artworkTemplate = it.artworkTemplate ?: a.artworkTemplate) }
+        item { LaunchedEffect(a.id) { runCatching { ctx.api.catalogPrepare(songs) } } }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AlbumCover(appleArtwork(a.artworkTemplate, 800), a.animatedVideo, Modifier.fillMaxWidth().aspectRatioSquare())
@@ -240,7 +241,9 @@ fun CatalogArtistScreen(id: String) {
     LaunchedEffect(id) {
         runCatching { ctx.api.catalogArtist(id) }.onSuccess { page = it }.onFailure { ctx.toast.value = "Apple Music : ${it.message}" }
     }
-    LaunchedEffect(id) { runCatching { ctx.api.catalogArtistTop(id) }.onSuccess { top = it } }
+    LaunchedEffect(id) {
+        runCatching { ctx.api.catalogArtistTop(id) }.onSuccess { top = it; runCatching { ctx.api.catalogPrepare(it) } }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         val p = page ?: run { item { BackBar("Apple Music"); Message("Chargement…") }; return@LazyColumn }
         val name = p.artist?.name.orEmpty()
@@ -336,6 +339,7 @@ fun CatalogPlaylistScreen(id: String) {
         item { BackBar("Apple Music") }
         val p = playlist ?: run { item { Message("Chargement…") }; return@LazyColumn }
         val songs = p.tracks
+        item { LaunchedEffect(p.id) { runCatching { ctx.api.catalogPrepare(songs) } } }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Artwork(appleArtwork(p.artworkTemplate, 800), Modifier.fillMaxWidth().aspectRatioSquare(), corner = 12.dp)

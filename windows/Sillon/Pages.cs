@@ -456,6 +456,7 @@ public static class Pages
     public static async Task<UIElement> CatalogAlbum(string id)
     {
         var a = await Api.CatalogAlbum(id) ?? throw new ApiException("Album introuvable");
+        _ = Safe(async () => { await Api.CatalogPrepare(a.Tracks.Select(x => { x.AlbumId ??= a.Id; return x; }).ToList()); return ""; });
         var tracks = a.Tracks.Select(s =>
         {
             s.AlbumId ??= a.Id;
@@ -555,6 +556,7 @@ public static class Pages
     public static async Task<UIElement> CatalogPlaylist(string id)
     {
         var p = await Api.CatalogPlaylist(id) ?? throw new ApiException("Playlist introuvable");
+        _ = Safe(async () => { await Api.CatalogPrepare(p.Tracks); return ""; });
         var tracks = p.Tracks.Select(x => x.ToTrack()).ToList();
         var body = PageBody();
         body.Children.Add(BackButton());
@@ -587,6 +589,7 @@ public static class Pages
         head.Children.Add(T("ARTISTE · APPLE MUSIC", 12, Dim, FontWeights.SemiBold));
         head.Children.Add(T(p.Artist?.Name ?? "", 34, Text, FontWeights.Bold, wrap: true));
         var top = await topTask ?? new List<CatalogSong>();
+        _ = Safe(async () => { await Api.CatalogPrepare(top); return ""; });
         if (top.Count > 0) head.Children.Add(PlayButtons(top.Select(x => x.ToTrack()).ToList()));
         body.Children.Add(Columns((Img(Api.AppleArtwork(p.Artist?.ArtworkTemplate, 600), 220, 110), Auto), (head, Star)));
         if (top.Count > 0)

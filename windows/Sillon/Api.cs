@@ -147,6 +147,13 @@ public class Api(Settings settings)
     public Task<List<RecentItem>> Recent(int limit = 30) => Call<List<RecentItem>>(HttpMethod.Get, $"/api/recent?limit={limit}");
     public Task<CatalogSearch> CatalogSearch(string q) => Call<CatalogSearch>(HttpMethod.Get, "/api/catalog/search?limit=20&q=" + Uri.EscapeDataString(q));
 
+    /// <summary>An Apple Music page was opened: the server starts fetching its first songs (play is then nearly instant).</summary>
+    public Task CatalogPrepare(IEnumerable<CatalogSong> songs)
+    {
+        var list = songs.Where(x => !x.InLibrary).Take(2).Select(x => new { id = x.Id, albumId = x.AlbumId }).ToList();
+        return list.Count == 0 ? Task.CompletedTask : Call(HttpMethod.Post, "/api/catalog/prepare", new { songs = list });
+    }
+
     public Task<Discover> Discover() => Call<Discover>(HttpMethod.Get, "/api/catalog/discover", timeout: TimeSpan.FromMinutes(2));
     public async Task<CatalogPlaylist?> CatalogPlaylist(string id) =>
         JsonNode.Parse(await Call(HttpMethod.Get, "/api/catalog/playlist/" + Uri.EscapeDataString(id)))?["playlist"]?.Deserialize<CatalogPlaylist>(Json.Options);

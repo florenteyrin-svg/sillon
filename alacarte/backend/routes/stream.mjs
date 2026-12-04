@@ -17,7 +17,7 @@ import { spawnAmdp, writeAmdpConfig } from '../lib/amdpRunner.mjs'
 import { readAppleCreds, readSettings } from '../lib/settingsStore.mjs'
 
 export const STREAM_CACHE = process.env.AMDL_STREAM_CACHE || '/cache'
-const MAX_PARALLEL = 2
+const MAX_PARALLEL = 4 // Sillon: 2 songs prepared ahead (pages opened) + the ones played
 
 export const streamRouter = express.Router()
 

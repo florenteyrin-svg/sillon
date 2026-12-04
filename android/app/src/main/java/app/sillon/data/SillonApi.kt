@@ -212,6 +212,17 @@ class SillonApi(private val settings: Settings) {
         if (!key.isNullOrEmpty()) settings.apiKey = key
     }
 
+    /** An Apple Music page was opened: the server starts fetching its first songs, so play is nearly instant. */
+    suspend fun catalogPrepare(songs: List<CatalogSong>) {
+        val list = songs.filter { !it.inLibrary }.take(2)
+        if (list.isEmpty()) return
+        api("POST", "/api/catalog/prepare", buildJsonObject {
+            put("songs", kotlinx.serialization.json.JsonArray(list.map { s ->
+                buildJsonObject { put("id", s.id); s.albumId?.let { put("albumId", it) } }
+            }))
+        })
+    }
+
     suspend fun discover(): Discover = json.decodeFromString(api("GET", "/api/catalog/discover"))
 
     suspend fun catalogPlaylist(id: String): CatalogPlaylist? =

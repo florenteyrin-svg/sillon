@@ -104,7 +104,8 @@ func (c *Cache) Serve(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		path, partial = c.findAudio(id)
 		if path != "" {
-			if info, err := os.Stat(path); err == nil && info.Size() > 64*1024 {
+			// 16 KB are enough for the player to start (the rest keeps coming while it plays)
+			if info, err := os.Stat(path); err == nil && info.Size() > 16*1024 {
 				break
 			}
 		}

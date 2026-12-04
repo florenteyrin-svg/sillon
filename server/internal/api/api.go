@@ -58,6 +58,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/catalog/download", a.auth(a.catalogDownload))
 	mux.HandleFunc("GET /api/catalog/jobs", a.auth(a.catalogJobs))
 	mux.HandleFunc("POST /api/catalog/play", a.auth(a.catalogPlay))
+	mux.HandleFunc("POST /api/catalog/prepare", a.auth(a.catalogPrepare))
 	mux.HandleFunc("GET /api/catalog/stream/{id}", a.auth(a.catalogStream))
 	mux.HandleFunc("GET /api/recent", a.auth(a.recent))
 	mux.HandleFunc("POST /api/import/jellyfin", a.auth(a.importJellyfin))
@@ -737,4 +738,42 @@ func retryStreamAllowed(id string) bool {
 	}
 	streamRetries.Store(id, now)
 	return true
+}
+
+// catalogPrepare: a page of Apple Music songs was opened (album, playlist, artist): the first two start being
+// fetched now, so pressing play is nearly instant. Answered at once; nothing is recorded as played.
+func (a *API) catalogPrepare(w http.ResponseWriter, r *http.Request, u *db.User) {
+	if !a.requireAlacarte(w) {
+		return
+	}
+	var b struct {
+		Songs []struct {
+			ID      string `json:"id"`
+			AlbumID string `json:"albumId"`
+		} `json:"songs"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&b); err != nil {
+		jsonError(w, 400, "demande illisible")
+		return
+	}
+	n := 0
+	for _, s := range b.Songs {
+		if n == 2 {
+			break
+		}
+		if !streamcache.ValidID(s.ID) {
+			continue
+		}
+		st := a.Cache.Status(s.ID)
+		if st != nil && (st.Status == "done" || st.Status == "running") {
+			continue
+		}
+		if st != nil && st.Status == "failed" && !retryStreamAllowed(s.ID) {
+			continue
+		}
+		n++
+		go a.Alacarte.StartStream(s.ID, s.AlbumID)
+	}
+	w.WriteHeader(http.StatusAccepted)
+	writeJSON(w, map[string]any{"preparing": n})
 }
