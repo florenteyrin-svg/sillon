@@ -1,5 +1,6 @@
 package app.sillon.ui
 
+import app.sillon.data.FavoriteWatch
 import app.sillon.data.FAVORITES_ID
 import app.sillon.data.Offline
 import app.sillon.data.QUEUE_BY_PHONE
@@ -52,6 +53,26 @@ class AppContext(
                 .onSuccess { toast.value = if (on) "Ajouté aux Albums préférés" else "Retiré des Albums préférés" }
                 .onFailure {
                     favoriteAlbums.value = if (on) favoriteAlbums.value - id else favoriteAlbums.value + id
+                    toast.value = "Impossible : ${it.message}"
+                }
+        }
+    }
+
+    /** Heart on an Apple Music song: its whole album goes to the server, then the song into Favoris. */
+    fun favoriteCatalog(t: app.sillon.player.QueueTrack) {
+        if (t.id in favorites.value) { toast.value = "Déjà demandé : l'album arrive sur le serveur"; return }
+        if (t.albumId.isEmpty()) { toast.value = "Album inconnu pour ce titre"; return }
+        favorites.value = favorites.value + t.id
+        scope.launch {
+            runCatching { api.catalogFavorite(t) }
+                .onSuccess { f ->
+                    FavoriteWatch.requested(this@AppContext.app, f.id)
+                    toast.value = if (f.released < f.total)
+                        "Album « ${f.album} » en téléchargement. Attention : pas encore complet (${f.released} titres sortis sur ${f.total})."
+                    else "Album « ${f.album} » en téléchargement (${f.total} titres). Une notification te préviendra à la fin."
+                }
+                .onFailure {
+                    favorites.value = favorites.value - t.id
                     toast.value = "Impossible : ${it.message}"
                 }
         }

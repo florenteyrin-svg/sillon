@@ -223,6 +223,15 @@ class SillonApi(private val settings: Settings) {
         })
     }
 
+    /** A heart on an Apple Music song: the server downloads its album, then puts the song in Favoris. */
+    suspend fun catalogFavorite(t: app.sillon.player.QueueTrack): PendingFavorite =
+        json.decodeFromString(api("POST", "/api/catalog/favorite", buildJsonObject {
+            put("songId", t.appleId); put("albumId", t.albumId); put("title", t.title); put("artist", t.artist)
+        }))
+
+    suspend fun catalogFavorites(): List<PendingFavorite> =
+        json.decodeFromString<PendingFavorites>(api("GET", "/api/catalog/favorites")).favorites
+
     suspend fun discover(): Discover = json.decodeFromString(api("GET", "/api/catalog/discover"))
 
     suspend fun catalogPlaylist(id: String): CatalogPlaylist? =

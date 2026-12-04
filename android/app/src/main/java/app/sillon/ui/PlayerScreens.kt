@@ -229,9 +229,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         Text(t.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickableNoRipple { ctx.showArtistOf(t) })
                     }
-                    if (!t.isCatalog) {
+                    run {
+                        // Apple Music song: the heart downloads its album, then puts it in Favoris
                         val fav = t.id in ctx.favorites.value
-                        IconButton(onClick = { ctx.toggleFavorite(t.id) }) {
+                        IconButton(onClick = { if (t.isCatalog) ctx.favoriteCatalog(t) else ctx.toggleFavorite(t.id) }) {
                             Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (fav) "Retirer des Favoris" else "Ajouter aux Favoris",
                                 tint = if (fav) Color(0xFFFF4D6D) else Color.White, modifier = Modifier.size(26.dp))
                         }

@@ -141,6 +141,27 @@ data class Discover(
     val moods: List<DiscoverMood> = emptyList(),
 )
 
+/** A heart put on an Apple Music song: its album downloading to the server, then the song in Favoris. */
+@Serializable
+data class PendingFavorite(
+    val id: String = "",
+    val songId: String = "",
+    val albumId: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val total: Int = 0,
+    val released: Int = 0,
+    val state: String = "",
+    val imported: Int = 0,
+    val favorited: Boolean = false,
+    val complete: Boolean = false,
+    val message: String? = null,
+)
+
+@Serializable
+data class PendingFavorites(val favorites: List<PendingFavorite> = emptyList())
+
 /** An Apple Music artist page: the artist and their albums. */
 @Serializable
 data class CatalogArtistPage(val artist: CatalogArtist? = null, val albums: List<CatalogAlbum> = emptyList())

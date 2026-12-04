@@ -150,6 +150,52 @@ public class MainWindow : Window
         catch { }
     }
 
+    readonly HashSet<string> waitingFavorites = new();
+    System.Windows.Threading.DispatcherTimer? favoriteTimer;
+
+    /// <summary>Heart on an Apple Music song: its whole album goes to the server, then the song into Favoris.</summary>
+    async Task FavoriteCatalog(Track t)
+    {
+        if (Favorites.Contains(t.Id)) { Toast("Déjà demandé : l'album arrive sur le serveur"); return; }
+        if (string.IsNullOrEmpty(t.AlbumId)) { Toast("Album inconnu pour ce titre"); return; }
+        Favorites.Add(t.Id);
+        Refresh();
+        try
+        {
+            var f = await App.Api.CatalogFavorite(t);
+            waitingFavorites.Add(f.Id);
+            Toast(f.Released < f.Total
+                ? $"Album « {f.Album} » en téléchargement. Attention : pas encore complet ({f.Released} titres sortis sur {f.Total})."
+                : $"Album « {f.Album} » en téléchargement ({f.Total} titres). Un message te préviendra à la fin.");
+            favoriteTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            favoriteTimer.Tick -= CheckFavorites;
+            favoriteTimer.Tick += CheckFavorites;
+            favoriteTimer.Start();
+        }
+        catch (Exception e)
+        {
+            Favorites.Remove(t.Id);
+            Refresh();
+            Toast("Impossible : " + e.Message);
+        }
+    }
+
+    async void CheckFavorites(object? sender, EventArgs e)
+    {
+        if (waitingFavorites.Count == 0) { favoriteTimer?.Stop(); return; }
+        List<PendingFavorite> list;
+        try { list = await App.Api.CatalogFavorites(); } catch { return; }
+        foreach (var f in list.Where(x => waitingFavorites.Contains(x.Id) && x.State != "downloading").ToList())
+        {
+            waitingFavorites.Remove(f.Id);
+            Toast(f.State == "failed" ? $"Échec : « {f.Album} » — {f.Message}"
+                : f.Complete ? $"Album complet : « {f.Album} », {f.Total} titres sur {f.Total}." + (f.Favorited ? $" « {f.Title} » est dans tes Favoris." : "")
+                : $"Album incomplet : « {f.Album} », {f.Imported} titres sur {f.Total}." +
+                  (f.Released < f.Total ? " Les autres ne sont pas encore sortis." : "") + (f.Favorited ? $" « {f.Title} » est dans tes Favoris." : ""));
+        }
+        if (waitingFavorites.Count == 0) { favoriteTimer?.Stop(); await LoadFavorites(); }
+    }
+
     public async Task ToggleFavorite(string id, bool album)
     {
         var set = album ? FavoriteAlbums : Favorites;
@@ -273,7 +319,12 @@ public class MainWindow : Window
                 ? "Bit-perfect : la musique arrive intacte, les autres sons attendent la pause"
                 : "Partagé : la musique passe par le mixeur de Windows, avec les autres sons");
         };
-        var heart = Btn(heartGlyph, () => { var t = player.Current; if (t != null && !t.IsCatalog) _ = ToggleFavorite(t.Id, false); }, "Favori");
+        var heart = Btn(heartGlyph, () =>
+        {
+            var t = player.Current;
+            if (t == null) return;
+            if (t.IsCatalog) _ = FavoriteCatalog(t); else _ = ToggleFavorite(t.Id, false);
+        }, "Favori");
         var left = Columns((barArt, Auto), (info, Star), (heart, Auto));
         left.Margin = new Thickness(14, 0, 0, 0);
         left.VerticalAlignment = VerticalAlignment.Center;
@@ -372,7 +423,7 @@ public class MainWindow : Window
         repeatGlyph.Foreground = player.Repeat > 0 ? Accent : Dim;
         var fav = t != null && Favorites.Contains(t.Id);
         heartGlyph.Text = fav ? GHeartFill : GHeart;
-        heartGlyph.Foreground = fav ? Accent : (t == null || t.IsCatalog ? Brushes.Transparent : Dim);
+        heartGlyph.Foreground = fav ? Accent : (t == null ? Brushes.Transparent : Dim);
         barOutput.Text = player.Loading ? "Chargement…" : player.Engine.OutputInfo;
         barOutput.ToolTip = (player.Engine.OutputDetail.Length > 0 ? "Bit-perfect refusé : " + player.Engine.OutputDetail + ". Ferme-la (ou mets-la en pause) puis relance le titre.\n" : "") +
             "Clique pour choisir : Bit-perfect (la carte son pour Sillon seul) ou Partagé (avec le son des jeux et vidéos)";

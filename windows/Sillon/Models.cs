@@ -188,6 +188,21 @@ public class Discover
     public List<DiscoverMood> Moods { get; set; } = new();
 }
 
+/// <summary>A heart put on an Apple Music song: its album downloading to the server, then the song in Favoris.</summary>
+public class PendingFavorite
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Album { get; set; } = "";
+    public int Total { get; set; }
+    public int Released { get; set; }
+    public string State { get; set; } = "";
+    public int Imported { get; set; }
+    public bool Favorited { get; set; }
+    public bool Complete { get; set; }
+    public string? Message { get; set; }
+}
+
 public class CatalogSearch
 {
     public List<CatalogSong> Songs { get; set; } = new();

@@ -36,6 +36,7 @@ type API struct {
 }
 
 func (a *API) Register(mux *http.ServeMux) {
+	a.startFavWatcher() // hearts on Apple Music songs still downloading (after a restart too)
 	mux.HandleFunc("GET /api/health", a.health)
 	mux.HandleFunc("GET /api/me", a.auth(a.me))
 	mux.HandleFunc("POST /api/client-log", a.auth(a.clientLog))
@@ -59,6 +60,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/catalog/jobs", a.auth(a.catalogJobs))
 	mux.HandleFunc("POST /api/catalog/play", a.auth(a.catalogPlay))
 	mux.HandleFunc("POST /api/catalog/prepare", a.auth(a.catalogPrepare))
+	mux.HandleFunc("POST /api/catalog/favorite", a.auth(a.catalogFavorite))
+	mux.HandleFunc("GET /api/catalog/favorites", a.auth(a.catalogFavorites))
 	mux.HandleFunc("GET /api/catalog/stream/{id}", a.auth(a.catalogStream))
 	mux.HandleFunc("GET /api/recent", a.auth(a.recent))
 	mux.HandleFunc("POST /api/import/jellyfin", a.auth(a.importJellyfin))

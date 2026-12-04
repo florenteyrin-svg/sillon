@@ -154,6 +154,11 @@ public class Api(Settings settings)
         return list.Count == 0 ? Task.CompletedTask : Call(HttpMethod.Post, "/api/catalog/prepare", new { songs = list });
     }
 
+    public Task<PendingFavorite> CatalogFavorite(Track t) => Call<PendingFavorite>(HttpMethod.Post, "/api/catalog/favorite",
+        new { songId = t.AppleId, albumId = t.AlbumId, title = t.Title, artist = t.Artist });
+    public async Task<List<PendingFavorite>> CatalogFavorites() =>
+        JsonNode.Parse(await Call(HttpMethod.Get, "/api/catalog/favorites"))?["favorites"]?.Deserialize<List<PendingFavorite>>(Json.Options) ?? new();
+
     public Task<Discover> Discover() => Call<Discover>(HttpMethod.Get, "/api/catalog/discover", timeout: TimeSpan.FromMinutes(2));
     public async Task<CatalogPlaylist?> CatalogPlaylist(string id) =>
         JsonNode.Parse(await Call(HttpMethod.Get, "/api/catalog/playlist/" + Uri.EscapeDataString(id)))?["playlist"]?.Deserialize<CatalogPlaylist>(Json.Options);

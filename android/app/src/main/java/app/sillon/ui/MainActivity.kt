@@ -1,5 +1,6 @@
 package app.sillon.ui
 
+import app.sillon.data.FavoriteWatch
 import app.sillon.data.Offline
 import app.sillon.CrashReport
 import android.Manifest
@@ -98,6 +99,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
     LaunchedEffect(Unit) { CrashReport.sendPending(ctx.app, ctx.api) }
     // The followed playlists (e.g. Favoris on the phone) get the songs added elsewhere (PC, server)
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(3_000); Offline.syncFollowed() }
+    LaunchedEffect(Unit) { FavoriteWatch.start(ctx.app, 0) }
     // Each time the app comes back to the screen: take over where another device stopped
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
