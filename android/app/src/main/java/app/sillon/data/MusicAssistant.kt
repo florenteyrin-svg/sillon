@@ -1,6 +1,7 @@
 package app.sillon.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -29,6 +30,8 @@ data class MaNowPlaying(
     val positionSec: Double, // at the moment of the answer
     val playing: Boolean,
     val state: String = "", // playing | paused | idle
+    val shuffle: Boolean = false,
+    val repeat: String = "off", // off | one | all
 ) {
     val songId: String? get() = songIds.firstOrNull { it.startsWith("tr-") } ?: songIds.firstOrNull()
 }
@@ -39,7 +42,7 @@ data class MaNowPlaying(
  */
 class MusicAssistant(private val settings: Settings, private val http: OkHttpClient) {
 
-    private class Connection(http: OkHttpClient, url: String) : WebSocketListener() {
+    private class Connection(http: OkHttpClient, val url: String) : WebSocketListener() {
         val ready = CompletableDeferred<Unit>()
         private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement?>>()
         private val ids = AtomicInteger(1)
@@ -55,9 +58,17 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
             } else p.complete(msg["result"])
         }
 
+        @Volatile var alive = true
+
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            alive = false
             ready.completeExceptionally(t)
             pending.values.forEach { it.completeExceptionally(t) }
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            alive = false
+            pending.values.forEach { it.completeExceptionally(java.io.IOException("connection closed")) }
         }
 
         suspend fun call(command: String, args: JsonObject? = null): JsonElement? {
@@ -73,16 +84,51 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
 
     val configured: Boolean get() = settings.maUrl.isNotBlank()
 
-    private suspend fun <T> session(block: suspend (Connection) -> T): T {
+    // One connection kept open and used for everything (opening one per action made every button slow);
+    // pinged every 20 s so a dead one is noticed, and opened again when needed.
+    private val wsHttp: OkHttpClient by lazy { http.newBuilder().pingInterval(20, java.util.concurrent.TimeUnit.SECONDS).build() }
+    private var conn: Connection? = null
+    private val connLock = kotlinx.coroutines.sync.Mutex()
+    private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    private fun wsUrl(): String {
         val base = settings.maUrl.trimEnd('/')
-        val ws = base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/ws"
-        val c = Connection(http, ws)
+        return base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/ws"
+    }
+
+    private suspend fun open(): Connection = connLock.withLockCompat {
+        val url = wsUrl()
+        conn?.takeIf { it.alive && it.url == url }?.let { return@withLockCompat it }
+        conn?.socket?.cancel()
+        val c = Connection(wsHttp, url)
         try {
             withTimeout(10_000) { c.ready.await() }
             if (settings.maToken.isNotBlank()) c.call("auth", buildJsonObject { put("token", settings.maToken) })
-            return block(c)
-        } finally {
-            c.socket.close(1000, null)
+        } catch (e: Exception) {
+            c.socket.cancel()
+            throw e
+        }
+        conn = c
+        c
+    }
+
+    private suspend fun <T> kotlinx.coroutines.sync.Mutex.withLockCompat(block: suspend () -> T): T {
+        lock()
+        try { return block() } finally { unlock() }
+    }
+
+    private suspend fun <T> session(block: suspend (Connection) -> T): T {
+        val c = open()
+        return try {
+            block(c)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            throw e // Music Assistant answered with an error: the connection itself is fine
+        } catch (e: Exception) {
+            // The connection had died (phone asleep, Wi-Fi changed): once more on a new one
+            c.alive = false
+            block(open())
         }
     }
 
@@ -95,17 +141,49 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
         }.sortedBy { it.name.lowercase() }
     }
 
-    /** Replaces the player's queue with these Sillon songs (in order) and starts at [positionSec] of the first. */
-    suspend fun play(playerId: String, songIds: List<String>, positionSec: Long) = session { c ->
-        c.call("player_queues/play_media", buildJsonObject {
-            put("queue_id", playerId)
-            put("media", JsonArray(songIds.take(300).map { JsonPrimitive("opensubsonic://track/$it") }))
-            put("option", "replace")
-        })
-        if (positionSec > 3) {
-            kotlinx.coroutines.delay(2500) // a start position is refused for a list: seek once it plays
-            runCatching { c.call("players/cmd/seek", buildJsonObject { put("player_id", playerId); put("position", positionSec) }) }
+    private fun uri(id: String) = JsonPrimitive("opensubsonic://track/$id")
+
+    /**
+     * Replaces the player's queue with these Sillon songs (in order) and starts at [positionSec] of the first.
+     * Only the first song is sent before answering, so it starts at once; the rest of the queue follows in the
+     * background (Music Assistant reads every song it is given before playing, which took long for a big queue).
+     */
+    suspend fun play(playerId: String, songIds: List<String>, positionSec: Long) {
+        val first = songIds.firstOrNull() ?: return
+        session { c ->
+            c.call("player_queues/play_media", buildJsonObject {
+                put("queue_id", playerId); put("media", JsonArray(listOf(uri(first)))); put("option", "replace")
+            })
         }
+        val rest = songIds.drop(1).take(299)
+        if (rest.isNotEmpty()) background.launch {
+            for (chunk in rest.chunked(50)) runCatching {
+                session { c ->
+                    c.call("player_queues/play_media", buildJsonObject {
+                        put("queue_id", playerId); put("media", JsonArray(chunk.map { uri(it) })); put("option", "add")
+                    })
+                }
+            }
+        }
+        if (positionSec > 3) background.launch {
+            // A start position is refused with play_media: the song is moved there as soon as it plays
+            repeat(30) {
+                if (runCatching { nowPlaying(playerId)?.playing }.getOrNull() == true) {
+                    runCatching { seek(playerId, positionSec) }
+                    return@launch
+                }
+                kotlinx.coroutines.delay(250)
+            }
+        }
+    }
+
+    suspend fun setShuffle(playerId: String, on: Boolean) = session { c ->
+        c.call("player_queues/shuffle", buildJsonObject { put("queue_id", playerId); put("shuffle_enabled", on) })
+    }
+
+    /** [mode]: off | one | all */
+    suspend fun setRepeat(playerId: String, mode: String) = session { c ->
+        c.call("player_queues/repeat", buildJsonObject { put("queue_id", playerId); put("repeat_mode", mode) })
     }
 
     suspend fun command(playerId: String, name: String) = session { c ->
@@ -143,6 +221,8 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
             positionSec = pos,
             playing = playing,
             state = q.str("state").orEmpty(),
+            shuffle = q.str("shuffle_enabled") == "true",
+            repeat = q.str("repeat_mode") ?: "off",
         )
     }
 }

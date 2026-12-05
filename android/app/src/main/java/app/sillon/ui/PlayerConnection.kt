@@ -62,7 +62,8 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         // Remote: while the music plays on Music Assistant, the app shows (and follows) what it plays
         scope.launch {
             while (true) {
-                delay(2000)
+                // Every 2 s, or right after a button (so the screen follows the speaker quickly)
+                kotlinx.coroutines.withTimeoutOrNull(2000) { poke.receive() }
                 val p = MaState.activePlayer ?: run { remoteNow = null; continue }
                 val now = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ma?.nowPlaying(p.id) } }.getOrNull() ?: continue
                 remoteNow = now
@@ -109,10 +110,17 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     private var remoteAt = 0L
 
 
+    private val poke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
     private fun remote(block: suspend (app.sillon.data.MusicAssistant, String) -> Unit): Boolean {
         val p = MaState.activePlayer ?: return false
         val m = ma ?: return false
-        scope.launch { runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { block(m, p.id) } } }
+        scope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { block(m, p.id) } }
+                .onFailure { toast?.invoke("Music Assistant : ${it.message}") }
+            delay(300)
+            poke.trySend(Unit) // what the speaker does now, without waiting for the next round
+        }
         return true
     }
 
@@ -146,7 +154,10 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                 val shown = if (inQueue || now.title.isEmpty()) st.current else app.sillon.player.QueueTrack(
                     now.songId ?: "", now.title, now.artist, now.album, "", null, (durMs / 1000).toInt(), "")
                 st.copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs,
-                    durationMs = if (durMs > 0) durMs else st.durationMs)
+                    durationMs = if (durMs > 0) durMs else st.durationMs,
+                    // Shuffle and repeat are the speaker's
+                    shuffle = now.shuffle,
+                    repeatMode = when (now.repeat) { "one" -> Player.REPEAT_MODE_ONE; "all" -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF })
             }
         }
     }
@@ -258,8 +269,24 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         val real = (0 until c.mediaItemCount).filter { !c.getMediaItemAt(it).isTransition }.getOrNull(index) ?: return
         c.seekTo(real, 0); c.play()
     }
-    fun setShuffle(on: Boolean) { controller?.shuffleModeEnabled = on }
+    fun setShuffle(on: Boolean) {
+        if (remote { m, id -> m.setShuffle(id, on) }) {
+            remoteNow?.let { remoteNow = it.copy(shuffle = on) }
+            refresh()
+            return
+        }
+        controller?.shuffleModeEnabled = on
+    }
+
     fun cycleRepeat() {
+        remoteNow?.takeIf { MaState.activePlayer != null }?.let { n ->
+            val next = when (n.repeat) { "off" -> "all"; "all" -> "one"; else -> "off" }
+            if (remote { m, id -> m.setRepeat(id, next) }) {
+                remoteNow = n.copy(repeat = next)
+                refresh()
+                return
+            }
+        }
         val c = controller ?: return
         c.repeatMode = when (c.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL

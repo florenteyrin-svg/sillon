@@ -334,6 +334,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun prefetchAhead() {
         prefetchJob?.cancel()
+        if (app.sillon.ui.MaState.activePlayer != null) return // the speaker plays: nothing to get ready here
         // Never allowed to stop the music: a queue being changed can give a position that is not valid yet
         val uris = runCatching {
             val timeline = player.currentTimeline
