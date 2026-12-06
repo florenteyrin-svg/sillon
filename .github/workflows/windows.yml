@@ -23,7 +23,8 @@ jobs:
           dotnet publish windows/Sillon -c Release -r win-x64 --self-contained true \
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
             -p:Version=$VERSION -o out
-          cd out && zip -9 ../Sillon-Windows-$VERSION.zip Sillon.exe
+          cp windows/LICENSE-GPL-2.0.txt windows/LICENCE.md out/
+          cd out && zip -9 ../Sillon-Windows-$VERSION.zip Sillon.exe LICENSE-GPL-2.0.txt LICENCE.md
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:

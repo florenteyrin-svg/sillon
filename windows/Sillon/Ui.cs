@@ -54,7 +54,8 @@ public static class Ui
         GLyrics = "", GQueue = "", GDevices = "", GMini = "", GBack = "", GSearch = "",
         GHome = "", GAlbum = "", GPerson = "", GLibrary = "", GServer = "", GSettings = "",
         GPhone = "", GPc = "", GSpeaker = "", GClose = "", GRefresh = "", GPlaylist = "",
-        GSongs = "", GStar = "", GCheck = "", GExpand = "";
+        GSongs = "", GStar = "", GCheck = "", GExpand = "",
+        GDisc = "\uE8D6", GUpload = "\uE898", GDelete = "\uE74D";
 
     /// <summary>An image loaded from the server (or Apple), cached by WPF, decoded at the size shown.</summary>
     public static Image Img(string? url, double size, double radius = 6)

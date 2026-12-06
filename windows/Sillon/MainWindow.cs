@@ -291,6 +291,8 @@ public class MainWindow : Window
         Section("APPLE MUSIC");
         Item(GHome, "Découvrir", Pages.Discover);
         Item(GServer, "Téléchargements et compte", AlacartePage.Build);
+        Section("GRAVER");
+        Item(GDisc, "MiniDisc", NetMd.MiniDiscPage.Build);
         Section("");
         Item(GSettings, "Réglages", SettingsPage.Build);
         var scroll = Scroll(sp);

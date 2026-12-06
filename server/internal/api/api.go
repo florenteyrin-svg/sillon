@@ -63,6 +63,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/catalog/favorite", a.auth(a.catalogFavorite))
 	mux.HandleFunc("GET /api/catalog/favorites", a.auth(a.catalogFavorites))
 	mux.HandleFunc("GET /api/catalog/stream/{id}", a.auth(a.catalogStream))
+	mux.HandleFunc("GET /api/minidisc/encode", a.auth(a.minidiscEncode))
 	mux.HandleFunc("GET /api/recent", a.auth(a.recent))
 	mux.HandleFunc("POST /api/import/jellyfin", a.auth(a.importJellyfin))
 	mux.HandleFunc("GET /api/devices", a.auth(a.deviceList))

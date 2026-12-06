@@ -98,18 +98,26 @@ public static class Pages
                 return await Artist(id);
             }));
             Add(Main.Favorites.Contains(t.Id) ? "Retirer des Favoris" : "Ajouter aux Favoris", () => _ = Main.ToggleFavorite(t.Id, false));
+            Add("Ajouter à graver (MiniDisc)", () => Main.Toast(NetMd.MiniDiscPage.Add(new[] { t }) > 0 ? "Ajouté à « À graver » : " + t.Title : "Déjà dans « À graver »"));
         }
         else if (!string.IsNullOrEmpty(t.AlbumId)) Add("Voir l'album sur Apple Music", () => Main.Navigate(() => CatalogAlbum(t.AlbumId)));
         return m;
     }
 
-    static UIElement PlayButtons(List<Track> tracks)
+    static UIElement PlayButtons(List<Track> tracks, string? minidiscName = null)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 12) };
         sp.Children.Add(Pill("Lecture", () => Player.PlayList(tracks), true, GPlay));
         var s = Pill("Aléatoire", () => Player.PlayList(tracks, 0, true), false, GShuffle);
         s.Margin = new Thickness(10, 0, 0, 0);
         sp.Children.Add(s);
+        if (minidiscName != null && tracks.Any(t => !t.IsCatalog))
+        {
+            var md = Pill("MiniDisc", () => NetMd.MiniDiscPage.AddAndOpen(tracks, minidiscName), false, GDisc);
+            md.Margin = new Thickness(10, 0, 0, 0);
+            md.ToolTip = "Ajouter à « À graver » pour l'envoyer sur un MiniDisc";
+            sp.Children.Add(md);
+        }
         return sp;
     }
 
@@ -315,7 +323,7 @@ public static class Pages
         head.Children.Add(T(p.Smart ? "PLAYLIST INTELLIGENTE" : "PLAYLIST", 12, Dim, FontWeights.SemiBold));
         head.Children.Add(T(p.Name, 30, Text, FontWeights.Bold));
         head.Children.Add(T($"{tracks.Count} titres · {Time(p.Duration)}", 14, Dim));
-        head.Children.Add(PlayButtons(tracks));
+        head.Children.Add(PlayButtons(tracks, p.Name));
         body.Children.Add(Columns((Img(Api.CoverUrl(p.Id, 500), 200, 10), Auto), (head, Star)));
         body.Children.Add(new Border { Height = 12 });
         body.Children.Add(Tracks(tracks));
@@ -348,7 +356,7 @@ public static class Pages
         heartBtn.Margin = new Thickness(8, -6, 0, -6);
         meta.Children.Add(heartBtn);
         head.Children.Add(meta);
-        head.Children.Add(PlayButtons(tracks));
+        head.Children.Add(PlayButtons(tracks, a.Name));
         body.Children.Add(Columns((Img(Api.CoverUrl(a.Id, 600), 220, 10), Auto), (head, Star)));
         body.Children.Add(new Border { Height = 12 });
         // An album plays in order: numbers instead of covers

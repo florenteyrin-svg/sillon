@@ -44,6 +44,19 @@ RUN gcc -shared -fPIC -O2 -Wl,-soname,libwrapper_login_fix.so -o /app/libwrapper
   && chmod +x /app/wrapper \
   && rm /app/*.c
 
+# ---- atracdenc: ATRAC3 encoder for MiniDisc LP2 / LP4 (LGPL-2.1), pinned commit ----
+FROM ubuntu:24.04 AS atracdenc-build
+ARG ATRACDENC_COMMIT=cb170709f836cb43dc0312455188c791159d81dc
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake make g++ libsndfile1-dev \
+  && rm -rf /var/lib/apt/lists/* \
+  && git init -q /src && cd /src \
+  && git remote add origin https://github.com/dcherednik/atracdenc.git \
+  && git fetch -q --depth 1 origin "$ATRACDENC_COMMIT" && git checkout -q FETCH_HEAD \
+  && git submodule update --init --recursive --depth 1 \
+  && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DATRACDENC_PCM_IO_BACKEND=libsndfile \
+  && cmake --build build -j"$(nproc)" --target atracdenc \
+  && install -m 755 build/src/atracdenc /out-atracdenc
+
 # ---- à la carte: web app (Node) ----
 FROM node:22-bookworm-slim AS frontend-build
 WORKDIR /app/frontend
@@ -68,7 +81,7 @@ FROM node:22-bookworm-slim AS node-runtime
 FROM ghcr.io/zhaarey/apple-music-downloader@sha256:e9364425b5034bdb55414672992bd369b65c9542832eac6de97b9d6994feecf3
 
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates musl tini curl tzdata \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates musl tini curl tzdata libsndfile1 \
   && (command -v ffmpeg >/dev/null || apt-get install -y --no-install-recommends ffmpeg) \
   && rm -rf /var/lib/apt/lists/*
 
@@ -89,6 +102,7 @@ COPY --from=node-build /app /alacarte
 COPY --from=wrapper-build /app /app
 COPY --from=supervisor-build /supervisor /app/supervisor
 COPY --from=sillon-build /out/sillon /usr/local/bin/sillon
+COPY --from=atracdenc-build /out-atracdenc /usr/local/bin/atracdenc
 COPY docker/start.sh /start.sh
 
 # Checked at build time, so a broken image is never published
@@ -96,6 +110,12 @@ RUN MP4Box -version 2>&1 | grep -q 'GPAC version' \
   && command -v ffmpeg && command -v ffprobe \
   && node --version \
   && test -x /usr/local/bin/sillon && test -x /app/supervisor \
+  && ffmpeg -v error -f lavfi -i "sine=f=440:d=2" -ar 44100 -ac 2 -c:a pcm_s16le /tmp/md.wav \
+  && atracdenc -e atrac3 --container raw -i /tmp/md.wav -o /tmp/md2.raw >/dev/null \
+  && atracdenc -e atrac3_lp4 --container raw -i /tmp/md.wav -o /tmp/md4.raw >/dev/null \
+  && s2=$(stat -c %s /tmp/md2.raw) && s4=$(stat -c %s /tmp/md4.raw) && echo "atracdenc LP2 $s2 LP4 $s4" \
+  && [ "$s2" -gt 0 ] && [ $((s2 % 384)) -eq 0 ] && [ "$s4" -gt 0 ] && [ $((s4 % 192)) -eq 0 ] \
+  && rm -f /tmp/md.wav /tmp/md2.raw /tmp/md4.raw \
   && { rc=0; timeout 10 apple-music-dl --help >/dev/null 2>&1 || rc=$?; [ "$rc" != "127" ]; }
 
 ENV SILLON_MUSIC_DIR=/music \

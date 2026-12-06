@@ -25,6 +25,11 @@ public class Settings
     /// <summary>When this PC last saved where it is to the server (ms): a newer save from another device is taken over.</summary>
     public long QueueSavedAt { get; set; }
 
+    /// <summary>MiniDisc: the « À graver » list, the disc name and the mode (sp, lp2, lp4).</summary>
+    public List<Track> MdBasket { get; set; } = new();
+    public string MdTitle { get; set; } = "";
+    public string MdMode { get; set; } = "lp2";
+
     public bool IsSignedIn => ServerUrl.Length > 0 && ApiKey.Length > 0;
 
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sillon");
