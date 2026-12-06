@@ -13,6 +13,7 @@ public static class MiniDiscPage
     static MainWindow Main => (MainWindow)Application.Current.MainWindow;
     static Settings S => App.Settings;
     static bool autoRefreshed;
+    static bool expanded;
 
     public static Wireformat Mode
     {
@@ -134,12 +135,52 @@ public static class MiniDiscPage
         if (c is { DiscPresent: true, Tracks.Count: > 0 })
         {
             var list = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+            var checks = new List<(CheckBox box, MiniDisc.DiscTrack track)>();
+            var delSel = Pill("Supprimer la sélection", () => { }, false, GDelete);
+            void UpdateSel()
+            {
+                var n = checks.Count(x => x.box.IsChecked == true);
+                ((TextBlock)((StackPanel)delSel.Content).Children[^1]).Text = n > 0 ? $"Supprimer la sélection ({n})" : "Supprimer la sélection";
+                delSel.IsEnabled = n > 0 && !MiniDisc.Busy;
+            }
             foreach (var t in c.Tracks)
             {
-                var n = T(t.Number.ToString(), 13, Dim); n.Width = 30;
-                list.Children.Add(Columns((n, Auto), (T(t.Title.Length > 0 ? t.Title : "(sans titre)", 13, Text), Star), (T(Time(t.Seconds), 13, Dim), Auto)));
+                var box = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), IsEnabled = !MiniDisc.Busy };
+                box.Checked += (_, _) => UpdateSel();
+                box.Unchecked += (_, _) => UpdateSel();
+                checks.Add((box, t));
+                var n = T(t.Number.ToString(), 13, Dim); n.Width = 30; n.VerticalAlignment = VerticalAlignment.Center;
+                var name = T(t.Title.Length > 0 ? t.Title : "(sans titre)", 13, Text); name.VerticalAlignment = VerticalAlignment.Center;
+                var len = T(Time(t.Seconds), 13, Dim); len.VerticalAlignment = VerticalAlignment.Center;
+                var row = Columns((box, Auto), (n, Auto), (name, Star), (len, Auto));
+                row.Margin = new Thickness(0, 2, 0, 2);
+                list.Children.Add(row);
             }
-            var exp = new Expander { Header = T("Contenu du disque", 13, Accent), Content = list, Margin = new Thickness(0, 10, 0, 0), Foreground = Text };
+            delSel.Click += (_, _) =>
+            {
+                var sel = checks.Where(x => x.box.IsChecked == true).Select(x => x.track).ToList();
+                if (sel.Count == 0) return;
+                var names = string.Join("\n", sel.Take(8).Select(x => $"{x.Number}. {x.Title}")) + (sel.Count > 8 ? $"\n… et {sel.Count - 8} autres" : "");
+                if (MessageBox.Show(Main, $"Supprimer {sel.Count} piste{(sel.Count > 1 ? "s" : "")} du MiniDisc ?\n\n{names}\n\nC'est définitif.",
+                        "MiniDisc", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                    _ = MiniDisc.Erase(sel.Select(x => x.Number).ToList());
+            };
+            var eraseAll = Pill("Effacer tout le disque", () =>
+            {
+                if (MessageBox.Show(Main, $"Effacer tout le MiniDisc « {(c.Title.Length > 0 ? c.Title : "sans nom")} » ({c.Tracks.Count} pistes) ?\n\nToutes les pistes et le nom du disque seront supprimés. C'est définitif.",
+                        "MiniDisc", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                    _ = MiniDisc.Erase(null);
+            }, false, GDelete);
+            eraseAll.Margin = new Thickness(10, 0, 0, 0);
+            eraseAll.IsEnabled = !MiniDisc.Busy;
+            UpdateSel();
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+            actions.Children.Add(delSel);
+            actions.Children.Add(eraseAll);
+            list.Children.Add(actions);
+            var exp = new Expander { Header = T("Contenu du disque", 13, Accent), Content = list, Margin = new Thickness(0, 10, 0, 0), Foreground = Text, IsExpanded = expanded };
+            exp.Expanded += (_, _) => expanded = true;
+            exp.Collapsed += (_, _) => expanded = false;
             sp.Children.Add(exp);
         }
 

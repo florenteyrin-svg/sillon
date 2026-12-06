@@ -151,6 +151,68 @@ public static class MiniDisc
     /// <summary>Seconds the tracks need: their length, plus a little per track (each starts on a new disc cluster).</summary>
     public static int NeededSeconds(IEnumerable<Track> tracks, Wireformat w) => tracks.Sum(t => t.Duration + 2);
 
+    /// <summary>Erases tracks (numbers from 1), or the whole disc when <paramref name="tracks"/> is null.</summary>
+    public static Task Erase(List<int>? tracks) => Task.Run(async () =>
+    {
+        if (Busy) return;
+        await usbLock.WaitAsync();
+        Busy = true;
+        Fraction = 0;
+        try
+        {
+            Progress = "Connexion au lecteur…"; Notify();
+            using var md = OpenFirst() ?? throw new NetMdException(Status);
+            var info = Read(md);
+            if (!info.DiscPresent) throw new NetMdException("Aucun disque dans le lecteur.");
+            if (info.WriteProtected) throw new NetMdException("Le disque est protégé en écriture (languette ouverte).");
+            md.Stop();
+            if (tracks == null)
+            {
+                Progress = "Effacement du disque…"; Notify();
+                md.EraseDisc();
+                Write("disque entièrement effacé");
+                Progress = "Disque effacé.";
+            }
+            else
+            {
+                // From the last one: erasing a track moves the next ones up
+                var list = tracks.Where(n => n >= 1 && n <= info.Tracks.Count).Distinct().OrderByDescending(n => n).ToList();
+                var done = 0;
+                foreach (var n in list)
+                {
+                    Progress = $"Suppression de la piste {n}…"; Notify();
+                    md.EraseTrack(n - 1);
+                    done++;
+                    Fraction = (double)done / list.Count;
+                    Write($"piste {n} supprimée");
+                    Thread.Sleep(300);
+                }
+                // Groups name track ranges that are now wrong: only the disc name is kept
+                try
+                {
+                    var raw = System.Text.Encoding.ASCII.GetString(md.RawDiscTitle());
+                    if (raw.EndsWith("//") && raw.Split("//").Any(p => p.Length > 0 && !p.StartsWith("0;")))
+                        md.SetDiscTitle(md.DiscTitle(), dropGroups: true);
+                }
+                catch (Exception e) { Write("groupes : " + e.Message); }
+                Progress = $"{done} piste{(done > 1 ? "s" : "")} supprimée{(done > 1 ? "s" : "")}.";
+            }
+            Thread.Sleep(500);
+            Current = Read(md);
+        }
+        catch (Exception e)
+        {
+            Progress = "Erreur : " + e.Message;
+            Write(Progress + (e is NetMdException ? "" : " | " + e));
+        }
+        finally
+        {
+            Busy = false;
+            usbLock.Release();
+            Notify();
+        }
+    });
+
     public static void CancelAfterTrack() { cancel?.Cancel(); Write("arrêt demandé : la piste en cours se termine d'abord"); }
 
     public static Task Send(List<Track> tracks, Wireformat mode, string discTitle) => Task.Run(async () =>

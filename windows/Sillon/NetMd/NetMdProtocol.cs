@@ -273,6 +273,12 @@ public sealed class NetMdInterface(WinUsbDevice dev, Action<string> log) : IDisp
         try { Query.Scan(Q("18c5 ff 00000000"), "18c5 00 00000000"); } catch { }
     }
 
+    /// <summary>Erases one track (numbers from 0); the following tracks move up by one.</summary>
+    public void EraseTrack(int track) => Q("1840 ff01 00 201001 %w", track);
+
+    /// <summary>Erases the whole disc (all tracks and titles).</summary>
+    public void EraseDisc() => Query.Scan(Q("1840 ff 0000"), "1840 00 0000");
+
     public int DiscFlags()
     {
         Descriptor(RootTD, OpenRead);
@@ -394,14 +400,14 @@ public sealed class NetMdInterface(WinUsbDevice dev, Action<string> log) : IDisp
         return r.Length > max ? r[..max] : r;
     }
 
-    public void SetDiscTitle(string title)
+    public void SetDiscTitle(string title, bool dropGroups = false)
     {
         var currentRaw = RawDiscTitle();
         var current = Encoding.ASCII.GetString(currentRaw);
         title = Sanitize(title, 100);
         // Keep the groups if the disc has some: only the "0;" entry changes
         var full = title;
-        if (current.EndsWith("//"))
+        if (current.EndsWith("//") && !dropGroups)
         {
             var parts = current.Split("//").Where(p => p.Length > 0 && !p.StartsWith("0;")).ToList();
             full = (title.Length > 0 ? "0;" + title + "//" : "") + string.Join("", parts.Select(p => p + "//"));
