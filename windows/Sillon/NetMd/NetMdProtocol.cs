@@ -90,7 +90,7 @@ public static class Query
             {
                 if (endian == null && (c == '<' || c == '>')) { endian = c; continue; }
                 escaped = false;
-                if (c == '?') { Next(); continue; }
+                if (c == '?') { if (pos < input.Length) pos++; continue; } // like netmd-js: a missing optional byte is fine (MZ-N707)
                 if (Len.TryGetValue(c, out var n))
                 {
                     ulong v = 0;
@@ -248,7 +248,15 @@ public sealed class NetMdInterface(WinUsbDevice dev, Action<string> log) : IDisp
     public (bool discPresent, State state) DeviceStatus()
     {
         var status = GetStatus();
-        var p2 = PlaybackStatus2();
+        var present0 = status.Length > 4 && status[4] != 0x80;
+        byte[] p2;
+        try { p2 = PlaybackStatus2(); }
+        catch (Exception e)
+        {
+            // Older recorders answer this one differently: the general status is enough
+            log("état de lecture illisible (" + e.Message + "), on se fie à l'état général");
+            return (present0, present0 ? State.Ready : State.NoDisc);
+        }
         var op = p2.Length >= 6 ? (p2[4] << 8) | p2[5] : 0;
         var state = op switch
         {

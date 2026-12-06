@@ -12,6 +12,7 @@ public static class MiniDiscPage
 {
     static MainWindow Main => (MainWindow)Application.Current.MainWindow;
     static Settings S => App.Settings;
+    static bool autoRefreshed;
 
     public static Wireformat Mode
     {
@@ -94,7 +95,7 @@ public static class MiniDiscPage
         Action changed = () => Render();
         root.Loaded += (_, _) => { MiniDisc.Changed -= changed; MiniDisc.Changed += changed; };
         root.Unloaded += (_, _) => MiniDisc.Changed -= changed;
-        if (MiniDisc.Current == null && !MiniDisc.Busy) _ = MiniDisc.Refresh();
+        if (MiniDisc.Current == null && !MiniDisc.Busy && !autoRefreshed) { autoRefreshed = true; _ = MiniDisc.Refresh(); }
         return Task.FromResult<UIElement>(root);
     }
 
