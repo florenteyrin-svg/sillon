@@ -55,6 +55,9 @@ func probe(root, rel string, info os.FileInfo) (*db.Track, error) {
 		}
 	}
 	finish(t, full)
+	if InAtmosFolder(rel) {
+		t.Atmos = true
+	}
 	if t.Atmos && SkipAtmos {
 		return nil, ErrSkipped
 	}
@@ -63,6 +66,19 @@ func probe(root, rel string, info os.FileInfo) (*db.Track, error) {
 
 // SkipAtmos leaves Dolby Atmos files out of the library (they duplicate the FLAC versions of the same albums).
 var SkipAtmos = true
+
+// InAtmosFolder tells whether a file sits in a Dolby Atmos folder: à la carte puts Atmos downloads in
+// "Mes Dolby Atmos" (or an album folder ending in "(Atmos)"). The sound alone does not always show it.
+func InAtmosFolder(rel string) bool {
+	dirs := strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/")
+	for _, d := range dirs {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if strings.Contains(d, "dolby atmos") || strings.HasSuffix(d, "(atmos)") || strings.HasSuffix(d, "[atmos]") || d == "atmos" {
+			return true
+		}
+	}
+	return false
+}
 
 // ErrSkipped marks a file deliberately left out of the library.
 var ErrSkipped = errors.New("left out of the library")
@@ -139,15 +155,15 @@ func rawString(raw map[string]interface{}, keys ...string) string {
 
 type ffprobeOut struct {
 	Streams []struct {
-		CodecType        string `json:"codec_type"`
-		CodecName        string `json:"codec_name"`
-		SampleRate       string `json:"sample_rate"`
-		Channels         int    `json:"channels"`
-		BitsPerSample    int    `json:"bits_per_sample"`
-		BitsPerRawSample string `json:"bits_per_raw_sample"`
-		SampleFmt        string `json:"sample_fmt"`
-		Profile          string `json:"profile"`
-		BitRate          string `json:"bit_rate"`
+		CodecType        string            `json:"codec_type"`
+		CodecName        string            `json:"codec_name"`
+		SampleRate       string            `json:"sample_rate"`
+		Channels         int               `json:"channels"`
+		BitsPerSample    int               `json:"bits_per_sample"`
+		BitsPerRawSample string            `json:"bits_per_raw_sample"`
+		SampleFmt        string            `json:"sample_fmt"`
+		Profile          string            `json:"profile"`
+		BitRate          string            `json:"bit_rate"`
 		Tags             map[string]string `json:"tags"`
 	} `json:"streams"`
 	Format struct {

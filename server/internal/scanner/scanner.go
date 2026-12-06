@@ -163,6 +163,10 @@ func (s *Scanner) Scan() error {
 		if !ok {
 			return nil
 		}
+		// Left out without reading it; one indexed before is removed below (not "seen")
+		if SkipAtmos && InAtmosFolder(rel) {
+			return nil
+		}
 		seen[rel] = true
 		info, err := d.Info()
 		if err != nil {
