@@ -26,15 +26,25 @@ jobs:
           cp windows/LICENSE-GPL-2.0.txt windows/LICENCE.md out/
           cd out && zip -9 ../Sillon-Windows-$VERSION.zip Sillon.exe LICENSE-GPL-2.0.txt LICENCE.md
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Build Sillon-Scan-Atmos.exe (small tool, used once)
+        run: |
+          dotnet publish windows/AtmosScan -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o scan
+          cd scan && zip -9 ../Sillon-Scan-Atmos.zip Sillon-Scan-Atmos.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Sillon-Windows
-          path: Sillon-Windows-*.zip
+          path: |
+            Sillon-Windows-*.zip
+            Sillon-Scan-Atmos.zip
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: windows-v${{ env.VERSION }}
           name: Sillon pour Windows ${{ env.VERSION }}
-          files: Sillon-Windows-*.zip
+          files: |
+            Sillon-Windows-*.zip
+            Sillon-Scan-Atmos.zip
           body: |
             Sillon pour Windows : décompresse et lance Sillon.exe (rien à installer).
+            Sillon-Scan-Atmos.zip : petit outil qui cherche quels albums de ta bibliothèque existent en Dolby Atmos.
