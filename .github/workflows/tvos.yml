@@ -18,7 +18,7 @@ jobs:
         run: |
           brew install xcodegen
           cd tvos && xcodegen generate
-      - name: Build Sillon.ipa (not signed: Signulous or another signing service signs it)
+      - name: Build Sillon.ipa, not signed (Signulous signs it)
         run: |
           VERSION="0.1.${{ github.run_number }}"
           xcodebuild -project tvos/Sillon.xcodeproj -target Sillon -configuration Release -sdk appletvos \
