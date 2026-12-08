@@ -140,10 +140,33 @@ public sealed class AudioEngine : IDisposable
 
         Close(); // nothing may stay open from before
         reader = r;
-        if (start > TimeSpan.Zero) Position = start;
+        startAt = null;
+        if (start > TimeSpan.Zero) { Position = start; startAt = start; }
         if (!OpenOutput()) return false;
-        if (play) output!.Play();
+        if (play) StartOutput();
         return true;
+    }
+
+    /// <summary>The user chose another moment: the start place is no longer checked.</summary>
+    public void ForgetStart() => startAt = null;
+
+    TimeSpan? startAt; // where the song must start (resumed at a moment), checked once it really plays
+
+    /// <summary>
+    /// Starts the sound. A song opened at a moment (resumed from the phone or after a restart) is checked once
+    /// it plays: some streams ignore the place asked before their first sound and start from the beginning.
+    /// </summary>
+    void StartOutput()
+    {
+        output?.Play();
+        if (startAt is not TimeSpan s) return;
+        startAt = null;
+        var r = reader;
+        Task.Run(async () =>
+        {
+            await Task.Delay(400);
+            try { if (reader == r && r != null && Position < s - TimeSpan.FromSeconds(2)) Position = s; } catch { }
+        });
     }
 
     /// <summary>
@@ -260,7 +283,7 @@ public sealed class AudioEngine : IDisposable
             released = false;
             if (!OpenOutput()) return;
         }
-        output?.Play();
+        StartOutput();
     }
 
     public void Pause()
@@ -305,6 +328,7 @@ public sealed class AudioEngine : IDisposable
         reader = null;
         source = null;
         released = false;
+        startAt = null;
         Offset = TimeSpan.Zero;
         DurationHint = null;
         RestoreWindowsVolume();

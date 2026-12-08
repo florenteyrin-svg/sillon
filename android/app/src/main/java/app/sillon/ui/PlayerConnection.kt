@@ -200,9 +200,23 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     fun load(tracks: List<QueueTrack>, start: Int, positionMs: Long): Boolean {
         val c = controller ?: return false
         if (tracks.isEmpty()) return true
-        c.setMediaItems(tracks.map<QueueTrack, MediaItem> { it.toMediaItem(api) }, start.coerceIn(0, tracks.size - 1), positionMs)
+        val idx = start.coerceIn(0, tracks.size - 1)
+        c.setMediaItems(tracks.map<QueueTrack, MediaItem> { it.toMediaItem(api) }, idx, positionMs)
         c.prepare()
+        pendingStart = if (positionMs > 0) idx to positionMs else null
         return true
+    }
+
+    /** Where a resumed song must start: checked once it plays (a stream may ignore it and start from 0). */
+    private var pendingStart: Pair<Int, Long>? = null
+
+    private fun checkStart() {
+        val (idx, pos) = pendingStart ?: return
+        pendingStart = null
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val c = controller ?: return@postDelayed
+            if (c.currentMediaItemIndex == idx && c.currentPosition < pos - 2000) c.seekTo(idx, pos)
+        }, 800)
     }
 
     fun playNext(track: QueueTrack) {
@@ -229,6 +243,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         if (c.isPlaying) c.pause() else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
+            checkStart()
         }
     }
 
@@ -242,7 +257,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     }
 
     fun pause() { controller?.pause() }
-    fun play() { controller?.play() }
+    fun play() { controller?.play(); checkStart() }
 
     /** Jumps to a song of the queue (by id) at a position: used to take the music back from Music Assistant. */
     fun resumeAt(songId: String?, positionMs: Long) {
@@ -261,6 +276,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
             refresh()
             return
         }
+        pendingStart = null
         controller?.seekTo(ms); refresh()
     }
     /** [index] counts songs only (DJ transitions are skipped). */

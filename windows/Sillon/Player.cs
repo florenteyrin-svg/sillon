@@ -284,7 +284,7 @@ public sealed class Player
 
     public void SkipTo(int index) { if (index >= 0 && index < Queue.Count) _ = Load(index, TimeSpan.Zero, true); }
 
-    public void Seek(TimeSpan to) { Engine.Position = to; Tick?.Invoke(); }
+    public void Seek(TimeSpan to) { Engine.ForgetStart(); Engine.Position = to; Tick?.Invoke(); }
 
     static readonly string ConvertDir = Path.Combine(Path.GetTempPath(), "Sillon");
 
