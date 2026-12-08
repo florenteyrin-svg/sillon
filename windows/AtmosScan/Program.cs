@@ -94,7 +94,7 @@ class MainForm : Form
         dlBtn.Click += async (_, _) => await Download();
         onlyAtmos.CheckedChanged += (_, _) => Fill();
         Shown += async (_, _) => await Start();
-        FormClosing += (_, _) => cts?.Cancel();
+        FormClosing += (_, _) => { cts?.Cancel(); SaveCache(); };
     }
 
     // ---- sign-in: the Sillon Windows app's account if it is on this PC, else asked ----
@@ -257,7 +257,7 @@ class MainForm : Form
                 cache[a.Id] = r;
                 if (r.Status == "atmos") { found++; AddRow(a, r); }
                 progress.Value = i + 1;
-                if (i % 10 == 0) SaveCache();
+                SaveCache(); // after each album: closing the window loses nothing
                 try { await Task.Delay(1500, ct); } catch { break; }
             }
         }
@@ -444,7 +444,9 @@ class MainForm : Form
             Directory.CreateDirectory(Dir);
             // "Already in Atmos" comes from the server each time, not kept
             var keep = cache.Where(kv => kv.Value.Status != "owned").ToDictionary(kv => kv.Key, kv => kv.Value);
-            File.WriteAllText(CacheFile, JsonSerializer.Serialize(keep, JsonOpts));
+            var tmp = CacheFile + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(keep, JsonOpts));
+            File.Move(tmp, CacheFile, true);
         }
         catch { }
     }
