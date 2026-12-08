@@ -109,7 +109,7 @@ struct NowPlayingView: View {
                     Text(t.album).foregroundStyle(.secondary).lineLimit(1)
                     HStack(spacing: 16) {
                         Badge(quality: t.quality)
-                        if t.atmos { OutputInfo() }
+                        OutputInfo(atmos: t.atmos)
                     }
                     .padding(.top, 6)
                     Text("À suivre").font(.headline).padding(.top, 30)
@@ -147,16 +147,26 @@ struct NowPlayingView: View {
 
 /// How many channels the Apple TV sends: with Dolby Atmos on, more than 2.
 struct OutputInfo: View {
-    @State private var channels = AVAudioSession.sharedInstance().maximumOutputNumberOfChannels
+    let atmos: Bool
+    @EnvironmentObject var player: Player
+    @State private var channels = AVAudioSession.sharedInstance().outputNumberOfChannels
     var body: some View {
-        Text(channels > 2 ? "Sortie multicanal (\(channels) canaux)" : "Sortie stéréo : Atmos non actif")
-            .font(.caption).foregroundStyle(channels > 2 ? Theme.atmosBlue : .orange)
-            .task {
-                while !Task.isCancelled {
-                    channels = AVAudioSession.sharedInstance().maximumOutputNumberOfChannels
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                }
+        Group {
+            if atmos {
+                Text(channels > 2 ? "Sortie Atmos (\(channels) canaux)" : "Sortie stéréo : Atmos non actif")
+                    .foregroundStyle(channels > 2 ? Theme.atmosBlue : .orange)
+            } else {
+                Text(channels <= 2 ? "Sortie stéréo" : "Sortie \(channels) canaux")
+                    .foregroundStyle(.secondary)
             }
+        }
+        .font(.caption)
+        .task(id: atmos) {
+            while !Task.isCancelled {
+                channels = AVAudioSession.sharedInstance().outputNumberOfChannels
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
     }
 }
 
@@ -175,7 +185,7 @@ struct SettingsView: View {
                 }
             }
             Section("Son") {
-                LabeledContent("Canaux de sortie", value: String(AVAudioSession.sharedInstance().maximumOutputNumberOfChannels))
+                LabeledContent("Canaux de sortie", value: "\(AVAudioSession.sharedInstance().outputNumberOfChannels) (max. \(AVAudioSession.sharedInstance().maximumOutputNumberOfChannels))")
                 LabeledContent("Sortie", value: AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portName).joined(separator: ", "))
                 Text("Pour le Dolby Atmos : Réglages de l'Apple TV › Vidéo et audio › Format audio › Dolby Atmos activé, et l'ampli branché en HDMI.")
                     .font(.caption).foregroundStyle(.secondary)

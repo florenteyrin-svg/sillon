@@ -30,7 +30,7 @@ final class Player: ObservableObject {
     private init() {
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playback, mode: .default, policy: .longFormAudio)
-        try? s.setSupportsMultichannelContent(true)
+        try? s.setSupportsMultichannelContent(false)
         try? s.setActive(true)
         player.actionAtItemEnd = .advance
 
@@ -120,6 +120,7 @@ final class Player: ObservableObject {
 
     private func start(at i: Int) {
         clearItems()
+        configureOutput(atmos: queue[i].atmos)
         index = i
         position = 0
         duration = queue[i].duration
@@ -154,6 +155,8 @@ final class Player: ObservableObject {
         let t = queue[i]
         let url = useFallback.contains(t.id) ? (t.fallback ?? t.url) : t.url
         let item = AVPlayerItem(url: url)
+        // A stereo song stays stereo: no spatial rendering / upmix by the Apple TV
+        item.allowedAudioSpatializationFormats = t.atmos ? .multichannel : []
         item.preferredForwardBufferDuration = 30
         let key = ObjectIdentifier(item)
         itemIndex[key] = i
@@ -199,10 +202,30 @@ final class Player: ObservableObject {
         // Forget the items already played
         for key in itemIndex.keys where itemIndex[key]! < index { itemIndex[key] = nil; itemWatch[key] = nil }
         if player.items().count < 2 { enqueue(index + 1) }
+        if let t = current { configureOutput(atmos: t.atmos) }
         if let t = current, !t.songId.isEmpty {
             Task { await Api.shared.scrobble(t.songId) }
         }
         updateNowPlaying()
+    }
+
+    /// Atmos song: the Apple TV may send many channels (Dolby Atmos to the amplifier).
+    /// Stereo song: it is asked to send 2 channels, so the amplifier sees stereo and not Atmos.
+    @Published private(set) var outputChannels = AVAudioSession.sharedInstance().outputNumberOfChannels
+    private var outputAtmos: Bool?
+
+    private func configureOutput(atmos: Bool) {
+        guard outputAtmos != atmos else { return }
+        outputAtmos = atmos
+        let s = AVAudioSession.sharedInstance()
+        try? s.setSupportsMultichannelContent(atmos)
+        let wanted = atmos ? s.maximumOutputNumberOfChannels : 2
+        try? s.setPreferredOutputNumberOfChannels(wanted)
+        outputChannels = s.outputNumberOfChannels
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            self.outputChannels = AVAudioSession.sharedInstance().outputNumberOfChannels
+        }
     }
 
     private func tick(_ t: CMTime) {
