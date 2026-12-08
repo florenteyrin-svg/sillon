@@ -1,0 +1,42 @@
+name: Apple TV
+
+on:
+  push:
+    branches: [main]
+    paths: ["tvos/**", ".github/workflows/tvos.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode project
+        run: |
+          brew install xcodegen
+          cd tvos && xcodegen generate
+      - name: Build Sillon.ipa (not signed: Signulous or another signing service signs it)
+        run: |
+          VERSION="0.1.${{ github.run_number }}"
+          xcodebuild -project tvos/Sillon.xcodeproj -target Sillon -configuration Release -sdk appletvos \
+            SYMROOT="$PWD/build" MARKETING_VERSION=$VERSION CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -n 60
+          test -d build/Release-appletvos/Sillon.app
+          mkdir Payload && cp -R build/Release-appletvos/Sillon.app Payload/
+          zip -qry Sillon-AppleTV-$VERSION.ipa Payload
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sillon-AppleTV
+          path: Sillon-AppleTV-*.ipa
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tvos-v${{ env.VERSION }}
+          name: Sillon pour Apple TV ${{ env.VERSION }}
+          files: Sillon-AppleTV-*.ipa
+          body: |
+            Sillon pour Apple TV (tvOS 17 ou plus) : .ipa non signé, à faire signer (Signulous...) puis installer.

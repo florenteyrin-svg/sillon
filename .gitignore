@@ -2,3 +2,5 @@
 /data/
 /server/sillon
 *.db
+tvos/Sillon.xcodeproj/
+tvos/build/

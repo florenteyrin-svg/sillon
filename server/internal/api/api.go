@@ -31,6 +31,7 @@ type API struct {
 	Alacarte *alacarte.Client // nil when not configured
 	Subsonic *subsonic.Server
 	Cache    *streamcache.Cache
+	Atmos    *scanner.AtmosIndex // Dolby Atmos versions (Apple TV app)
 
 	polling sync.Mutex
 }
@@ -64,6 +65,10 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/catalog/favorites", a.auth(a.catalogFavorites))
 	mux.HandleFunc("GET /api/catalog/stream/{id}", a.auth(a.catalogStream))
 	mux.HandleFunc("GET /api/minidisc/encode", a.auth(a.minidiscEncode))
+	mux.HandleFunc("GET /api/atmos/albums", a.auth(a.atmosAlbums))
+	mux.HandleFunc("GET /api/atmos/album/{id}", a.auth(a.atmosAlbum))
+	mux.HandleFunc("GET /api/atmos/stream/{id}", a.auth(a.atmosStream))
+	mux.HandleFunc("GET /api/atmos/cover/{id}", a.auth(a.atmosCover))
 	mux.HandleFunc("GET /api/recent", a.auth(a.recent))
 	mux.HandleFunc("POST /api/import/jellyfin", a.auth(a.importJellyfin))
 	mux.HandleFunc("GET /api/devices", a.auth(a.deviceList))

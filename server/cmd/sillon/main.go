@@ -55,7 +55,8 @@ func main() {
 		log.Printf("cache: %v", err)
 	}
 	cache := &streamcache.Cache{Dir: cfg.CacheDir, MaxBytes: int64(cfg.CacheMaxGB * (1 << 30))}
-	a := &api.API{DB: d, Hub: hub, Scanner: sc, Alacarte: ac, Subsonic: sub, Cache: cache}
+	atmos := scanner.NewAtmosIndex(cfg.MusicDir, cfg.DataDir, d)
+	a := &api.API{DB: d, Hub: hub, Scanner: sc, Alacarte: ac, Subsonic: sub, Cache: cache, Atmos: atmos}
 	// The DJ mix was removed: its old transitions are deleted from the cache
 	os.RemoveAll(filepath.Join(cfg.CacheDir, "mix"))
 
@@ -70,6 +71,7 @@ func main() {
 				} `json:"data"`
 			}
 			if json.Unmarshal(b, &ev) == nil && ev.Type == "library.added" {
+				go atmos.Relink() // Atmos versions of albums now in the library
 				for _, id := range ev.Data.Albums {
 					covers.ClearAlbum(id)
 				}
@@ -79,6 +81,7 @@ func main() {
 
 	stop := make(chan struct{})
 	go cache.Run(stop)
+	go atmos.Run(stop)
 	// Watch first, so files arriving during the first scan are not missed
 	go func() {
 		if err := sc.Watch(stop); err != nil {

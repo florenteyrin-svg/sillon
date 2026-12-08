@@ -15,3 +15,17 @@ func TestInAtmosFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestLooseKey(t *testing.T) {
+	a := looseKey("Britney Spears", "...Baby One More Time (Deluxe Version)")
+	b := looseKey("britney spears", "...Baby One More Time")
+	if a != b {
+		t.Fatalf("%q != %q", a, b)
+	}
+	if looseKey("X", "Album - Single") != looseKey("X", "Album") {
+		t.Fatal("single")
+	}
+	if looseKey("X", "Album 2") == looseKey("X", "Album") {
+		t.Fatal("different albums")
+	}
+}

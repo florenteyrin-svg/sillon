@@ -1,0 +1,182 @@
+import AVFoundation
+import SwiftUI
+
+struct AtmosView: View {
+    @EnvironmentObject var api: Api
+
+    var body: some View {
+        ScrollView {
+            if api.atmosAlbums.isEmpty {
+                VStack(spacing: 20) {
+                    Image(systemName: "hifispeaker.2").font(.system(size: 80)).foregroundStyle(.secondary)
+                    Text("Aucun album Dolby Atmos").font(.title3)
+                    Text("Les albums du dossier « Mes Dolby Atmos » apparaissent ici.\nUn cœur sur un album Apple Music en Atmos l'y télécharge.")
+                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                }
+                .padding(.top, 200)
+                .frame(maxWidth: .infinity)
+            } else {
+                TileGrid(items: api.atmosAlbums) { AtmosTile(album: $0) }
+            }
+        }
+        .task { await api.loadAtmos() }
+    }
+}
+
+struct AtmosAlbumView: View {
+    @EnvironmentObject var api: Api
+    @EnvironmentObject var player: Player
+    let id: String
+
+    var body: some View {
+        Loader(load: { try await api.atmosAlbum(id) }) { album in
+            let songs = album.songs ?? []
+            let tracks = { songs.map { api.track($0, album: album) } }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 40) {
+                    Header(cover: api.atmosCover(album.id, size: 800), title: album.name, subtitle: album.artist,
+                           info: [album.year > 0 ? String(album.year) : nil, songCountText(songs.count, album.duration)]
+                               .compactMap { $0 }.joined(separator: " · "),
+                           quality: "atmos") {
+                        HStack(spacing: 30) {
+                            PlayButtons(tracks: tracks)
+                            if let lib = album.libraryId {
+                                NavigationLink(value: Route.album(lib)) { Label("Version Lossless", systemImage: "opticaldisc") }
+                            }
+                        }
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
+                            TrackRow(number: s.track > 0 ? String(s.track) : "", title: s.title,
+                                     subtitle: s.artist != album.artist ? s.artist : nil, duration: s.duration,
+                                     playing: player.current?.url.lastPathComponent == s.id) {
+                                player.play(tracks(), from: i)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 60)
+                }
+                .padding(.vertical, 40)
+            }
+        }
+    }
+}
+
+struct NowPlayingView: View {
+    @EnvironmentObject var player: Player
+    @EnvironmentObject var api: Api
+
+    var body: some View {
+        if let t = player.current {
+            HStack(alignment: .center, spacing: 80) {
+                VStack(spacing: 40) {
+                    CoverImage(url: t.cover.map { replaceSize($0, 1000) }, size: 620)
+                        .shadow(radius: 30)
+                    VStack(spacing: 10) {
+                        ProgressView(value: min(player.position, max(player.duration, 1)), total: max(player.duration, 1))
+                            .tint(t.atmos ? Theme.atmosBlue : Theme.accent)
+                        HStack {
+                            Text(player.position.clock)
+                            Spacer()
+                            Text("-" + max(player.duration - player.position, 0).clock)
+                        }
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .frame(width: 620)
+                    HStack(spacing: 50) {
+                        Button { player.previous() } label: { Image(systemName: "backward.fill") }
+                        Button { player.toggle() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill") }
+                        Button { player.next() } label: { Image(systemName: "forward.fill") }
+                    }
+                    .font(.title2)
+                }
+                .focusSection()
+
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(t.title).font(.title2.bold()).lineLimit(2)
+                    Text(t.artist).font(.title3).foregroundStyle(Theme.accent).lineLimit(1)
+                    Text(t.album).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 16) {
+                        Badge(quality: t.quality)
+                        if t.atmos { OutputInfo() }
+                    }
+                    .padding(.top, 6)
+                    Text("À suivre").font(.headline).padding(.top, 30)
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(player.queue.enumerated()).dropFirst(player.index + 1).prefix(50), id: \.element.id) { i, q in
+                                TrackRow(number: "", title: q.title, subtitle: q.artist, duration: q.duration) { player.jump(to: i) }
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
+            }
+            .padding(80)
+            .background {
+                AsyncImage(url: t.cover) { img in img.resizable().aspectRatio(contentMode: .fill) } placeholder: { Color.black }
+                    .blur(radius: 80).opacity(0.45).ignoresSafeArea()
+            }
+        } else {
+            VStack(spacing: 20) {
+                Image(systemName: "music.note").font(.system(size: 80)).foregroundStyle(.secondary)
+                Text("Rien en lecture").font(.title3)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func replaceSize(_ u: URL, _ size: Int) -> URL {
+        guard var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return u }
+        c.queryItems = c.queryItems?.map { $0.name == "size" ? URLQueryItem(name: "size", value: String(size)) : $0 }
+        return c.url ?? u
+    }
+}
+
+/// How many channels the Apple TV sends: with Dolby Atmos on, more than 2.
+struct OutputInfo: View {
+    @State private var channels = AVAudioSession.sharedInstance().maximumOutputNumberOfChannels
+    var body: some View {
+        Text(channels > 2 ? "Sortie multicanal (\(channels) canaux)" : "Sortie stéréo : Atmos non actif")
+            .font(.caption).foregroundStyle(channels > 2 ? Theme.atmosBlue : .orange)
+            .task {
+                while !Task.isCancelled {
+                    channels = AVAudioSession.sharedInstance().maximumOutputNumberOfChannels
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                }
+            }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var api: Api
+    @EnvironmentObject var player: Player
+
+    var body: some View {
+        List {
+            Section("Compte") {
+                LabeledContent("Serveur", value: api.server)
+                LabeledContent("Utilisateur", value: api.user)
+                Button("Se déconnecter", role: .destructive) {
+                    player.stop()
+                    api.signOut()
+                }
+            }
+            Section("Son") {
+                LabeledContent("Canaux de sortie", value: String(AVAudioSession.sharedInstance().maximumOutputNumberOfChannels))
+                LabeledContent("Sortie", value: AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portName).joined(separator: ", "))
+                Text("Pour le Dolby Atmos : Réglages de l'Apple TV › Vidéo et audio › Format audio › Dolby Atmos activé, et l'ampli branché en HDMI.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Bibliothèque") {
+                LabeledContent("Albums Dolby Atmos", value: String(api.atmosAlbums.count))
+                Button("Actualiser") { Task { await api.loadAtmos() } }
+            }
+            Section {
+                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+            }
+        }
+        .frame(maxWidth: 1200)
+    }
+}

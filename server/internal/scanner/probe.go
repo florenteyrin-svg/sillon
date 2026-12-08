@@ -35,6 +35,18 @@ var losslessCodecs = map[string]bool{
 // probe reads the tags and audio properties of one file. FLAC (most of the library) is read natively,
 // which is much faster than starting ffprobe; other formats go through ffprobe.
 func probe(root, rel string, info os.FileInfo) (*db.Track, error) {
+	t, err := readTrack(root, rel, info)
+	if err != nil {
+		return nil, err
+	}
+	if t.Atmos && SkipAtmos {
+		return nil, ErrSkipped
+	}
+	return t, nil
+}
+
+// readTrack reads one file, Dolby Atmos ones included.
+func readTrack(root, rel string, info os.FileInfo) (*db.Track, error) {
 	full := filepath.Join(root, filepath.FromSlash(rel))
 	t := &db.Track{
 		Path:   rel,
@@ -57,9 +69,6 @@ func probe(root, rel string, info os.FileInfo) (*db.Track, error) {
 	finish(t, full)
 	if InAtmosFolder(rel) {
 		t.Atmos = true
-	}
-	if t.Atmos && SkipAtmos {
-		return nil, ErrSkipped
 	}
 	return t, nil
 }
