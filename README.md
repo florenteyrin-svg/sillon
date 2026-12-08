@@ -114,6 +114,20 @@ Dans [`windows/`](windows/) (C#, WPF) : décompresse `Sillon-Windows-….zip` de
   WinUSB pour le lecteur avec [Zadig](https://zadig.akeo.ie) (les étapes sont dans la page MiniDisc).
   Cette partie est un portage de netmd-js : l'appli Windows est sous GPL-2.0 (voir `windows/LICENCE.md`).
 
+## Appli Apple TV
+
+Pour Apple TV 4K (tvOS 17 ou plus). Elle lit la bibliothèque et les **versions Dolby Atmos** des albums
+(dossier « Mes Dolby Atmos ») : le fichier est envoyé tel quel et l'Apple TV transmet l'Atmos à l'ampli
+ou à la barre de son en HDMI.
+
+1. Télécharge le dernier `Sillon-AppleTV-….ipa` dans les
+   [Releases](https://github.com/florenteyrin-svg/sillon/releases) (tag `tvos-v…`).
+2. Fais-le signer et installer par un service de signature (Signulous…) : l'appli n'est pas sur l'App Store.
+3. Connecte-toi avec l'adresse du serveur (ex. `192.168.1.20:4747`), ton utilisateur et ton mot de passe.
+
+Pour l'Atmos : Réglages de l'Apple TV › Vidéo et audio › Format audio : Dolby Atmos activé.
+Les albums qui ont une version Atmos portent une pastille bleue ; le bouton « Dolby Atmos » de leur page la lance.
+
 ## Sécurité (accès depuis l'extérieur)
 
 - Seul nginx (HTTPS) doit être ouvert sur la box : **jamais le port 4747**. À la carte et la session Apple
