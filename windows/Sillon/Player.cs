@@ -197,8 +197,11 @@ public sealed class Player
     public void PlayNext(Track t) { InvalidatePrepared(); Queue.Insert(Math.Max(Index + 1, 0), t); Save(); Changed?.Invoke(); }
     public void AddToQueue(Track t) { InvalidatePrepared(); Queue.Add(t); Save(); Changed?.Invoke(); }
 
+    int loadGen;
+
     async Task Load(int index, TimeSpan position, bool play)
     {
+        var gen = ++loadGen; // a newer Load (fast skipping) makes this one give up
         InvalidatePrepared();
         prepareFailed = null;
         Index = index;
@@ -216,23 +219,26 @@ public sealed class Player
             url = api.CatalogStreamUrl(t.AppleId, t.AlbumId);
         }
         else url = api.StreamUrl(t.Id);
-        if (Current != t) return; // another song was chosen meanwhile
+        if (gen != loadGen || Current != t) return; // another song was chosen meanwhile
         var ok = await Engine.Open(url, position, play, quiet: true);
+        if (gen != loadGen) return;
         // Windows' player refuses some streams (some formats, or read from a web address): the server converts the
         // song to FLAC (lossless), kept in a temporary file, and that file is played
-        if (!ok && !t.IsCatalog && Current == t)
+        if (!ok && !t.IsCatalog && gen == loadGen && Current == t)
         {
             var local = await ConvertedFile(t);
-            if (Current != t) return;
+            if (gen != loadGen || Current != t) return;
             ok = local != null && await Engine.Open(local, position, play);
+            if (gen != loadGen) return;
             if (local == null) Message?.Invoke("Lecture impossible : le serveur n'a pas pu convertir ce titre");
         }
         // An Apple Music song still downloading may not open yet in Windows' player: again until it is complete
-        for (var attempt = 0; !ok && t.IsCatalog && attempt < 20 && Current == t; attempt++)
+        for (var attempt = 0; !ok && t.IsCatalog && attempt < 20 && gen == loadGen && Current == t; attempt++)
         {
             await Task.Delay(3000);
-            if (Current != t) return;
+            if (gen != loadGen || Current != t) return;
             ok = await Engine.Open(url, position, play, quiet: attempt < 19);
+            if (gen != loadGen) return;
         }
         Loading = false;
         Save();

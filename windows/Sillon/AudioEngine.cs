@@ -13,6 +13,7 @@ public sealed class AudioEngine : IDisposable
 {
     MediaFoundationReader? reader;
     WasapiOut? output;
+    int openGen;
     bool stopping;
 
     public event Action? Ended;
@@ -128,11 +129,16 @@ public sealed class AudioEngine : IDisposable
     /// <summary>Opens a song (the network part runs in the background) and starts it at <paramref name="start"/>.</summary>
     public async Task<bool> Open(string url, TimeSpan start, bool play, bool quiet = false)
     {
+        // Skipping fast starts several opens at once: only the newest may take the output. An older one that
+        // finishes later must not create a second output (it would keep playing, out of reach).
+        var gen = ++openGen;
         Close();
         MediaFoundationReader r;
         try { r = await Task.Run(() => OpenReader(url)); }
-        catch (Exception e) { if (!quiet) Failed?.Invoke("Lecture impossible : " + e.Message); return false; }
+        catch (Exception e) { if (!quiet && gen == openGen) Failed?.Invoke("Lecture impossible : " + e.Message); return false; }
+        if (gen != openGen) { try { r.Dispose(); } catch { } return false; }
 
+        Close(); // nothing may stay open from before
         reader = r;
         if (start > TimeSpan.Zero) Position = start;
         if (!OpenOutput()) return false;
