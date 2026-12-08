@@ -134,21 +134,44 @@ public sealed class AudioEngine : IDisposable
         var gen = ++openGen;
         Close();
         MediaFoundationReader r;
-        try { r = await Task.Run(() => OpenReader(url)); }
+        try
+        {
+            r = await Task.Run(() =>
+            {
+                var x = OpenReader(url);
+                // Windows' reader ignores a place asked before it has read anything (the sound started from 0
+                // while the cursor showed 2:11): a little is read first, then the place is taken
+                if (start > TimeSpan.Zero) WarmUp(x);
+                return x;
+            });
+        }
         catch (Exception e) { if (!quiet && gen == openGen) Failed?.Invoke("Lecture impossible : " + e.Message); return false; }
         if (gen != openGen) { try { r.Dispose(); } catch { } return false; }
 
         Close(); // nothing may stay open from before
         reader = r;
         startAt = null;
+        userMoved = false;
         if (start > TimeSpan.Zero) { Position = start; startAt = start; }
         if (!OpenOutput()) return false;
         if (play) StartOutput();
         return true;
     }
 
+    static void WarmUp(MediaFoundationReader r)
+    {
+        try
+        {
+            var f = r.WaveFormat;
+            var n = Math.Max(f.BlockAlign, f.AverageBytesPerSecond / 20 / f.BlockAlign * f.BlockAlign); // ~50 ms
+            r.Read(new byte[n], 0, n);
+        }
+        catch { }
+    }
+
     /// <summary>The user chose another moment: the start place is no longer checked.</summary>
-    public void ForgetStart() => startAt = null;
+    public void ForgetStart() { startAt = null; userMoved = true; }
+    bool userMoved;
 
     TimeSpan? startAt; // where the song must start (resumed at a moment), checked once it really plays
 
@@ -162,10 +185,13 @@ public sealed class AudioEngine : IDisposable
         if (startAt is not TimeSpan s) return;
         startAt = null;
         var r = reader;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         Task.Run(async () =>
         {
-            await Task.Delay(400);
-            try { if (reader == r && r != null && Position < s - TimeSpan.FromSeconds(2)) Position = s; } catch { }
+            await Task.Delay(300);
+            // The cursor may show the right place while the sound started from 0: the place is taken again
+            // (already right: a jump of a few milliseconds, not heard)
+            try { if (reader == r && r != null && startAt == null && !userMoved) Position = s + clock.Elapsed; } catch { }
         });
     }
 
