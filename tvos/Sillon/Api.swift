@@ -167,14 +167,34 @@ final class Api: ObservableObject {
 
     // ---- Dolby Atmos ----
 
+    /// Why the Atmos list is empty (server not updated, still reading the folder...).
+    @Published private(set) var atmosNote: String?
+    @Published private(set) var atmosIndexing = false
+
     func loadAtmos() async {
-        struct List: Decodable { let albums: [AtmosAlbum] }
-        guard let (data, _) = try? await session.data(from: url("/api/atmos/albums")),
-              let list = try? JSONDecoder().decode(List.self, from: data) else { return }
-        atmosAlbums = list.albums
-        var by: [String: AtmosAlbum] = [:]
-        for a in list.albums { if let lib = a.libraryId { by[lib] = a } }
-        atmosByLibrary = by
+        struct List: Decodable { let albums: [AtmosAlbum]; let indexing: Bool? }
+        do {
+            let (data, res) = try await session.data(from: url("/api/atmos/albums"))
+            let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 404 {
+                atmosNote = "Le serveur Sillon n'est pas à jour : lance « docker pull ghcr.io/florenteyrin-svg/sillon:latest » puis « docker compose up -d »."
+                return
+            }
+            if code != 200 {
+                atmosNote = "Le serveur répond \(code)"
+                return
+            }
+            let list = try JSONDecoder().decode(List.self, from: data)
+            atmosAlbums = list.albums
+            atmosIndexing = list.indexing ?? false
+            var by: [String: AtmosAlbum] = [:]
+            for a in list.albums { if let lib = a.libraryId { by[lib] = a } }
+            atmosByLibrary = by
+            atmosNote = atmosIndexing && list.albums.isEmpty
+                ? "Le serveur lit le dossier « Mes Dolby Atmos » (la première fois, ça prend quelques minutes)…" : nil
+        } catch {
+            atmosNote = error.localizedDescription
+        }
     }
 
     func atmosAlbum(_ id: String) async throws -> AtmosAlbum {

@@ -23,7 +23,7 @@ func (a *API) atmosAlbums(w http.ResponseWriter, r *http.Request, u *db.User) {
 		return
 	}
 	a.Atmos.Kick()
-	writeJSON(w, map[string]any{"albums": a.Atmos.Albums()})
+	writeJSON(w, map[string]any{"albums": a.Atmos.Albums(), "indexing": a.Atmos.Indexing()})
 }
 
 func (a *API) atmosAlbum(w http.ResponseWriter, r *http.Request, u *db.User) {

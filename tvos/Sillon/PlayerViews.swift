@@ -12,6 +12,10 @@ struct AtmosView: View {
                     Text("Aucun album Dolby Atmos").font(.title3)
                     Text("Les albums du dossier « Mes Dolby Atmos » apparaissent ici.\nUn cœur sur un album Apple Music en Atmos l'y télécharge.")
                         .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    if let note = api.atmosNote {
+                        Text(note).multilineTextAlignment(.center).foregroundStyle(Theme.atmosBlue).padding(.top, 20)
+                    }
+                    if api.atmosIndexing { ProgressView().padding(.top, 10) }
                 }
                 .padding(.top, 200)
                 .frame(maxWidth: .infinity)
@@ -19,7 +23,14 @@ struct AtmosView: View {
                 TileGrid(items: api.atmosAlbums) { AtmosTile(album: $0) }
             }
         }
-        .task { await api.loadAtmos() }
+        .task {
+            await api.loadAtmos()
+            // While the server reads the folder, the list fills in by itself
+            while api.atmosIndexing && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                await api.loadAtmos()
+            }
+        }
     }
 }
 

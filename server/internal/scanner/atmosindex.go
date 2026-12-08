@@ -311,6 +311,9 @@ func looseKey(artist, album string) string {
 	return keep(artist) + "\x00" + keep(a)
 }
 
+// Indexing: the folder is being read (the first time, every Atmos file is opened).
+func (x *AtmosIndex) Indexing() bool { return x.running.Load() }
+
 func (x *AtmosIndex) Albums() []*AtmosAlbum {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
