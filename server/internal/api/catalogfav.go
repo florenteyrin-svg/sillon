@@ -44,6 +44,9 @@ type pendingFav struct {
 	CreatedAt      int64    `json:"createdAt"`
 	JobDoneAt      int64    `json:"jobDoneAt,omitempty"`
 	CompletedAt    int64    `json:"completedAt,omitempty"`
+	// Dolby Atmos: the album also exists in Atmos; that version is queued once the lossless one is in
+	AtmosWanted bool `json:"atmosWanted,omitempty"`
+	AtmosQueued bool `json:"atmosQueued,omitempty"`
 }
 
 // Complete: every song of the album is out and in the library, with no hole in its numbering.
@@ -174,6 +177,9 @@ func (a *API) catalogFavorite(w http.ResponseWriter, r *http.Request, u *db.User
 		Album: name, Total: total, Released: total - len(notOut), State: "downloading", CreatedAt: time.Now().UnixMilli(),
 		Expected: expected, MissingAtStart: notOut,
 	}
+	if at, _ := album["hasAtmos"].(bool); at {
+		p.AtmosWanted = true
+	}
 	if len(expected) == 0 {
 		p.Released = released
 	}
@@ -251,6 +257,9 @@ func (a *API) checkFavs() {
 			if k, _ := j["kind"].(string); k != "album" {
 				continue
 			}
+			if q, _ := j["quality"].(string); q == "atmos" {
+				continue // the Atmos copy is not what the heart waits for
+			}
 			if id, _ := j["albumId"].(string); id != p.AlbumID {
 				continue
 			}
@@ -275,6 +284,15 @@ func (a *API) checkFavs() {
 			if p.JobDoneAt == 0 {
 				p.JobDoneAt = now.UnixMilli()
 				changed = true
+			}
+			// The lossless version is in: now the Atmos one, next to it (in "Mes Dolby Atmos")
+			if p.AtmosWanted && !p.AtmosQueued {
+				p.AtmosQueued, changed = true, true
+				if _, err := a.Alacarte.DownloadAtmos(p.AlbumID); err != nil {
+					log.Printf("favourite: album %q, Dolby Atmos version not queued: %v", p.Album, err)
+				} else {
+					log.Printf("favourite: album %q, Dolby Atmos version queued", p.Album)
+				}
 			}
 			// The library is scanned a few seconds after the files arrive
 			if tid := a.librarySongID(p.Artist, p.Title); tid != "" {

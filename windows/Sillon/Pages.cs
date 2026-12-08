@@ -440,7 +440,7 @@ public static class Pages
         if (cat == null) { body.Children.Add(T("Apple Music indisponible", 14, Dim)); return Scroll(body); }
         if (cat.Artists.Count > 0) body.Children.Add(Row(cat.Artists.Take(10).Select(ArtistTile)));
         if (cat.Albums.Count > 0)
-            body.Children.Add(Row(cat.Albums.Select(a => AlbumTile(a.Name, a.ArtistName, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
+            body.Children.Add(Row(cat.Albums.Select(a => AlbumTile(a.Name, a.ArtistLine, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
                 () => Main.Navigate(() => CatalogAlbum(a.Id)), 150))));
         var ctracks = cat.Songs.Select(s => s.ToTrack()).ToList();
         var list = new StackPanel();
@@ -480,6 +480,12 @@ public static class Pages
         var artistName = T(a.ArtistName, 18, Accent, FontWeights.SemiBold);
         head.Children.Add(a.ArtistId != null ? Clickable(artistName, () => Main.Navigate(() => CatalogArtist(a.ArtistId)), 6, new Thickness(0)) : artistName);
         head.Children.Add(T(string.Join(" · ", new[] { a.Year, $"{tracks.Count} titres" }.Where(x => !string.IsNullOrEmpty(x))), 14, Dim));
+        if (a.HasAtmos)
+        {
+            var atmos = new Border { Background = CardHover, CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 2, 8, 3), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+                Child = T("Dolby Atmos", 12, Text, FontWeights.SemiBold), ToolTip = "Un cœur sur un titre télécharge aussi cette version, dans « Mes Dolby Atmos »" };
+            head.Children.Add(atmos);
+        }
         var buttons = (StackPanel)PlayButtons(tracks);
         var dl = Pill(a.InLibrary ? "Déjà dans ma bibliothèque" : "Télécharger l'album sur le serveur", () => { if (!a.InLibrary) _ = DownloadToServer("album", a.Id); }, false, GServer);
         dl.Margin = new Thickness(10, 0, 0, 0);
@@ -549,7 +555,7 @@ public static class Pages
         if (d.TopAlbums.Count > 0)
         {
             body.Children.Add(Section("Top albums"));
-            body.Children.Add(Row(d.TopAlbums.Select(a => AlbumTile(a.Name, a.ArtistName, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
+            body.Children.Add(Row(d.TopAlbums.Select(a => AlbumTile(a.Name, a.ArtistLine, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
                 () => Main.Navigate(() => a.InLibrary && a.LibraryId != null ? Album(a.LibraryId) : CatalogAlbum(a.Id)), 150))));
         }
         foreach (var (title, list) in new[] { ("Playlists du moment", d.TopPlaylists) }.Concat(d.Moods.Select(m => (m.Title, m.Playlists))))

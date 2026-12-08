@@ -148,6 +148,9 @@ public class CatalogAlbum
     public List<CatalogSong> Tracks { get; set; } = new();
     public string? ArtistId { get; set; }
     public bool IsSingle { get; set; }
+    /// <summary>Apple has this album in Dolby Atmos (a heart also downloads that version, to « Mes Dolby Atmos »).</summary>
+    public bool HasAtmos { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string ArtistLine => HasAtmos ? ArtistName + " · Dolby Atmos" : ArtistName;
 }
 
 public class CatalogArtist

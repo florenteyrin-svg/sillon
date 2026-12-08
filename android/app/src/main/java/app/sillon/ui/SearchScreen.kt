@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -144,7 +145,7 @@ fun SearchScreen() {
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(cat.albums.take(12), key = { it.id }) { a ->
-                            AlbumTile(a.name, a.artistName, appleArtwork(a.artworkTemplate, 300), width = 140.dp) {
+                            AlbumTile(a.name, a.artistLine, appleArtwork(a.artworkTemplate, 300), width = 140.dp) {
                                 if (a.inLibrary && a.libraryId != null) ctx.openAlbum(a.libraryId) else ctx.openCatalogAlbum(a.id)
                             }
                         }
@@ -194,6 +195,12 @@ fun CatalogAlbumScreen(id: String) {
                     modifier = if (a.artistId != null) Modifier.clickable { ctx.openCatalogArtist(a.artistId) } else Modifier)
                 Text(listOfNotNull(a.year, "${songs.size} titres", "Apple Music").joinToString(" · "),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                if (a.hasAtmos) {
+                    Text("Dolby Atmos", style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(top = 6.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(5.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp))
+                }
             }
             PlayButtons(onPlay = { ctx.playCatalog(songs, 0) }, onShuffle = { ctx.playCatalog(songs.shuffled(), 0) })
             val albumState = if (a.inLibrary) DownloadState.InLibrary else Downloads.states[a.id] ?: DownloadState.None
@@ -306,7 +313,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverItems(ctx: Ap
         SectionTitle("Top albums")
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(d.topAlbums, key = { "ta-" + it.id }) { a ->
-                AlbumTile(a.name, a.artistName, appleArtwork(a.artworkTemplate, 300), width = 150.dp) {
+                AlbumTile(a.name, a.artistLine, appleArtwork(a.artworkTemplate, 300), width = 150.dp) {
                     if (a.inLibrary && a.libraryId != null) ctx.openAlbum(a.libraryId) else ctx.openCatalogAlbum(a.id)
                 }
             }

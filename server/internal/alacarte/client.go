@@ -191,6 +191,13 @@ func (c *Client) Download(kind, id, albumID string) (map[string]any, error) {
 	return nil, fmt.Errorf("unknown download type %q", kind)
 }
 
+// DownloadAtmos queues the Dolby Atmos version of an album: à la carte puts it in "Mes Dolby Atmos", next to
+// the lossless version (it refuses when Apple has no Atmos version).
+func (c *Client) DownloadAtmos(albumID string) (map[string]any, error) {
+	var out map[string]any
+	return out, c.DoTimeout(3*time.Minute, "POST", "/api/download", map[string]any{"albumId": albumID, "quality": "atmos"}, &out)
+}
+
 // Jobs returns the current queue and the recent history.
 func (c *Client) Jobs() ([]map[string]any, error) {
 	var q, h struct {

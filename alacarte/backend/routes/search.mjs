@@ -51,6 +51,11 @@ export function mapAlbum(x, resolveArtistId) {
     artworkColor: x.attributes?.artwork?.bgColor || null,
     url: x.attributes?.url,
     upc: x.attributes?.upc || null,
+    // Sillon: Dolby Atmos badge in the apps' search results
+    hasAtmos: Boolean(
+      x.attributes?.audioTraits?.includes?.('atmos') ||
+        x.attributes?.audioTraits?.includes?.('spatial'),
+    ),
   }
 }
 

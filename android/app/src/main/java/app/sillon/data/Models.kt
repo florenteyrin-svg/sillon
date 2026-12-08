@@ -110,7 +110,10 @@ data class CatalogAlbum(
     val animatedVideo: String? = null, // Apple's animated cover (HLS), when the album has one
     val artistId: String? = null,
     val isSingle: Boolean = false,
-)
+    val hasAtmos: Boolean = false, // Apple has it in Dolby Atmos (a heart also downloads that version)
+) {
+    val artistLine: String get() = if (hasAtmos) "$artistName · Dolby Atmos" else artistName
+}
 
 @Serializable
 data class CatalogArtist(val id: String, val name: String = "", val artworkTemplate: String? = null)
