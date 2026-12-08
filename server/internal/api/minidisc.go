@@ -19,13 +19,14 @@ import (
 //   - LP2 / LP4: ATRAC3 frames already encoded (132 kb/s or 66 kb/s), made here with atracdenc.
 //
 // The answer is the raw bytes the recorder expects, without any container.
+// The same route gives audio CD data (mode=cd) for the Windows app's CD burning.
 
 var mdSlots = make(chan struct{}, 2) // at most 2 encodings at once (an album is sent song by song)
 
 func (a *API) minidiscEncode(w http.ResponseWriter, r *http.Request, u *db.User) {
 	mode := r.Form.Get("mode")
-	if mode != "sp" && mode != "lp2" && mode != "lp4" {
-		jsonError(w, http.StatusBadRequest, "mode must be sp, lp2 or lp4")
+	if mode != "sp" && mode != "lp2" && mode != "lp4" && mode != "cd" {
+		jsonError(w, http.StatusBadRequest, "mode must be sp, lp2, lp4 or cd")
 		return
 	}
 	t, err := a.Subsonic.DB.TrackByID(r.Form.Get("id"))
@@ -87,6 +88,11 @@ func encodeForMiniDisc(r *http.Request, full, mode, dir string) (string, error) 
 		return nil
 	}
 	base := []string{"-v", "error", "-nostdin", "-i", full, "-map", "0:a:0", "-vn", "-ar", "44100", "-ac", "2"}
+	if mode == "cd" {
+		// Audio CD: 16-bit little-endian stereo PCM at 44.1 kHz, dithered when the file has more bits
+		out := filepath.Join(dir, "track.pcm")
+		return out, run("ffmpeg", append(base, "-af", "aresample=44100:dither_method=triangular", "-c:a", "pcm_s16le", "-f", "s16le", out)...)
+	}
 	if mode == "sp" {
 		out := filepath.Join(dir, "track.pcm")
 		return out, run("ffmpeg", append(base, "-c:a", "pcm_s16be", "-f", "s16be", out)...)

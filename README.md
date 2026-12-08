@@ -108,7 +108,7 @@ Dans [`windows/`](windows/) (C#, WPF) : décompresse `Sillon-Windows-….zip` de
 - **Appareils** : piloter le téléphone depuis le PC et inversement, « Écouter ici », « Y envoyer ».
 - **Music Assistant** : envoyer la musique sur les enceintes et les piloter.
 - **À la carte** : file des téléchargements, compte Apple (code de validation), réglages, maintenance.
-- **MiniDisc (NetMD)** : envoyer un album, une playlist ou une compile « À graver » sur un MiniDisc branché
+- **Graver** : MiniDisc ou CD audio (graveur du PC, CD-R fermé, pauses de 2 s, sans CD-Text). **MiniDisc (NetMD)** : envoyer un album, une playlist ou une compile « À graver » sur un MiniDisc branché
   en USB (Sony MZ-N707 et autres NetMD), en SP, LP2 ou LP4, avec les titres et le nom du disque. Le serveur
   prépare le son (PCM pour SP, ATRAC3 avec atracdenc pour LP2/LP4). Une seule fois : installer le pilote
   WinUSB pour le lecteur avec [Zadig](https://zadig.akeo.ie) (les étapes sont dans la page MiniDisc).

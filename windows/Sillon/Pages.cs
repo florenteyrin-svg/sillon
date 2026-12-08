@@ -98,7 +98,7 @@ public static class Pages
                 return await Artist(id);
             }));
             Add(Main.Favorites.Contains(t.Id) ? "Retirer des Favoris" : "Ajouter aux Favoris", () => _ = Main.ToggleFavorite(t.Id, false));
-            Add("Ajouter à graver (MiniDisc)", () => Main.Toast(NetMd.MiniDiscPage.Add(new[] { t }) > 0 ? "Ajouté à « À graver » : " + t.Title : "Déjà dans « À graver »"));
+            Add("Ajouter à graver (MiniDisc / CD)", () => Main.Toast(NetMd.MiniDiscPage.Add(new[] { t }) > 0 ? "Ajouté à « À graver » : " + t.Title : "Déjà dans « À graver »"));
         }
         else if (!string.IsNullOrEmpty(t.AlbumId)) Add("Voir l'album sur Apple Music", () => Main.Navigate(() => CatalogAlbum(t.AlbumId)));
         return m;
@@ -113,9 +113,9 @@ public static class Pages
         sp.Children.Add(s);
         if (minidiscName != null && tracks.Any(t => !t.IsCatalog))
         {
-            var md = Pill("MiniDisc", () => NetMd.MiniDiscPage.AddAndOpen(tracks, minidiscName), false, GDisc);
+            var md = Pill("Graver", () => NetMd.MiniDiscPage.AddAndOpen(tracks, minidiscName), false, GDisc);
             md.Margin = new Thickness(10, 0, 0, 0);
-            md.ToolTip = "Ajouter à « À graver » pour l'envoyer sur un MiniDisc";
+            md.ToolTip = "Ajouter à « À graver » pour un MiniDisc ou un CD audio";
             sp.Children.Add(md);
         }
         return sp;

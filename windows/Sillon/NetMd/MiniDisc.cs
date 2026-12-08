@@ -46,6 +46,7 @@ public static class MiniDisc
         try { System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance); } catch { }
     }
 
+    public static void NotifyChanged() => Notify();
     static void Notify() => Application.Current?.Dispatcher.BeginInvoke(() => Changed?.Invoke());
 
     public static void Write(string line)

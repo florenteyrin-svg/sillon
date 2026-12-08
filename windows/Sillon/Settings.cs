@@ -29,6 +29,8 @@ public class Settings
     public List<Track> MdBasket { get; set; } = new();
     public string MdTitle { get; set; } = "";
     public string MdMode { get; set; } = "lp2";
+    /// <summary>Where « À graver » goes: "md" (MiniDisc) or "cd" (audio CD).</summary>
+    public string MdTarget { get; set; } = "md";
 
     public bool IsSignedIn => ServerUrl.Length > 0 && ApiKey.Length > 0;
 
