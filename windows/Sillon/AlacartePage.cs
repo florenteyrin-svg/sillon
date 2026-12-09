@@ -63,6 +63,10 @@ public static class AlacartePage
         dailyLine.Visibility = Visibility.Collapsed;
         var dailyBar = new ProgressBar { Height = 4, Maximum = 1, Width = 320, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10),
             Foreground = Accent, Background = Hex("#33FFFFFF"), BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
+        var blockLine = T("", 13, Accent, wrap: true);
+        blockLine.Margin = new Thickness(0, 0, 0, 6);
+        blockLine.Visibility = Visibility.Collapsed;
+        body.Children.Add(blockLine);
         body.Children.Add(dailyLine);
         body.Children.Add(dailyBar);
         var jobs = new StackPanel();
@@ -150,6 +154,15 @@ public static class AlacartePage
             {
                 var q = JsonSerializer.Deserialize<AlacarteQueue>(await App.Api.Alacarte(HttpMethod.Get, "queue"), Json.Options) ?? new();
                 paused = q.Paused;
+                if (q.BlockPause is { Until: > 0 } bp)
+                {
+                    var left = DateTimeOffset.FromUnixTimeMilliseconds(bp.Until) - DateTimeOffset.UtcNow;
+                    blockLine.Text = $"Pause automatique : {bp.Failed} albums de suite ont échoué entièrement, Apple bloque sûrement. " +
+                        (left > TimeSpan.Zero ? $"Nouvel essai dans {(int)left.TotalHours} h {left.Minutes:00}" : "Nouvel essai dans un instant") +
+                        " (« Reprendre » pour essayer avant).";
+                    blockLine.Visibility = Visibility.Visible;
+                }
+                else blockLine.Visibility = Visibility.Collapsed;
                 if (q.Daily is { Limit: > 0 } d)
                 {
                     var line = $"Limite anti-blocage Apple : {d.Used} / {d.Limit} titres sur les dernières 24 h";

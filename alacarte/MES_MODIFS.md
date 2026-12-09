@@ -44,3 +44,9 @@
   24 h… reprise dans … » et repartent tout seuls. Réglage : `AMDL_DAILY_TRACK_LIMIT` (0 = pas de limite).
   Au premier démarrage, les téléchargements finis des dernières 24 h (historique de la file) sont comptés aussi.
   Code : `tickQueue` dans backend/lib/queue.mjs. `GET /api/queue` renvoie aussi `daily: {used, limit, nextFreeAt}`.
+
+## Pause automatique si Apple bloque (lib/queue.mjs)
+
+- Si 2 albums de suite échouent entièrement (`N of N track(s) failed to download`), la file se met en pause toute seule pendant 24 h (meta `sillon_block_pause` `{at, until, failed}`).
+- Au bout de 24 h, elle reprend toute seule et tente un album : s'il échoue encore entièrement, nouvelle pause de 24 h.
+- « Reprendre » à la main annule la pause. `getQueueState()` renvoie `blockPause`.

@@ -107,12 +107,13 @@ function queueSeq(job) {
 }
 
 export function getQueueState() {
-  return { paused: state.paused, daily: dailyState() }
+  return { paused: state.paused, daily: dailyState(), blockPause: state.paused ? blockPauseInfo() : null }
 }
 
 // Pausing only stops new jobs from starting; the running one finishes.
 export function setQueuePaused(paused) {
   state.paused = Boolean(paused)
+  if (!state.paused) clearBlockPause() // resumed (by hand or by itself): the automatic pause is over
   try {
     setMeta(QUEUE_PAUSED_KEY, state.paused ? '1' : '0')
   } catch (err) {
@@ -1199,6 +1200,7 @@ export async function initQueue() {
   } catch {}
   restorePersistedJobs()
   seedDailyUsage()
+  restoreBlockPause()
   setImmediate(tickQueue)
 }
 
@@ -1394,6 +1396,72 @@ async function cleanupStaleStagingDirs(stagingRoot) {
     if (updatedAt <= 0) continue
     if (now - updatedAt < STAGING_MAX_AGE_MS) continue
     await fsp.rm(abs, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+// Sillon: when Apple blocks the address, every song of every album fails. Insisting would look like a bot:
+// after 2 albums in a row where every song failed, the queue pauses itself for 24 hours, then tries again
+// (one more such failure pauses it again). Resuming by hand ends the pause at once.
+const BLOCK_PAUSE_KEY = 'sillon_block_pause'
+const BLOCK_STREAK_TO_PAUSE = 2
+let blockStreak = 0
+let blockResumeTimer = null
+
+function allTracksFailed(error) {
+  const m = /(\d+) of (\d+) track\(s\) failed to download/.exec(String(error || ''))
+  return Boolean(m && Number(m[1]) > 0 && m[1] === m[2])
+}
+
+function blockPauseInfo() {
+  try {
+    const v = JSON.parse(getMeta(BLOCK_PAUSE_KEY) || 'null')
+    return v && v.until ? v : null
+  } catch {
+    return null
+  }
+}
+
+function clearBlockPause() {
+  clearTimeout(blockResumeTimer)
+  blockResumeTimer = null
+  try { if (getMeta(BLOCK_PAUSE_KEY)) setMeta(BLOCK_PAUSE_KEY, '') } catch {}
+}
+
+function scheduleBlockResume(until) {
+  clearTimeout(blockResumeTimer)
+  const wait = Math.max(1000, until - Date.now())
+  // setTimeout cannot wait more than ~24.8 days; 24 hours is fine
+  blockResumeTimer = setTimeout(() => {
+    if (!state.paused || !blockPauseInfo()) return
+    console.log('[queue] automatic pause over: trying again')
+    setQueuePaused(false)
+    blockStreak = BLOCK_STREAK_TO_PAUSE - 1 // one more failure and it pauses again
+  }, wait)
+}
+
+function noteJobOutcome(ok, error) {
+  if (ok) { blockStreak = 0; return }
+  if (!allTracksFailed(error)) return
+  blockStreak += 1
+  if (blockStreak < BLOCK_STREAK_TO_PAUSE || state.paused) return
+  const at = Date.now()
+  const until = at + 24 * 60 * 60 * 1000
+  console.log(`[queue] ${blockStreak} albums in a row failed entirely: Apple is probably blocking, pausing for 24 h`)
+  setQueuePaused(true)
+  try { setMeta(BLOCK_PAUSE_KEY, JSON.stringify({ at, until, failed: blockStreak })) } catch {}
+  emitEvent('queue.state', getQueueState())
+  scheduleBlockResume(until)
+}
+
+function restoreBlockPause() {
+  const info = blockPauseInfo()
+  if (!info) return
+  if (!state.paused) { clearBlockPause(); return }
+  if (info.until <= Date.now()) {
+    setQueuePaused(false)
+    blockStreak = BLOCK_STREAK_TO_PAUSE - 1
+  } else {
+    scheduleBlockResume(info.until)
   }
 }
 
@@ -1913,6 +1981,7 @@ async function runJob(job) {
       message: isSong ? 'Imported track' : `Imported ${audioCount} tracks${partialSuffix}`,
       finalDir,
     })
+    noteJobOutcome(true)
     invalidateLibraryCache()
     await appendHistory(job)
     await creditImportedFiles([finalDir])
@@ -1945,6 +2014,7 @@ async function runJob(job) {
         message: `Failed: ${error}`,
         cancelled: false,
       })
+      noteJobOutcome(false, error)
     }
     await appendHistory(job).catch(() => {})
   } finally {
