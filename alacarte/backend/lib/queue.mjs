@@ -1198,6 +1198,7 @@ export async function initQueue() {
     state.paused = getMeta(QUEUE_PAUSED_KEY) === '1'
   } catch {}
   restorePersistedJobs()
+  seedDailyUsage()
   setImmediate(tickQueue)
 }
 
@@ -1401,6 +1402,7 @@ async function cleanupStaleStagingDirs(stagingRoot) {
 // ones age out. AMDL_DAILY_TRACK_LIMIT=0 turns it off.
 const DAILY_TRACK_LIMIT = Math.max(0, Number(process.env.AMDL_DAILY_TRACK_LIMIT ?? 1000) || 0)
 const DAILY_USAGE_KEY = 'sillon_daily_tracks'
+const DAILY_SEEDED_KEY = 'sillon_daily_seeded'
 const DAY_MS = 24 * 60 * 60 * 1000
 let dailyWakeTimer = null
 
@@ -1409,6 +1411,34 @@ function dailyUsage() {
   try { list = JSON.parse(getMeta(DAILY_USAGE_KEY) || '[]') } catch {}
   const now = Date.now()
   return Array.isArray(list) ? list.filter((e) => Array.isArray(e) && now - e[0] < DAY_MS) : []
+}
+
+/**
+ * The first time the limit runs (just after the update), what the finished downloads of the last 24 hours
+ * already took is counted from the job history: the songs downloaded before the update count too.
+ */
+function seedDailyUsage() {
+  try {
+    if (getMeta(DAILY_SEEDED_KEY) === '1') return
+    const now = Date.now()
+    const current = dailyUsage()
+    // Downloads already counted (started once the limit existed) are not counted twice
+    const countedFrom = current.length ? Math.min(...current.map((e) => e[0])) : Infinity
+    const list = [...current]
+    let seeded = 0
+    for (const j of state.jobs.values()) {
+      if (j.status !== 'done' && j.status !== 'failed') continue
+      const at = Number(j.updatedAt) || 0
+      if (!at || now - at >= DAY_MS || at >= countedFrom) continue
+      const done = Number(j.stats?.done) || (j.status === 'done' ? Number(j.stats?.total) || 0 : 0)
+      if (done > 0) { list.push([at, done]); seeded += done }
+    }
+    setMeta(DAILY_USAGE_KEY, JSON.stringify(list))
+    setMeta(DAILY_SEEDED_KEY, '1')
+    console.log(`[queue] daily limit: ${seeded} song(s) downloaded in the last 24 h before the limit existed`)
+  } catch (err) {
+    console.error('daily limit seed failed:', err.message)
+  }
 }
 
 function recordDailyUsage(tracks) {
