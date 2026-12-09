@@ -263,6 +263,8 @@ public class AlacarteJob
     public string? CurrentTrack { get; set; }
     public string? AlbumId { get; set; }
     public string? PlaylistId { get; set; }
+    /// <summary>The quality asked (atmos for a Dolby Atmos copy): a retry asks the same.</summary>
+    public string? Quality { get; set; }
 }
 
 public class AlacarteQueue { public List<AlacarteJob> Jobs { get; set; } = new(); public bool Paused { get; set; } }

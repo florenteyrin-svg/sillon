@@ -37,6 +37,26 @@ public static class AlacartePage
         var pause = Btn(T("Mettre en pause", 13, Accent, FontWeights.SemiBold), () => { }, null, 6);
         pause.Margin = new Thickness(16, 0, 0, 0);
         queueHead.Children.Add(pause);
+        var retryAll = Btn(T("Relancer les échecs", 13, Accent, FontWeights.SemiBold), () => { }, null, 6);
+        retryAll.Margin = new Thickness(16, 0, 0, 0);
+        retryAll.Visibility = Visibility.Collapsed;
+        queueHead.Children.Add(retryAll);
+        List<AlacarteJob> failedJobs = new();
+        retryAll.Click += async (_, _) =>
+        {
+            var list = failedJobs.ToList();
+            if (list.Count == 0) return;
+            retryAll.IsEnabled = false;
+            int ok = 0; string? err = null;
+            foreach (var j in list)
+            {
+                try { await Retry(j); ok++; } catch (Exception e) { err = e.Message; }
+                await Task.Delay(1500);
+            }
+            retryAll.IsEnabled = true;
+            Main.Toast($"{ok} relancé(s)" + (err != null ? $" — {list.Count - ok} refusé(s) : {err}" : ""));
+            await refresh();
+        };
         body.Children.Add(queueHead);
         var jobs = new StackPanel();
         body.Children.Add(jobs);
@@ -126,6 +146,9 @@ public static class AlacartePage
                 ((TextBlock)pause.Content).Text = paused ? "Reprendre" : "Mettre en pause";
                 jobs.Children.Clear();
                 var shown = q.Jobs.Where(j => j.Status is "running" or "queued" or "failed").ToList();
+                failedJobs = q.Jobs.Where(j => j.Status == "failed").ToList();
+                retryAll.Visibility = failedJobs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                ((TextBlock)retryAll.Content).Text = $"Relancer les échecs ({failedJobs.Count})";
                 if (shown.Count == 0) jobs.Children.Add(T(paused ? "File en pause" : "Rien en cours", 14, Dim));
                 foreach (var j in shown.Concat(q.Jobs.Where(j => j.Status == "done").Take(8))) jobs.Children.Add(JobRow(j, Act));
 
@@ -198,6 +221,19 @@ public static class AlacartePage
 
     static Border Box(UIElement child) => new() { Background = Card, CornerRadius = new CornerRadius(14), Padding = new Thickness(16), Margin = new Thickness(0, 0, 0, 8), Child = child };
 
+    /// <summary>
+    /// A failed download asked again, in the same quality: a Dolby Atmos copy stays a Dolby Atmos copy (asked as
+    /// lossless, à la carte would answer "already in library"). The failed line is then removed.
+    /// </summary>
+    static async Task Retry(AlacarteJob j)
+    {
+        if (j.Kind == "playlist" && !string.IsNullOrEmpty(j.PlaylistId)) await App.Api.Download("playlist", j.PlaylistId);
+        else if (string.IsNullOrEmpty(j.AlbumId)) return;
+        else if (j.Quality == "atmos") await App.Api.Alacarte(HttpMethod.Post, "download", new { albumId = j.AlbumId, quality = "atmos" });
+        else await App.Api.Download("album", j.AlbumId);
+        try { await App.Api.Alacarte(HttpMethod.Delete, "download/" + j.Id); } catch { }
+    }
+
     static UIElement JobRow(AlacarteJob j, Func<HttpMethod, string, object?, string?, Task> act)
     {
         var info = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -215,12 +251,7 @@ public static class AlacartePage
         if (j.Status == "failed")
             actions.Children.Add(IconBtn(GRefresh, async () =>
             {
-                try
-                {
-                    if (j.Kind == "playlist" && !string.IsNullOrEmpty(j.PlaylistId)) await App.Api.Download("playlist", j.PlaylistId);
-                    else if (!string.IsNullOrEmpty(j.AlbumId)) await App.Api.Download("album", j.AlbumId);
-                    Main.Toast("Relancé");
-                }
+                try { await Retry(j); Main.Toast("Relancé"); await act(HttpMethod.Get, "queue", null, null); }
                 catch (Exception e) { Main.Toast(e.Message); }
             }, "Réessayer"));
         if (j.Status is "running" or "queued" or "failed")
