@@ -1396,11 +1396,75 @@ async function cleanupStaleStagingDirs(stagingRoot) {
   }
 }
 
+// Sillon: Apple blocks an address for about a day after ~1500 songs pulled at once. Jobs are held back once
+// DAILY_TRACK_LIMIT songs were downloaded in the last 24 hours, and start again by themselves as the oldest
+// ones age out. AMDL_DAILY_TRACK_LIMIT=0 turns it off.
+const DAILY_TRACK_LIMIT = Math.max(0, Number(process.env.AMDL_DAILY_TRACK_LIMIT ?? 1000) || 0)
+const DAILY_USAGE_KEY = 'sillon_daily_tracks'
+const DAY_MS = 24 * 60 * 60 * 1000
+let dailyWakeTimer = null
+
+function dailyUsage() {
+  let list = []
+  try { list = JSON.parse(getMeta(DAILY_USAGE_KEY) || '[]') } catch {}
+  const now = Date.now()
+  return Array.isArray(list) ? list.filter((e) => Array.isArray(e) && now - e[0] < DAY_MS) : []
+}
+
+function recordDailyUsage(tracks) {
+  const list = dailyUsage()
+  list.push([Date.now(), tracks])
+  try { setMeta(DAILY_USAGE_KEY, JSON.stringify(list)) } catch {}
+}
+
+/** null when the job may start, else how long to wait (ms). */
+function dailyWait(job) {
+  if (!DAILY_TRACK_LIMIT) return null
+  const tracks = Math.max(1, Number(job.stats?.total) || 1)
+  const list = dailyUsage().sort((a, b) => a[0] - b[0])
+  let used = list.reduce((n, e) => n + (Number(e[1]) || 0), 0)
+  if (used === 0 || used + tracks <= DAILY_TRACK_LIMIT) return null
+  // Wait until enough of the oldest downloads are more than 24 hours old
+  const now = Date.now()
+  for (const e of list) {
+    used -= Number(e[1]) || 0
+    if (used === 0 || used + tracks <= DAILY_TRACK_LIMIT) return Math.max(1000, e[0] + DAY_MS - now + 1000)
+  }
+  return 60_000
+}
+
+function formatWait(ms) {
+  const min = Math.ceil(ms / 60_000)
+  return min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`
+}
+
 async function tickQueue() {
   while (!state.paused && state.active.size < MAX_CONCURRENT && state.queue.length > 0) {
-    const id = state.queue.shift()
+    const id = state.queue[0]
+    const head = state.jobs.get(id)
+    if (head && head.status === 'queued') {
+      const wait = dailyWait(head)
+      if (wait != null) {
+        const msg = `Limite de ${DAILY_TRACK_LIMIT} titres par 24 h (pour ne pas être bloqué par Apple) : reprise dans ${formatWait(wait)}`
+        for (const qid of state.queue) {
+          const q = state.jobs.get(qid)
+          if (q && q.status === 'queued' && q.message !== msg) updateJob(qid, { message: msg })
+        }
+        clearTimeout(dailyWakeTimer)
+        dailyWakeTimer = setTimeout(tickQueue, Math.min(wait, 10 * 60_000))
+        return
+      }
+      if (String(head.message || '').startsWith('Limite de ')) {
+        for (const qid of state.queue) {
+          const q = state.jobs.get(qid)
+          if (q && q.status === 'queued' && String(q.message || '').startsWith('Limite de ')) updateJob(qid, { message: null })
+        }
+      }
+    }
+    state.queue.shift()
     const job = state.jobs.get(id)
     if (!job || job.status !== 'queued') continue
+    if (DAILY_TRACK_LIMIT) recordDailyUsage(Math.max(1, Number(job.stats?.total) || 1))
     state.active.add(id)
     runInLane('batch', () => runJob(job)).finally(() => {
       state.active.delete(id)

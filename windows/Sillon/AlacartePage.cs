@@ -240,7 +240,7 @@ public static class AlacartePage
         info.Children.Add(T(j.AlbumTitle, 14, Text, FontWeights.Medium));
         info.Children.Add(T(j.Status switch
         {
-            "queued" => $"{j.Artist} · en attente",
+            "queued" => j.Message?.StartsWith("Limite de") == true ? $"{j.Artist} · {j.Message}" : $"{j.Artist} · en attente",
             "running" => string.Join(" · ", new[] { j.Artist, j.CurrentTrack }.Where(x => !string.IsNullOrEmpty(x))),
             "failed" => "Échec : " + (j.Error ?? j.Message ?? "inconnu"),
             _ => j.Artist + " · terminé",

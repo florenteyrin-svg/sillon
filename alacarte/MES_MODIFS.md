@@ -37,3 +37,9 @@
 - `routes/discover.mjs` (`GET /api/discover`) : classements Apple (titres, albums, playlists) + playlists par ambiance, gardés 1 h ; `getCharts` dans `lib/appleApi.mjs` ; `mapAlbum`/`mapPlaylist` exportés ; les titres d'une playlist (`normalizePlaylist`) portent leur `albumId`.
 - `routes/stream.mjs` : `MAX_PARALLEL` passé de 2 à 4 (Sillon prépare d'avance les 2 premiers titres d'une page).
 - `routes/search.mjs` `mapAlbum` : chaque album porte `hasAtmos` (Apple le propose en Dolby Atmos), pour le badge « Dolby Atmos » des applis Sillon. Sillon télécharge la version Atmos à côté (`POST /api/download` avec `quality: "atmos"`) une fois la version FLAC d'un album « liké » arrivée.
+
+- **Limite quotidienne** (09/12/2026, pour Sillon) : Apple bloque l'adresse environ une journée après
+  ~1500 titres d'un coup. La file ne lance plus de téléchargement quand 1000 titres ont été téléchargés
+  sur les dernières 24 h : les albums restent « en attente » avec le message « Limite de 1000 titres par
+  24 h… reprise dans … » et repartent tout seuls. Réglage : `AMDL_DAILY_TRACK_LIMIT` (0 = pas de limite).
+  Code : `tickQueue` dans backend/lib/queue.mjs.
