@@ -267,4 +267,7 @@ public class AlacarteJob
     public string? Quality { get; set; }
 }
 
-public class AlacarteQueue { public List<AlacarteJob> Jobs { get; set; } = new(); public bool Paused { get; set; } }
+public class AlacarteQueue { public List<AlacarteJob> Jobs { get; set; } = new(); public bool Paused { get; set; } public AlacarteDaily? Daily { get; set; } }
+
+/// <summary>Songs downloaded over the last 24 hours, against the daily limit (Apple blocks beyond ~1500).</summary>
+public class AlacarteDaily { public int Used { get; set; } public int Limit { get; set; } public long? NextFreeAt { get; set; } }

@@ -107,7 +107,7 @@ function queueSeq(job) {
 }
 
 export function getQueueState() {
-  return { paused: state.paused }
+  return { paused: state.paused, daily: dailyState() }
 }
 
 // Pausing only stops new jobs from starting; the running one finishes.
@@ -1431,6 +1431,13 @@ function dailyWait(job) {
     if (used === 0 || used + tracks <= DAILY_TRACK_LIMIT) return Math.max(1000, e[0] + DAY_MS - now + 1000)
   }
   return 60_000
+}
+
+/** Sillon: songs downloaded in the last 24 hours, the limit, and when the oldest ones stop counting. */
+function dailyState() {
+  const list = dailyUsage().sort((a, b) => a[0] - b[0])
+  const used = list.reduce((n, e) => n + (Number(e[1]) || 0), 0)
+  return { used, limit: DAILY_TRACK_LIMIT, nextFreeAt: list.length ? list[0][0] + DAY_MS : null }
 }
 
 function formatWait(ms) {

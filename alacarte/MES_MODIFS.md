@@ -42,4 +42,4 @@
   ~1500 titres d'un coup. La file ne lance plus de téléchargement quand 1000 titres ont été téléchargés
   sur les dernières 24 h : les albums restent « en attente » avec le message « Limite de 1000 titres par
   24 h… reprise dans … » et repartent tout seuls. Réglage : `AMDL_DAILY_TRACK_LIMIT` (0 = pas de limite).
-  Code : `tickQueue` dans backend/lib/queue.mjs.
+  Code : `tickQueue` dans backend/lib/queue.mjs. `GET /api/queue` renvoie aussi `daily: {used, limit, nextFreeAt}`.

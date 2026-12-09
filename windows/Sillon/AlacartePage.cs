@@ -58,6 +58,13 @@ public static class AlacartePage
             await refresh();
         };
         body.Children.Add(queueHead);
+        var dailyLine = T("", 13, Dim);
+        dailyLine.Margin = new Thickness(0, 0, 0, 4);
+        dailyLine.Visibility = Visibility.Collapsed;
+        var dailyBar = new ProgressBar { Height = 4, Maximum = 1, Width = 320, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10),
+            Foreground = Accent, Background = Hex("#33FFFFFF"), BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
+        body.Children.Add(dailyLine);
+        body.Children.Add(dailyBar);
         var jobs = new StackPanel();
         body.Children.Add(jobs);
 
@@ -143,6 +150,21 @@ public static class AlacartePage
             {
                 var q = JsonSerializer.Deserialize<AlacarteQueue>(await App.Api.Alacarte(HttpMethod.Get, "queue"), Json.Options) ?? new();
                 paused = q.Paused;
+                if (q.Daily is { Limit: > 0 } d)
+                {
+                    var line = $"Limite anti-blocage Apple : {d.Used} / {d.Limit} titres sur les dernières 24 h";
+                    if (d.NextFreeAt is long at && d.Used > 0)
+                    {
+                        var left = DateTimeOffset.FromUnixTimeMilliseconds(at) - DateTimeOffset.UtcNow;
+                        if (left > TimeSpan.Zero) line += $" · les plus anciens ne comptent plus dans {(left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes:00}" : $"{Math.Max(1, (int)left.TotalMinutes)} min")}";
+                    }
+                    dailyLine.Text = line;
+                    dailyLine.Foreground = d.Used >= d.Limit * 0.9 ? Accent : Dim;
+                    dailyBar.Maximum = d.Limit;
+                    dailyBar.Value = Math.Min(d.Used, d.Limit);
+                    dailyLine.Visibility = dailyBar.Visibility = Visibility.Visible;
+                }
+                else dailyLine.Visibility = dailyBar.Visibility = Visibility.Collapsed;
                 ((TextBlock)pause.Content).Text = paused ? "Reprendre" : "Mettre en pause";
                 jobs.Children.Clear();
                 var shown = q.Jobs.Where(j => j.Status is "running" or "queued" or "failed").ToList();
