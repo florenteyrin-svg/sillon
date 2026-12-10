@@ -1200,6 +1200,7 @@ export async function initQueue() {
   } catch {}
   restorePersistedJobs()
   seedDailyUsage()
+  recountDailyUsage()
   restoreBlockPause()
   setImmediate(tickQueue)
 }
@@ -1471,6 +1472,7 @@ function restoreBlockPause() {
 const DAILY_TRACK_LIMIT = Math.max(0, Number(process.env.AMDL_DAILY_TRACK_LIMIT ?? 1000) || 0)
 const DAILY_USAGE_KEY = 'sillon_daily_tracks'
 const DAILY_SEEDED_KEY = 'sillon_daily_seeded'
+const DAILY_RECOUNT_KEY = 'sillon_daily_recount'
 const DAY_MS = 24 * 60 * 60 * 1000
 let dailyWakeTimer = null
 
@@ -1509,10 +1511,57 @@ function seedDailyUsage() {
   }
 }
 
-function recordDailyUsage(tracks) {
+/** Songs a finished job really downloaded: failed tracks and songs already in the library do not count. */
+function downloadedTracks(job) {
+  const total = Number(job?.stats?.total) || 0
+  const m = /(\d+) of (\d+) track\(s\) failed to download/.exec(String(job?.error || ''))
+  if (m) return Math.max(0, Number(m[2]) - Number(m[1]))
+  let n = job?.status === 'done' ? total : Math.min(total, Number(job?.stats?.done) || 0)
+  n -= (Number(job?.stats?.failedTracks) || 0) + (Number(job?.stats?.reused) || 0)
+  return Math.max(0, n)
+}
+
+// A job counts all its songs while it runs (so the limit is never overshot), then only what it really
+// downloaded once it ends: albums that failed because Apple blocks do not eat the daily allowance.
+function recordDailyUsage(tracks, jobId) {
   const list = dailyUsage()
-  list.push([Date.now(), tracks])
+  list.push([Date.now(), tracks, jobId])
   try { setMeta(DAILY_USAGE_KEY, JSON.stringify(list)) } catch {}
+}
+
+function settleDailyUsage(job) {
+  if (!job) return
+  const list = dailyUsage()
+  const e = list.find((x) => x[2] === job.id)
+  if (!e) return
+  e[1] = downloadedTracks(job)
+  try { setMeta(DAILY_USAGE_KEY, JSON.stringify(list.filter((x) => x[1] > 0))) } catch {}
+}
+
+/**
+ * Once, after the update: the old counter counted failed albums in full. The last 24 hours are recounted
+ * from the job history with what each one really downloaded.
+ */
+function recountDailyUsage() {
+  try {
+    if (getMeta(DAILY_RECOUNT_KEY) === '1') return
+    const now = Date.now()
+    const list = []
+    for (const j of state.jobs.values()) {
+      if (j.status !== 'done' && j.status !== 'failed') continue
+      const at = Number(j.updatedAt) || 0
+      if (!at || now - at >= DAY_MS) continue
+      const n = downloadedTracks(j)
+      if (n > 0) list.push([at, n, j.id])
+    }
+    const before = dailyUsage().reduce((n, e) => n + (Number(e[1]) || 0), 0)
+    setMeta(DAILY_USAGE_KEY, JSON.stringify(list))
+    setMeta(DAILY_RECOUNT_KEY, '1')
+    setMeta(DAILY_SEEDED_KEY, '1')
+    console.log(`[queue] daily limit recounted: ${before} -> ${list.reduce((n, e) => n + e[1], 0)} song(s) in the last 24 h`)
+  } catch (err) {
+    console.error('daily limit recount failed:', err.message)
+  }
 }
 
 /** null when the job may start, else how long to wait (ms). */
@@ -1569,9 +1618,10 @@ async function tickQueue() {
     state.queue.shift()
     const job = state.jobs.get(id)
     if (!job || job.status !== 'queued') continue
-    if (DAILY_TRACK_LIMIT) recordDailyUsage(Math.max(1, Number(job.stats?.total) || 1))
+    if (DAILY_TRACK_LIMIT) recordDailyUsage(Math.max(1, Number(job.stats?.total) || 1), id)
     state.active.add(id)
     runInLane('batch', () => runJob(job)).finally(() => {
+      settleDailyUsage(state.jobs.get(id) || job)
       state.active.delete(id)
       setImmediate(tickQueue)
     })

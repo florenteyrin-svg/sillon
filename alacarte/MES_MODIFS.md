@@ -50,3 +50,8 @@
 - Si 2 albums de suite échouent entièrement (`N of N track(s) failed to download`), la file se met en pause toute seule pendant 24 h (meta `sillon_block_pause` `{at, until, failed}`).
 - Au bout de 24 h, elle reprend toute seule et tente un album : s'il échoue encore entièrement, nouvelle pause de 24 h.
 - « Reprendre » à la main annule la pause. `getQueueState()` renvoie `blockPause`.
+
+## Limite quotidienne : seuls les titres vraiment téléchargés comptent (lib/queue.mjs)
+
+- Un album compte tous ses titres pendant qu'il tourne (pour ne jamais dépasser la limite), puis, à la fin, seulement ce qu'il a vraiment téléchargé : les titres en échec et ceux déjà dans la bibliothèque ne comptent plus.
+- Une seule fois après la mise à jour, les dernières 24 h sont recomptées depuis l'historique des jobs (meta `sillon_daily_recount`).
