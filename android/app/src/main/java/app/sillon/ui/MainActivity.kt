@@ -200,12 +200,14 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
             }
             // Phone turned sideways: the albums go by like records (the portrait screens stay underneath)
             val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            // Charging sideways while music plays: the bedside screen. A tap goes back to the albums, and it stays
+            // away (turning the phone included) until the phone is unplugged and plugged in again.
+            val charging = rememberCharging()
+            var dockLeft by remember { mutableStateOf(false) }
+            LaunchedEffect(charging) { if (!charging) dockLeft = false }
+            val playing = player.state.collectAsState().value.isPlaying
             if (landscape) {
-                // Charging sideways with music: the bedside screen (a tap goes back to the albums until unplugged)
-                val charging = rememberCharging()
-                var dockLeft by remember { mutableStateOf(false) }
-                LaunchedEffect(charging) { if (!charging) dockLeft = false }
-                val dock = CoverFx.dock.value && charging && !dockLeft && player.state.collectAsState().value.current != null
+                val dock = CoverFx.dock.value && charging && !dockLeft && playing
                 SillonTheme(classic = true) { if (dock) DockScreen { dockLeft = true } else LandscapeBrowser() }
             }
             AnimatedVisibility(showPlayer.value, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
