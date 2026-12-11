@@ -159,7 +159,7 @@ private fun objAccent(o: Obj) = when (o) { Obj.VINYL -> Color(0xFFE2485A); Obj.C
 private fun objTint(o: Obj) = when (o) { Obj.VINYL -> Color(0xFF3A1620); Obj.CD -> Color(0xFF3A2412); Obj.TAPE -> Color(0xFF3B2A14); Obj.REEL -> Color(0xFF123230) }
 
 @Composable
-fun ObjetPlayer(st: FullState, a: PlayerActions, menu: @Composable () -> Unit = { SongMenu(st.track) }) {
+fun ObjetPlayer(st: FullState, a: PlayerActions, lyrics: Boolean = false, menu: @Composable () -> Unit = { SongMenu(st.track) }) {
     val t = st.track
     val o = objFor(t)
     val accent = objAccent(o)
@@ -180,7 +180,9 @@ fun ObjetPlayer(st: FullState, a: PlayerActions, menu: @Composable () -> Unit = 
                 }
                 menu()
             }
-            Box(Modifier.weight(1f).fillMaxWidth().swipeDownToClose(a.close), contentAlignment = Alignment.Center) {
+            // Lyrics stay in the same look: they take the place of the object
+            if (lyrics) LyricsView(t.id, st.positionMs, st.playing, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
+            else Box(Modifier.weight(1f).fillMaxWidth().swipeDownToClose(a.close), contentAlignment = Alignment.Center) {
                 val i = st.info()
                 when (o) {
                     Obj.VINYL -> Stage(330.dp, 330.dp, Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp)) { ObjVinyl(i) }
@@ -225,7 +227,9 @@ fun ObjetPlayer(st: FullState, a: PlayerActions, menu: @Composable () -> Unit = 
                     IconButton(onClick = a.favorite) {
                         Icon(if (st.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favori", tint = if (st.favorite) Color(0xFFFF4D6D) else dim)
                     }
-                    IconButton(onClick = a.lyrics, enabled = st.lyricsOk) { Icon(Icons.Filled.Lyrics, "Paroles", tint = dim.copy(alpha = if (st.lyricsOk) 1f else 0.3f)) }
+                    IconButton(onClick = a.lyrics, enabled = st.lyricsOk) {
+                        Icon(Icons.Filled.Lyrics, "Paroles", tint = if (lyrics) accent else dim.copy(alpha = if (st.lyricsOk) 1f else 0.3f))
+                    }
                     IconButton(onClick = a.output) { Icon(Icons.Filled.Cast, "Où écouter", tint = dim) }
                     IconButton(onClick = a.queue) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "File d'attente", tint = dim) }
                 }
@@ -277,7 +281,10 @@ private fun BoxScope.ObjCd(i: RetroInfo) {
             drawCircle(Color(0x8CFFFFFF), r * 0.2f, center, style = Stroke(r * 0.015f))
             drawCircle(Color(0x40000000), r, center, style = Stroke(1f))
         }
-        Column(Modifier.offset(44.dp, 70.dp)) {
+        // The album cover printed on the disc, like a picture CD
+        if (i.art != null) coil3.compose.AsyncImage(i.art, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().padding(4.dp).clip(CircleShape))
+        else Column(Modifier.offset(44.dp, 70.dp)) {
             Text("SILLON", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Color(0xFF55595F)))
             Text("COMPACT DISC · DIGITAL AUDIO", style = TextStyle(fontSize = 6.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp, color = Color(0xFF6A6E74)))
         }
@@ -285,6 +292,14 @@ private fun BoxScope.ObjCd(i: RetroInfo) {
     // The light does not turn with the disc
     Canvas(Modifier.at(10, 10, 290, 290)) {
         val r = size.width / 2
+        if (i.art != null) {
+            // Rainbow sheen over the print, and the clear plastic ring around the hole
+            drawCircle(Brush.sweepGradient(listOf(Color(0x00FFFFFF), Color(0x40F5C8E8), Color(0x40C6E9FF), Color(0x00FFFFFF), Color(0x00FFFFFF),
+                Color(0x38E8F7C3), Color(0x40F0D2F6), Color(0x00FFFFFF)), center), r, center)
+            drawCircle(Color(0xD9CFD3D8), r * 0.3f, center)
+            drawCircle(Color(0x66FFFFFF), r * 0.3f, center, style = Stroke(1.5f))
+            drawCircle(Color(0xFFB9BDC2), r, center, style = Stroke(r * 0.03f))
+        }
         drawCircle(Brush.linearGradient(0f to Color(0x30FFFFFF), 0.45f to Color.Transparent, 0.75f to Color(0x14000000), 1f to Color.Transparent), r, center)
         drawCircle(Color(0xFFD9DCE0), r * 0.16f, center)
         drawCircle(Color(0xFF9BA0A6), r * 0.115f, center)

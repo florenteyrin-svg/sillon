@@ -140,7 +140,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showOutput by remember { mutableStateOf(false) }
     val art = t?.let { artFor(ctx, it, 1200) }
     val skin by PlayerSkin.skin(ctx)
-    val full = PlayerSkin.isFull(skin) && t != null && !showQueue && !showLyrics
+    // The "objet" player shows the lyrics in its own look; the hi-fi opens the usual lyrics screen
+    val full = PlayerSkin.isFull(skin) && t != null && !showQueue && !(showLyrics && skin == "hifi")
 
     // Like Apple Music: the cover from the top of the screen down to the title, melting into a blurred copy
     // of itself behind the controls
@@ -159,9 +160,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 seek = { ctx.player.seekTo((it * s.durationMs.coerceAtLeast(1)).toLong()) },
                 shuffle = { ctx.player.setShuffle(!s.shuffle) }, repeat = { ctx.player.cycleRepeat() },
                 favorite = { if (t.isCatalog) ctx.favoriteCatalog(t) else ctx.toggleFavorite(t.id) },
-                lyrics = { showLyrics = true; showQueue = false }, queue = { showQueue = true; showLyrics = false }, output = { showOutput = true },
+                lyrics = { showLyrics = !showLyrics; showQueue = false }, queue = { showQueue = true; showLyrics = false }, output = { showOutput = true },
             )
-            if (skin == "hifi") HifiPlayer(st, actions) else ObjetPlayer(st, actions)
+            if (skin == "hifi") HifiPlayer(st, actions) else ObjetPlayer(st, actions, lyrics = showLyrics)
         } else {
         // Like Apple Music: not a blurred photo but a smooth gradient in the cover's own colours, starting with
         // the colour of the cover's lower edge so the cover melts into it
@@ -469,7 +470,7 @@ private fun VolumeBar() {
  * a tap on a line goes to that moment. Lyrics without timing are shown as plain text.
  */
 @Composable
-private fun LyricsView(songId: String, positionMs: Long, playing: Boolean, modifier: Modifier) {
+internal fun LyricsView(songId: String, positionMs: Long, playing: Boolean, modifier: Modifier) {
     val ctx = LocalApp.current
     var lyrics by remember(songId) { mutableStateOf<app.sillon.data.Lyrics?>(null) }
     LaunchedEffect(songId) {

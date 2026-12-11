@@ -50,7 +50,7 @@ class Settings(context: Context) {
 
     /** Full-screen player: "original", "devices" (a machine per format) or "hifi" (the stack). */
     var playerSkin: String
-        get() = prefs.getString("playerSkin", "original") ?: "original"
+        get() = prefs.getString("playerSkin", "objet") ?: "objet"
         set(v) = prefs.edit().putString("playerSkin", v).apply()
 
     val isSignedIn: Boolean get() = serverUrl.isNotEmpty() && apiKey.isNotEmpty()
