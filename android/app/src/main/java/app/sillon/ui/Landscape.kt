@@ -157,7 +157,9 @@ fun LandscapeBrowser() {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color(0xFF241912))
             .pointerInput(Unit) {
-                awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() } }
+                // Being a touch target is enough to keep the screens underneath from getting the touch; consuming
+                // here would cancel the swipe (the drag detector gives up when its move is consumed)
+                awaitPointerEventScope { while (true) awaitPointerEvent() }
             }
     ) {
         val h = maxHeight
@@ -178,17 +180,20 @@ fun LandscapeBrowser() {
         Box(
             Modifier.fillMaxSize().pointerInput(sort, n) {
                 val tracker = VelocityTracker()
+                var dragPos = pos.value
                 detectHorizontalDragGestures(
-                    onDragStart = { tracker.resetTracking() },
+                    onDragStart = { tracker.resetTracking(); dragPos = pos.value },
                     onDragEnd = {
                         val v = tracker.calculateVelocity().x
                         val ahead = (-v / stepPx * 0.3f).coerceIn(-40f, 40f)
-                        goTo((pos.value + ahead).roundToInt())
+                        goTo((dragPos + ahead).roundToInt())
                     },
                     onDragCancel = { goTo(pos.value.roundToInt()) },
                     onHorizontalDrag = { change, dx ->
                         tracker.addPosition(change.uptimeMillis, change.position)
-                        scope.launch { pos.snapTo((pos.value - dx / stepPx).coerceIn(-0.4f, n - 0.6f)) }
+                        dragPos = (dragPos - dx / stepPx).coerceIn(-0.4f, n - 0.6f)
+                        val target = dragPos
+                        scope.launch { pos.snapTo(target) }
                     },
                 )
             }
