@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A cassette reel hub: white with six teeth, seen through the window -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp" android:height="18dp" android:viewportWidth="18" android:viewportHeight="18">
+    <path android:fillColor="#FFF2EFE8" android:pathData="M9,0a9,9 0,1 0,0.01 0z" />
+    <group android:pivotX="9" android:pivotY="9" android:rotation="0"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
+    <group android:pivotX="9" android:pivotY="9" android:rotation="60"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
+    <group android:pivotX="9" android:pivotY="9" android:rotation="120"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
+    <group android:pivotX="9" android:pivotY="9" android:rotation="180"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
+    <group android:pivotX="9" android:pivotY="9" android:rotation="240"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
+    <group android:pivotX="9" android:pivotY="9" android:rotation="300"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
+    <path android:fillColor="#FF2A1A0E" android:pathData="M9,5.6a3.4,3.4 0,1 0,0.01 0z" />
+</vector>

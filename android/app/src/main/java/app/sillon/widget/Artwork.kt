@@ -75,10 +75,10 @@ object Artwork {
      * content:// addresses the launcher can read (served by FrameProvider, which serves
      * local files by path). Made once per album art; older frames are deleted.
      */
-    private fun frameFiles(context: Context, key: String, count: Int): List<File> {
+    private fun frameFiles(context: Context, key: String, count: Int, dir: String = "widget_label_frames"): List<File> {
         // "v2": frames made by older versions could hold the previous song's art under this song's name
         val name = "v2_" + Integer.toHexString(key.hashCode())
-        return List(count) { i -> File(File(context.cacheDir, "widget_label_frames"), "${name}_${count}_$i.png") }
+        return List(count) { i -> File(File(context.cacheDir, dir), "${name}_${count}_$i.png") }
     }
 
     private fun uris(context: Context, files: List<File>) =
@@ -88,14 +88,27 @@ object Artwork {
     fun readyLabelFiles(context: Context, key: String, count: Int): List<Uri>? =
         frameFiles(context, key, count).takeIf { f -> f.all { it.isFile } }?.let { uris(context, it) }
 
-    fun rotatedLabelFiles(context: Context, key: String, source: Bitmap, count: Int, sizePx: Int): List<Uri>? {
+    fun rotatedLabelFiles(context: Context, key: String, source: Bitmap, count: Int, sizePx: Int): List<Uri>? =
+        rotatedFiles(context, frameFiles(context, key, count), sizePx) { circle(Bitmap.createScaledBitmap(source, sizePx, sizePx, true)) }
+
+    private const val CD_DIR = "widget_cd_frames"
+
+    /** The frames of the printed CD if they are already made. */
+    fun readyCdFiles(context: Context, key: String, count: Int): List<Uri>? =
+        frameFiles(context, key, count, CD_DIR).takeIf { f -> f.all { it.isFile } }?.let { uris(context, it) }
+
+    /** [count] frames of the album cover printed on a CD, each turned a bit more (made once per cover). */
+    fun rotatedCdFiles(context: Context, key: String, source: Bitmap, count: Int, sizePx: Int): List<Uri>? =
+        rotatedFiles(context, frameFiles(context, key, count, CD_DIR), sizePx) { cdFace(source, sizePx) }
+
+    private fun rotatedFiles(context: Context, files: List<File>, sizePx: Int, image: () -> Bitmap): List<Uri>? {
+        val count = files.size
         return try {
-            val files = frameFiles(context, key, count)
             val dir = files.first().parentFile!!
             if (!files.all { it.isFile }) {
                 dir.deleteRecursively()
                 dir.mkdirs()
-                val label = circle(Bitmap.createScaledBitmap(source, sizePx, sizePx, true))
+                val label = image()
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 files.forEachIndexed { i, file ->
                     val frame = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)

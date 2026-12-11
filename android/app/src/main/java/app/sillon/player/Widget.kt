@@ -21,6 +21,9 @@ import app.sillon.data.SillonApi
 import app.sillon.ui.MainActivity
 import app.sillon.widget.Artwork
 import app.sillon.widget.SpectrumEngine
+import app.sillon.widget.cdFace
+import app.sillon.widget.cdOverlay
+import app.sillon.widget.tapeBody
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -45,6 +48,16 @@ object Widget {
     private val labelIds: IntArray by lazy {
         IntArray(108) { i -> R.id::class.java.getField("widget_label_$i").getInt(null) }
     }
+    private val cdIds: IntArray by lazy {
+        IntArray(60) { i -> R.id::class.java.getField("widget_cd_$i").getInt(null) }
+    }
+    private const val CD_PX = 224 // size of the CD images (the frames are kept small: the home screen holds all of them)
+    private val overlays = HashMap<Boolean, Bitmap>()
+    private var making: String? = null // the spinning frames last asked for (made once, never retried in a loop)
+
+    /** Like the "objet" player: the record for Hi-Res, a CD for CD quality (and Atmos), a cassette for the rest. */
+    private enum class Look { VINYL, CD, TAPE }
+    private fun lookFor(quality: String?) = when (quality) { "hires" -> Look.VINYL; "cd", "atmos" -> Look.CD; else -> Look.TAPE }
 
     fun attach(context: Context, player: Player, api: SillonApi, scope: CoroutineScope) {
         player.addListener(object : Player.Listener {
@@ -84,8 +97,13 @@ object Widget {
         v.setTextViewText(R.id.widget_title, meta?.title ?: "Sillon")
         v.setTextViewText(R.id.widget_artist, meta?.artist ?: "")
 
-        v.setViewVisibility(R.id.widget_vinyl_spinning, if (playing) View.VISIBLE else View.GONE)
-        v.setViewVisibility(R.id.widget_vinyl_still, if (playing) View.GONE else View.VISIBLE)
+        fun show(id: Int, on: Boolean) = v.setViewVisibility(id, if (on) View.VISIBLE else View.GONE)
+        // Nothing playing yet: the record, as always
+        val look = if (meta?.title == null) Look.VINYL else lookFor(meta.extras?.getString(Extras.QUALITY))
+        val vinyl = look == Look.VINYL
+        show(R.id.widget_vinyl_spinning, vinyl && playing)
+        show(R.id.widget_vinyl_still, vinyl && !playing)
+        show(R.id.widget_tonearm, vinyl)
         val duration = player.duration.takeIf { it > 0 }
         val position = player.currentPosition.coerceAtLeast(0)
         val progress = if (duration != null) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -113,11 +131,56 @@ object Widget {
         v.setInt(R.id.widget_background, "setColorFilter", a?.let { Artwork.backgroundColor(it) } ?: Artwork.defaultBackground(context))
 
         // Album art: still when paused, turning with the record while playing
-        if (a != null) v.setImageViewBitmap(R.id.widget_art, Artwork.circle(a)) else v.setImageViewResource(R.id.widget_art, R.drawable.widget_ic_music)
-        val frames = if (playing && a != null) Artwork.readyLabelFiles(context, url!!, labelIds.size) else null
-        v.setViewVisibility(R.id.widget_label_spinning, if (frames != null) View.VISIBLE else View.GONE)
-        v.setViewVisibility(R.id.widget_art, if (frames != null) View.GONE else View.VISIBLE)
+        val frames = if (vinyl && playing && a != null) Artwork.readyLabelFiles(context, url!!, labelIds.size) else null
+        if (vinyl) {
+            if (a != null) v.setImageViewBitmap(R.id.widget_art, Artwork.circle(a)) else v.setImageViewResource(R.id.widget_art, R.drawable.widget_ic_music)
+        }
+        show(R.id.widget_label_spinning, vinyl && frames != null)
+        show(R.id.widget_art, vinyl && frames == null)
         frames?.forEachIndexed { i, uri -> v.setImageViewUri(labelIds[i], uri) }
+
+        // CD: the cover printed on the disc, turning while playing; the light stays still over it
+        val cd = look == Look.CD
+        val cdFrames = if (cd && playing && a != null) Artwork.readyCdFiles(context, url!!, cdIds.size) else null
+        show(R.id.widget_cd_spinning, cdFrames != null)
+        show(R.id.widget_cd_still, cd && cdFrames == null)
+        show(R.id.widget_cd_overlay, cd)
+        if (cd) {
+            if (cdFrames == null) v.setImageViewBitmap(R.id.widget_cd_still, cdFace(a, CD_PX))
+            v.setImageViewBitmap(R.id.widget_cd_overlay, overlays.getOrPut(a != null) { cdOverlay(a != null, CD_PX) })
+        }
+        cdFrames?.forEachIndexed { i, uri -> v.setImageViewUri(cdIds[i], uri) }
+
+        // Cassette: the song on the label, the tape going from one reel to the other, the hubs turning
+        val tape = look == Look.TAPE
+        show(R.id.widget_tape, tape)
+        if (tape) {
+            val scale = context.resources.displayMetrics.density.coerceIn(1f, 3f)
+            v.setImageViewBitmap(R.id.widget_tape_body, tapeBody(context, meta?.title?.toString() ?: "", meta?.artist?.toString() ?: "", progress, scale))
+        }
+        show(R.id.widget_reel_left_spinning, tape && playing)
+        show(R.id.widget_reel_right_spinning, tape && playing)
+        show(R.id.widget_reel_left_still, tape && !playing)
+        show(R.id.widget_reel_right_still, tape && !playing)
+
+        // The turning frames are made once per cover, off the main thread, then the widget is drawn again
+        if (a != null && playing && (vinyl && frames == null || cd && cdFrames == null)) {
+            val key = "$look $url"
+            if (making != key) {
+                making = key
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            if (vinyl) Artwork.rotatedLabelFiles(context, url!!, a, labelIds.size, 144)
+                            else Artwork.rotatedCdFiles(context, url!!, a, cdIds.size, CD_PX)
+                        }
+                        if (making == key) update(context, player, scope)
+                    } catch (e: Exception) {
+                        android.util.Log.e("Widget", "frames failed", e)
+                    }
+                }
+            }
+        }
 
         v.setImageViewResource(R.id.widget_play, if (playing) R.drawable.widget_ic_pause else R.drawable.widget_ic_play)
         v.setOnClickPendingIntent(R.id.widget_play, action(context, "toggle", 1))
@@ -138,7 +201,6 @@ object Widget {
                     ImageRequest.Builder(context).data(url).size(300).allowHardware(false).build())
                 val bmp = result.image?.toBitmap()
                 if (bmp == null) { if (wantedKey == url) wantedKey = null; return@launch } // tried again on the next update
-                withContext(Dispatchers.IO) { Artwork.rotatedLabelFiles(context, url, bmp, labelIds.size, 144) }
                 if (wantedKey != url) return@launch // the song changed meanwhile
                 art = bmp
                 artKey = url
