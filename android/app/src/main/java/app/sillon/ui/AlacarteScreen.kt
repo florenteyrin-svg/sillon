@@ -205,7 +205,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 private fun JobRow(j: AlacarteJob, onCancel: (() -> Unit)?, onRetry: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Artwork(j.artworkUrl, Modifier.size(48.dp), corner = 6.dp)
+        Artwork(j.artworkUrl, Modifier.size(48.dp), corner = if (LocalStyle.current.isClassic) 6.dp else null)
         Column(Modifier.weight(1f)) {
             Text(j.albumTitle, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(when (j.status) {

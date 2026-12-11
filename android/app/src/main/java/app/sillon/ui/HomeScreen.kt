@@ -53,6 +53,7 @@ fun HomeScreen() {
     val ctx = LocalApp.current
     val api = ctx.api
     val player by ctx.player.state.collectAsState()
+    val style = LocalStyle.current
     val recent by cached("home-recent", ListSerializer(RecentItem.serializer())) { api.recent(30) }
     val newest by cached("home-newest", ListSerializer(Album.serializer())) { api.albumList("newest", 20) }
     val playlists by cached("home-playlists", ListSerializer(Playlist.serializer())) { api.playlists() }
@@ -60,30 +61,35 @@ fun HomeScreen() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+            ThemedHeader {
+            Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
                     Text(SimpleDateFormat("EEEE d MMMM", Locale.FRENCH).format(Date()).uppercase(), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Écouter", style = MaterialTheme.typography.displaySmall)
+                        color = style.header?.sub ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                    StyledTitle("Écouter")
                 }
                 androidx.compose.material3.IconButton(onClick = { ctx.nav.navigate("settings") }) {
                     Icon(androidx.compose.material.icons.Icons.Filled.Settings, "Réglages", modifier = Modifier.size(28.dp))
                 }
+            }
             }
         }
         val current = player.current
         if (current != null) {
             item {
                 SectionTitle("Reprendre")
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides (style.cardContent ?: MaterialTheme.colorScheme.onSurface)) {
                 Row(
-                    Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant).clickable { ctx.showPlayer.value = true }.padding(14.dp),
+                    Modifier.padding(horizontal = 20.dp).fillMaxWidth().styledCard(style, MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { ctx.showPlayer.value = true }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Artwork(current.artwork ?: api.coverUrl(current.albumId.ifEmpty { current.id }, 300), Modifier.size(84.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(current.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = qualityColor(current.quality))
-                        Text(current.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(current.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = qualityColor(current.quality, androidx.compose.material3.LocalContentColor.current))
+                        Text(current.artist, color = style.cardSub ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (player.durationMs > 0) {
                             LinearProgressIndicator(
                                 progress = { (player.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f) },
@@ -94,8 +100,9 @@ fun HomeScreen() {
                     Box(Modifier.size(46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { ctx.player.toggle() },
                         contentAlignment = Alignment.Center) {
                         Icon(if (player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            if (player.isPlaying) "Pause" else "Lecture", tint = Color.White)
+                            if (player.isPlaying) "Pause" else "Lecture", tint = MaterialTheme.colorScheme.onPrimary)
                     }
+                }
                 }
                 Spacer(Modifier.height(18.dp))
             }

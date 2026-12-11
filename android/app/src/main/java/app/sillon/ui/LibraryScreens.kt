@@ -1,5 +1,6 @@
 package app.sillon.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -60,18 +61,23 @@ import androidx.compose.runtime.collectAsState
 
 @Composable
 fun ScreenTitle(title: String, subtitle: String? = null) {
-    Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.displaySmall)
-        if (subtitle != null) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    val h = LocalStyle.current.header
+    ThemedHeader {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)) {
+            StyledTitle(title)
+            if (subtitle != null) Text(subtitle, color = h?.sub ?: MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
 @Composable
 fun BackBar(title: String = "") {
     val ctx = LocalApp.current
-    Row(Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { ctx.nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = MaterialTheme.colorScheme.primary) }
-        Text(title, style = MaterialTheme.typography.titleMedium)
+    val h = LocalStyle.current.header?.takeIf { it.bar != Color.Transparent }
+    Row(Modifier.fillMaxWidth().background(h?.bar ?: Color.Transparent).statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { ctx.nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = h?.content ?: MaterialTheme.colorScheme.primary) }
+        Text(title, style = MaterialTheme.typography.titleMedium, color = h?.content ?: Color.Unspecified)
     }
 }
 
@@ -513,6 +519,11 @@ fun SettingsScreen() {
                 app.sillon.player.StreamCache.clear(ctx.app)
                 cacheMb = app.sillon.player.StreamCache.sizeBytes(ctx.app) / 1_000_000
                 ctx.toast.value = "Cache d'écoute vidé"
+            }
+            run {
+                var pick by remember { mutableStateOf(false) }
+                if (pick) ThemePickerDialog(ctx.app.settings) { pick = false }
+                NavRow("Thème : " + Themes.byId(Themes.id.value).name) { pick = true }
             }
             run {
                 val style by LandscapePrefs.style(ctx)

@@ -43,6 +43,11 @@ class Settings(context: Context) {
         get() = prefs.getString("landscapeStyle", "vinyl") ?: "vinyl"
         set(v) = prefs.edit().putString("landscapeStyle", v).apply()
 
+    /** Look of the app: an id from Themes ("classic" by default). */
+    var appTheme: String
+        get() = prefs.getString("appTheme", "classic") ?: "classic"
+        set(v) = prefs.edit().putString("appTheme", v).apply()
+
     val isSignedIn: Boolean get() = serverUrl.isNotEmpty() && apiKey.isNotEmpty()
 
     fun signOut() = prefs.edit().remove("apiKey").apply()

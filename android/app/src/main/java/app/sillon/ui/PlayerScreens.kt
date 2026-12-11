@@ -1,5 +1,7 @@
 package app.sillon.ui
 
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.border
 import android.os.Build
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -103,23 +105,27 @@ fun MiniPlayer() {
     val ctx = LocalApp.current
     val s by ctx.player.state.collectAsState()
     val t = s.current ?: return
+    val st = LocalStyle.current
+    var box = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().shadow(10.dp, st.miniShape)
+        .clip(st.miniShape).background(st.mini ?: MaterialTheme.colorScheme.surfaceVariant)
+    st.miniBorder?.let { box = box.border(1.5.dp, it, st.miniShape) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides (st.miniContent ?: MaterialTheme.colorScheme.onSurface)) {
     Row(
-        Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { ctx.showPlayer.value = true }.padding(8.dp),
+        box.clickable { ctx.showPlayer.value = true }.padding(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Artwork(artFor(ctx, t, 150), Modifier.size(44.dp), corner = 8.dp)
+        Artwork(artFor(ctx, t, 150), Modifier.size(44.dp), corner = st.miniCover)
         Column(Modifier.weight(1f)) {
-            Text(t.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = qualityColor(t.quality))
+            Text(t.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = qualityColor(t.quality, LocalContentColor.current))
             Text(if (t.isCatalog) "${t.artist} · Apple Music" else t.artist, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = st.miniSub ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (s.isBuffering && !s.isPlaying) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
         IconButton(onClick = { ctx.player.toggle() }) {
             Icon(if (s.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (s.isPlaying) "Pause" else "Lecture")
         }
         IconButton(onClick = { ctx.player.next() }) { Icon(Icons.Filled.SkipNext, "Suivant") }
+    }
     }
 }
 

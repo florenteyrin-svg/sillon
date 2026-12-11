@@ -40,7 +40,20 @@ private val Type = Typography(
     labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
 )
 
+private fun typeFor(s: SillonStyle): Typography {
+    if (s.isClassic) return Type
+    return Type.copy(
+        displaySmall = Type.displaySmall.merge(s.title),
+        titleLarge = Type.titleLarge.merge(s.section),
+    )
+}
+
+/** [classic]: keeps the original look whatever the chosen theme (full-screen player, landscape view). */
 @Composable
-fun SillonTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, typography = Type, content = content)
+fun SillonTheme(classic: Boolean = false, content: @Composable () -> Unit) {
+    val s = if (classic) Themes.Classic else Themes.byId(Themes.id.value)
+    val scheme = s.colors ?: if (isSystemInDarkTheme()) Dark else Light
+    androidx.compose.runtime.CompositionLocalProvider(LocalStyle provides s) {
+        MaterialTheme(colorScheme = scheme, typography = typeFor(s), content = content)
+    }
 }

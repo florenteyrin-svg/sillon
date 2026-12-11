@@ -40,6 +40,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.TextStyle
+import java.util.Locale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -51,8 +57,17 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 
 @Composable
-fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp = 10.dp) {
-    Box(modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp? = null) {
+    // No corner given: the cover takes the look of the theme (shape, shadow, frame)
+    val st = LocalStyle.current
+    val shape = if (corner != null) RoundedCornerShape(corner) else st.cover
+    var m = modifier
+    if (corner == null) {
+        if (st.coverShadow > 0.dp) m = m.shadow(st.coverShadow, shape, ambientColor = st.coverShadowColor, spotColor = st.coverShadowColor)
+        st.coverHard?.let { c -> m = m.drawBehind { val o = 3.dp.toPx(); drawRect(c, androidx.compose.ui.geometry.Offset(o, o), size) } }
+        st.coverRing?.let { c -> m = m.border(st.coverRingWidth, c, shape) }
+    }
+    Box(m.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         if (url != null) {
             SubcomposeAsyncImage(
                 model = url, contentDescription = null, contentScale = ContentScale.Crop,
@@ -108,10 +123,19 @@ fun QualityTag(quality: String?, label: String? = qualityLabel(quality), color: 
 
 @Composable
 fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    val st = LocalStyle.current
+    val t = if (st.sectionUpper) text.uppercase(Locale.FRENCH) else text
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        if (st.sectionChip != null) {
+            Box(Modifier.weight(1f)) {
+                Text(t, style = MaterialTheme.typography.titleLarge, color = st.sectionChipText,
+                    modifier = Modifier.background(st.sectionChip).padding(horizontal = 8.dp, vertical = 2.dp))
+            }
+        } else Text(t, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
         if (action != null && onAction != null) {
-            Text(action, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable(onClick = onAction).padding(8.dp))
+            Text(if (st.sectionUpper) action.uppercase(Locale.FRENCH) else action, color = MaterialTheme.colorScheme.primary,
+                style = LocalTextStyle.current.merge(TextStyle(fontFamily = st.row.fontFamily)),
+                modifier = Modifier.clickable(onClick = onAction).padding(8.dp))
         }
     }
 }
@@ -122,7 +146,11 @@ fun AlbumTile(title: String, subtitle: String?, artUrl: String?, quality: String
         (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Artwork(artUrl, Modifier.fillMaxWidth().aspectRatio(1f))
+        val st = LocalStyle.current
+        Box {
+            Artwork(artUrl, Modifier.fillMaxWidth().aspectRatio(1f))
+            if (st.priceTag) PriceTag(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 8.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false), color = qualityColor(quality))
@@ -159,7 +187,7 @@ fun TrackRow(
                 Text(if (number > 0) number.toString() else "", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(24.dp), fontSize = 15.sp)
             } else {
-                Artwork(artUrl, Modifier.size(48.dp), corner = 6.dp)
+                Artwork(artUrl, Modifier.size(48.dp), corner = if (LocalStyle.current.isClassic) 6.dp else null)
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
@@ -191,15 +219,20 @@ fun TrackRow(
 
 @Composable
 fun NavRow(title: String, onClick: () -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+    val st = LocalStyle.current
+    val card = st.rowCard
+    val outer = if (card != null) Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(card) else Modifier
+    Column(outer) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = if (card != null) 16.dp else 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(14.dp))
-            Text(title, fontSize = 19.sp, modifier = Modifier.weight(1f))
-            Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (st.rowUpper) title.uppercase(Locale.FRENCH) else title,
+                style = LocalTextStyle.current.merge(TextStyle(fontSize = 19.sp)).merge(st.row), modifier = Modifier.weight(1f))
+            Text("›", fontSize = 22.sp, color = if (st.isClassic) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
         }
-        HorizontalDivider(Modifier.padding(start = 58.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        if (card == null) HorizontalDivider(Modifier.padding(start = 58.dp), thickness = st.dividerWidth,
+            color = st.divider ?: MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

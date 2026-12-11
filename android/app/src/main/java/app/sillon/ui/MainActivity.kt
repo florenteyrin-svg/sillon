@@ -34,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
                 .launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO))
         }
         val app = application as SillonApp
+        Themes.load(app.settings)
         setContent {
             SillonTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
@@ -144,7 +146,10 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                             route == "home" -> "home"
                             else -> "library"
                         }
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        val st = LocalStyle.current
+                        val navMod = st.navTop?.let { c -> Modifier.drawBehind { drawRect(c, size = androidx.compose.ui.geometry.Size(size.width, st.navTopWidth.toPx())) } } ?: Modifier
+                        NavigationBar(modifier = navMod, containerColor = st.nav ?: MaterialTheme.colorScheme.surface,
+                            contentColor = st.navContent ?: MaterialTheme.colorScheme.onSurfaceVariant) {
                             listOf(
                                 Triple("home", "Écouter", Icons.Filled.PlayCircle),
                                 Triple("library", "Bibliothèque", Icons.Filled.LibraryMusic),
@@ -153,9 +158,16 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                                 NavigationBarItem(
                                     selected = tab == r,
                                     onClick = { nav.navigate(r) { popUpTo("home"); launchSingleTop = true } },
-                                    icon = { Icon(icon, null) }, label = { Text(label) },
-                                    colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.surface),
+                                    icon = { Icon(icon, null) },
+                                    label = { Text(if (st.navUpper) label.uppercase(java.util.Locale.FRENCH) else label,
+                                        style = MaterialTheme.typography.labelMedium.merge(st.navLabel)) },
+                                    colors = if (st.isClassic) NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.surface)
+                                    else NavigationBarItemDefaults.colors(selectedIconColor = st.navSelected ?: MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = st.navSelected ?: MaterialTheme.colorScheme.primary,
+                                        indicatorColor = st.nav ?: MaterialTheme.colorScheme.surface,
+                                        unselectedIconColor = st.navContent ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = st.navContent ?: MaterialTheme.colorScheme.onSurfaceVariant),
                                 )
                             }
                         }
@@ -185,11 +197,27 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                 }
             }
             // Phone turned sideways: the albums go by like records (the portrait screens stay underneath)
-            if (androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-                LandscapeBrowser()
+            val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            if (landscape) {
+                SillonTheme(classic = true) { LandscapeBrowser() }
             }
             AnimatedVisibility(showPlayer.value, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                NowPlayingScreen { showPlayer.value = false }
+                // The full-screen player keeps its own look whatever the theme
+                SillonTheme(classic = true) { NowPlayingScreen { showPlayer.value = false } }
+            }
+            // Status and navigation bar icons readable on the theme's colours
+            val st = LocalStyle.current
+            val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val view = androidx.compose.ui.platform.LocalView.current
+            val lightTop = if (showPlayer.value || landscape) false else st.lightTop(sysDark)
+            val lightBottom = if (showPlayer.value || landscape) false else st.lightBottom(sysDark)
+            androidx.compose.runtime.SideEffect {
+                (view.context as? android.app.Activity)?.window?.let { w ->
+                    androidx.core.view.WindowCompat.getInsetsController(w, view).apply {
+                        isAppearanceLightStatusBars = lightTop
+                        isAppearanceLightNavigationBars = lightBottom
+                    }
+                }
             }
         }
     }
