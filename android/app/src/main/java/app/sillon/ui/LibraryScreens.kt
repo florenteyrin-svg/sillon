@@ -293,6 +293,8 @@ fun AlbumScreen(id: String) {
                 Text(a.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, color = qualityColor(a.quality))
                 Text(a.artist, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 2.dp).clickableNoRipple { ctx.openArtist(a.artistId) })
+                QualityTag(a.quality, a.song.firstOrNull { it.quality == a.quality }?.let { qualityLabel(it) } ?: qualityLabel(a.quality),
+                    modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(listOfNotNull(a.year.takeIf { it > 0 }?.toString(), "${a.songCount} titres", formatDuration(a.duration)).joinToString(" · "),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -310,7 +312,7 @@ fun AlbumScreen(id: String) {
             PlayButtons(onPlay = { ctx.play(a.song.map { it.toQueueTrack() }) }, onShuffle = { ctx.play(a.song.map { it.toQueueTrack() }, shuffle = true) })
         }
         itemsIndexed(a.song, key = { _, s -> s.id }) { i, s ->
-            TrackRow(s.title, if (s.artist != a.artist) s.artist else formatDuration(s.duration), null, s.quality,
+            TrackRow(s.title, if (s.artist != a.artist) s.artist else formatDuration(s.duration), null, s.quality.takeIf { it != a.quality },
                 number = s.track, playing = player.current?.id == s.id, onPhone = app.sillon.data.Offline.has(s.id)) { ctx.play(a.song.map { it.toQueueTrack() }, i) }
         }
     }
@@ -511,6 +513,12 @@ fun SettingsScreen() {
                 app.sillon.player.StreamCache.clear(ctx.app)
                 cacheMb = app.sillon.player.StreamCache.sizeBytes(ctx.app) / 1_000_000
                 ctx.toast.value = "Cache d'écoute vidé"
+            }
+            run {
+                val style by LandscapePrefs.style(ctx)
+                NavRow("Téléphone à l'horizontale : " + if (style == "crate") "bac à disques" else "vinyles") {
+                    LandscapePrefs.set(ctx, if (style == "crate") "vinyl" else "crate")
+                }
             }
             NavRow("Changer le mot de passe") { security = "password" }
             NavRow("Déconnecter les autres appareils") { security = "key" }

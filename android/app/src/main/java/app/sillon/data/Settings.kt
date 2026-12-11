@@ -38,6 +38,11 @@ class Settings(context: Context) {
         get() = prefs.getLong("queueSavedAt", 0)
         set(v) = prefs.edit().putLong("queueSavedAt", v).apply()
 
+    /** Phone turned sideways: "vinyl" (covers in perspective) or "crate" (record crate). */
+    var landscapeStyle: String
+        get() = prefs.getString("landscapeStyle", "vinyl") ?: "vinyl"
+        set(v) = prefs.edit().putString("landscapeStyle", v).apply()
+
     val isSignedIn: Boolean get() = serverUrl.isNotEmpty() && apiKey.isNotEmpty()
 
     fun signOut() = prefs.edit().remove("apiKey").apply()

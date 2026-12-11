@@ -184,6 +184,10 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                     composable("catalog-playlist/{id}") { CatalogPlaylistScreen(it.arguments?.getString("id") ?: "") }
                 }
             }
+            // Phone turned sideways: the albums go by like records (the portrait screens stay underneath)
+            if (androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                LandscapeBrowser()
+            }
             AnimatedVisibility(showPlayer.value, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 NowPlayingScreen { showPlayer.value = false }
             }

@@ -228,6 +228,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                             modifier = Modifier.clickableNoRipple { ctx.showAlbumOf(t) })
                         Text(t.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickableNoRipple { ctx.showArtistOf(t) })
+                        QualityTag(t.quality, color = Color.White, modifier = Modifier.padding(top = 4.dp))
                     }
                     run {
                         // Apple Music song: the heart downloads its album, then puts it in Favoris

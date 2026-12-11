@@ -20,6 +20,10 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.SurroundSound
+import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.getValue
@@ -62,34 +66,43 @@ fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp = 10.dp) {
 @Composable
 private fun NoteIcon() = Icon(Icons.Filled.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
 
-/** HI-RES / CD / ATMOS / MP3 logo. */
 /**
- * Quality is shown by the colour of the title, not by a logo: gold for Hi-Res, the normal colour (white on
- * the dark theme) for CD, a dimmed grey for MP3 and other lossy files.
+ * Quality is no longer shown by a coloured title: titles stay in the normal colour and a small, discreet
+ * line says the quality (Hi-Res, Lossless, Dolby Atmos, Standard for MP3/AAC).
  */
 @Composable
-fun qualityColor(quality: String?, normal: Color = MaterialTheme.colorScheme.onSurface): Color = when (quality) {
-    "hires", "atmos" -> HiResGold
-    "lossy" -> normal.copy(alpha = 0.55f)
-    else -> normal
+fun qualityColor(quality: String?, normal: Color = MaterialTheme.colorScheme.onSurface): Color = normal
+
+/** "Hi-Res · 24/96", "Lossless · CD", "Dolby Atmos", "Standard · AAC 256"; the detail only when it is known. */
+fun qualityLabel(quality: String?, bitDepth: Int = 0, samplingRate: Int = 0, suffix: String = "", bitRate: Int = 0): String? {
+    val khz = if (samplingRate > 0) (samplingRate / 1000.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else "%.1f".format(it) } else null
+    return when (quality) {
+        "hires" -> "Hi-Res" + (if (bitDepth > 0 && khz != null) " · $bitDepth/$khz" else "")
+        "cd" -> "Lossless" + (if (bitDepth in 1..16) " · CD" else "")
+        "atmos" -> "Dolby Atmos"
+        "lossy" -> "Standard" + listOfNotNull(suffix.uppercase().takeIf { it.isNotEmpty() && it != "M4A" }
+            ?: "AAC".takeIf { suffix.equals("m4a", true) }, bitRate.takeIf { it > 0 }?.toString()).joinToString(" ").let { if (it.isEmpty()) "" else " · $it" }
+        else -> null
+    }
 }
 
+fun qualityLabel(song: app.sillon.data.Song) = qualityLabel(song.quality, song.bitDepth, song.samplingRate, song.suffix, song.bitRate)
+
+private fun qualityIcon(quality: String?) = when (quality) {
+    "hires" -> Icons.Filled.GraphicEq
+    "atmos" -> Icons.Filled.SurroundSound
+    "lossy" -> Icons.Filled.SignalCellularAlt
+    else -> Icons.Outlined.Album
+}
+
+/** The discreet quality line: thin icon + small spaced capitals, dimmed. */
 @Composable
-fun QualityBadge(quality: String?, onDark: Boolean = false, large: Boolean = false) {
-    val (label, bg, fg) = when (quality) {
-        "hires" -> Triple("HI-RES", HiResGold, Color(0xFF2A1E00))
-        "atmos" -> Triple("ATMOS", AtmosBlue, Color.White)
-        "cd" -> Triple("CD", if (onDark) Color.White else Color(0xFF111114), if (onDark) Color(0xFF111114) else Color.White)
-        "lossy" -> Triple("MP3", Color.Transparent, if (onDark) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> return
-    }
-    val shape = RoundedCornerShape(5.dp)
-    Box(
-        Modifier.clip(shape).background(bg)
-            .then(if (bg == Color.Transparent) Modifier.border(1.dp, fg, shape) else Modifier)
-            .padding(horizontal = if (large) 9.dp else 6.dp, vertical = 2.dp)
-    ) {
-        Text(label, color = fg, fontSize = if (large) 13.sp else 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+fun QualityTag(quality: String?, label: String? = qualityLabel(quality), color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) {
+    val text = label ?: return
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(qualityIcon(quality), null, tint = color.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
+        Text(text.uppercase(), color = color.copy(alpha = 0.75f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -116,6 +129,8 @@ fun AlbumTile(title: String, subtitle: String?, artUrl: String?, quality: String
         }
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // In lists and grids only what stands out (Hi-Res, Atmos, Standard): Lossless is the usual case
+        if (quality != "cd") QualityTag(quality)
     }
 }
 
@@ -152,7 +167,8 @@ fun TrackRow(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (onPhone) Icon(Icons.Filled.PhoneAndroid, "Sur le téléphone", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (quality != "cd") QualityTag(quality)
                 }
             }
             when (download) {
