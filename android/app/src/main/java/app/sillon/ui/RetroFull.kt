@@ -324,7 +324,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.reels(progress: Flo
 
 @Composable
 private fun BoxScope.ObjTape(i: RetroInfo) {
-    val angle = spin(i.playing, 140f)
+    val angle = spin(i.playing, -140f) // the reels turn anticlockwise, like a real cassette playing
     Canvas(Modifier.fillMaxSize()) {
         val u = 1.dp.toPx()
         drawRoundRect(Color(0x80000000), Offset(0f, 14 * u), size, CornerRadius(12 * u))
@@ -582,7 +582,7 @@ private fun Key(text: String, width: Int, color: Color = Color(0xFFDDDDDD), onCl
 
 @Composable
 private fun HifiTape(st: FullState, on: Boolean) {
-    val angle = spin(st.playing && on, 140f)
+    val angle = spin(st.playing && on, -140f)
     Unit3(96, on) {
         for (x in listOf(12, 152)) Box(Modifier.at(x, 10, 132, 62).clip(RoundedCornerShape(4.dp)).background(Color(0xFF070707))
             .border(2.dp, Color(0xFF3A3A3D), RoundedCornerShape(4.dp)))

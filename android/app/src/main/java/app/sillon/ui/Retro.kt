@@ -321,7 +321,7 @@ internal fun Vfd(i: RetroInfo, modifier: Modifier, big: Int, on: Boolean = true)
 
 @Composable
 internal fun BoxScope.Walkman(i: RetroInfo) {
-    val angle = spin(i.playing, 140f)
+    val angle = spin(i.playing, -140f) // the reels turn anticlockwise, like a real cassette playing
     val t = clockSeconds(i.playing)
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Brush.verticalGradient(listOf(Color(0xFF3B3A38), Color(0xFF262524))))) {
         Text("SILLON  ·  STEREO CASSETTE PLAYER", style = TextStyle(fontFamily = Label, fontSize = 10.sp, letterSpacing = 3.sp, color = Color(0xFFB9B1A2)),
@@ -402,7 +402,7 @@ internal fun VuMeter(level: Float, modifier: Modifier, on: Boolean = true) {
 internal fun BoxScope.HifiStack(i: RetroInfo, deck: Deck) {
     val t = clockSeconds(i.playing)
     val vinylAngle = spin(i.playing && deck == Deck.VINYL, 200f)
-    val reelAngle = spin(i.playing && deck == Deck.TAPE, 140f)
+    val reelAngle = spin(i.playing && deck == Deck.TAPE, -140f)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         // Turntable
         HifiUnit(128, deck == Deck.VINYL, "SILLON · PL-24 TURNTABLE · HI-RES", Color(0xFF2E1F14), Color(0xFF24170E)) {

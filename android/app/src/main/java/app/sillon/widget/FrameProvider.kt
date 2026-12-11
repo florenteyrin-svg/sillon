@@ -8,14 +8,14 @@ import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileNotFoundException
 
-/** Lets the home screen read the spinning label frames of the vinyl widget (and nothing else). */
+/** Lets the home screen read the spinning frames of the widget (vinyl label, printed CD) and nothing else. */
 class FrameProvider : ContentProvider() {
     override fun onCreate() = true
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val dir = File(context!!.cacheDir, "widget_label_frames").canonicalFile
+        val dirs = listOf("widget_label_frames", "widget_cd_frames").map { File(context!!.cacheDir, it).canonicalFile }
         val file = File(uri.path ?: throw FileNotFoundException()).canonicalFile
-        if (file.parentFile != dir || !file.isFile) throw FileNotFoundException()
+        if (file.parentFile !in dirs || !file.isFile) throw FileNotFoundException()
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
