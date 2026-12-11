@@ -23,7 +23,7 @@ import app.sillon.widget.Artwork
 import app.sillon.widget.SpectrumEngine
 import app.sillon.widget.cdFace
 import app.sillon.widget.cdOverlay
-import app.sillon.widget.tapeBody
+import app.sillon.widget.Cassette
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -158,8 +158,10 @@ object Widget {
         val tape = look == Look.TAPE
         show(R.id.widget_tape, tape)
         if (tape) {
-            val scale = context.resources.displayMetrics.density.coerceIn(1f, 3f)
-            v.setImageViewBitmap(R.id.widget_tape_body, tapeBody(context, meta?.title?.toString() ?: "", meta?.artist?.toString() ?: "", progress, scale))
+            val px = 136f * context.resources.displayMetrics.density.coerceIn(1f, 3f) / Cassette.W
+            val time = duration?.let { "%d:%02d".format(it / 60000, it / 1000 % 60) } ?: ""
+            val info = Cassette.Info(meta?.title?.toString() ?: "", meta?.artist?.toString() ?: "", meta?.albumTitle?.toString() ?: "", time)
+            v.setImageViewBitmap(R.id.widget_tape_body, Cassette.body(context, info, a, progress, px))
         }
         show(R.id.widget_reel_left_spinning, tape && playing)
         show(R.id.widget_reel_right_spinning, tape && playing)

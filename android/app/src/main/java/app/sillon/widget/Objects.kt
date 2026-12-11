@@ -19,7 +19,7 @@ import app.sillon.R
 
 /*
  * The CD and the cassette of the home screen widget, drawn like the ones of the "objet" player:
- * the record stays for Hi-Res, a CD with the album cover printed on it for CD quality, a cassette for the rest.
+ * the record stays for Hi-Res, a CD with the album cover printed on it for CD quality (the cassette is in Cassette).
  */
 
 private fun paint(color: Int = Color.BLACK) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.color = color }
@@ -70,61 +70,5 @@ internal fun cdOverlay(printed: Boolean, sizePx: Int): Bitmap {
     c.drawCircle(r, r, r * 0.16f, paint(0xFFD9DCE0.toInt()))
     c.drawCircle(r, r, r * 0.115f, paint(0xFF9BA0A6.toInt()))
     c.drawCircle(r, r, r * 0.075f, paint(0xFF0F0F10.toInt()))
-    return out
-}
-
-/**
- * The cassette, 136 x 88 dp drawn at [scale] pixels per dp: amber body, a hand-written label with the song,
- * and the tape wound from the left reel to the right one as the song goes ([progress] 0..1).
- * The reel hubs are separate views over it (they turn), at (34, 39) and (102, 39) dp.
- */
-internal fun tapeBody(context: Context, title: String, artist: String, progress: Float, scale: Float): Bitmap {
-    val w = 136f; val h = 88f
-    val out = Bitmap.createBitmap((w * scale).toInt(), (h * scale).toInt(), Bitmap.Config.ARGB_8888)
-    val c = Canvas(out)
-    c.scale(scale, scale)
-    val body = RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f)
-    c.drawRoundRect(body, 6f, 6f, paint().apply {
-        shader = LinearGradient(0f, 0f, w, h, 0xF5E08A3C.toInt(), 0xF5B4561A.toInt(), Shader.TileMode.CLAMP)
-    })
-    c.save()
-    c.clipPath(Path().apply { addRoundRect(body, 6f, 6f, Path.Direction.CW) })
-    val rib = paint(0x10FFFFFF)
-    var x = 0f; while (x < w) { c.drawRect(x, 0f, x + 0.4f, h, rib); x += 3f }
-    c.restore()
-    c.drawRoundRect(body, 6f, 6f, paint(0x80FFAA5A.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = 1f })
-
-    // The label, written by hand
-    val label = RectF(6f, 5f, w - 6f, 19f)
-    c.drawRoundRect(label, 1.5f, 1.5f, paint(0xFFF6F1E7.toInt()))
-    c.drawRect(6f, 16.5f, w - 6f, 17.3f, paint(0xFFE5484D.toInt()))
-    val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF1D3C8F.toInt(); textSize = 7.5f
-        typeface = runCatching { ResourcesCompat.getFont(context, R.font.sillon_permanentmarker) }.getOrNull() ?: Typeface.DEFAULT_BOLD
-    }
-    val line = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" – ").ifEmpty { "Sillon" }
-    val shown = TextUtils.ellipsize(line, ink, label.width() - 8f, TextUtils.TruncateAt.END).toString()
-    c.drawText(shown, label.left + 4f, label.top + 9.6f, ink)
-
-    // The window, with the tape left on each reel
-    val window = RectF(19f, 25f, w - 19f, 53f)
-    val windowPath = Path().apply { addRoundRect(window, 14f, 14f, Path.Direction.CW) }
-    c.save()
-    c.clipPath(windowPath)
-    c.drawRect(window, paint(0xE61E0F05.toInt()))
-    val big = 17f; val small = 10f; val p = progress.coerceIn(0f, 1f)
-    val tape = paint(0xFF3A2312.toInt())
-    c.drawCircle(34f, 39f, big - (big - small) * p, tape)
-    c.drawCircle(w - 34f, 39f, small + (big - small) * p, tape)
-    c.restore()
-    c.drawPath(windowPath, paint(0x66FFBE78).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f })
-
-    // Bottom part with the tape holes, and the screws
-    c.drawRoundRect(RectF(26f, h - 14f, w - 26f, h), 3.5f, 3.5f, paint(0x99A0460A.toInt()))
-    val dark = paint(0xFF1A0D05.toInt())
-    c.drawCircle(37f, h - 6f, 2.1f, dark); c.drawCircle(w - 37f, h - 6f, 2.1f, dark)
-    val screw = paint(0xFFD7CBB8.toInt())
-    c.drawCircle(5f, h - 5f, 1.6f, screw); c.drawCircle(w - 5f, h - 5f, 1.6f, screw)
-    c.drawCircle(w / 2f, 63f, 1.6f, screw)
     return out
 }

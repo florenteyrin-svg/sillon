@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A cassette reel hub: white with six teeth, seen through the window -->
+<!-- A reel of the Sillon cassette (the same as Cassette.reel): grey disc with a ring of holes, black hub with teeth -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="18dp" android:height="18dp" android:viewportWidth="18" android:viewportHeight="18">
-    <path android:fillColor="#FFF2EFE8" android:pathData="M9,0a9,9 0,1 0,0.01 0z" />
-    <group android:pivotX="9" android:pivotY="9" android:rotation="0"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
-    <group android:pivotX="9" android:pivotY="9" android:rotation="60"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
-    <group android:pivotX="9" android:pivotY="9" android:rotation="120"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
-    <group android:pivotX="9" android:pivotY="9" android:rotation="180"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
-    <group android:pivotX="9" android:pivotY="9" android:rotation="240"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
-    <group android:pivotX="9" android:pivotY="9" android:rotation="300"><path android:fillColor="#FFB9B2A3" android:pathData="M8.1,1.2h1.8v3.6h-1.8z" /></group>
-    <path android:fillColor="#FF2A1A0E" android:pathData="M9,5.6a3.4,3.4 0,1 0,0.01 0z" />
+    android:width="34dp" android:height="34dp" android:viewportWidth="80" android:viewportHeight="80">
+    <path android:fillColor="#FFA3A8AC" android:strokeColor="#FF6E7377" android:strokeWidth="1.5" android:pathData="M0.80,40.00a39.2,39.2 0 1,0 78.4,0a39.2,39.2 0 1,0 -78.4,0z" />
+    <path android:strokeColor="#33FFFFFF" android:strokeWidth="1" android:pathData="M4.00,40.00a36,36 0 1,0 72,0a36,36 0 1,0 -72,0z" />
+    <path android:fillColor="#FF6A6F73" android:pathData="M65.60,40.00a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM61.58,55.00a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM50.60,65.98a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM35.60,70.00a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM20.60,65.98a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM9.62,55.00a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM5.60,40.00a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM9.62,25.00a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM20.60,14.02a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM35.60,10.00a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM50.60,14.02a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0zM61.58,25.00a4.4,4.4 0 1,0 8.8,0a4.4,4.4 0 1,0 -8.8,0z" />
+    <path android:fillColor="#FFB8BCC0" android:pathData="M18.00,40.00a22,22 0 1,0 44,0a22,22 0 1,0 -44,0z" />
+    <path android:fillColor="#FF1B1B1C" android:pathData="M25.00,40.00a15,15 0 1,0 30,0a15,15 0 1,0 -30,0z" />
+    <group android:pivotX="40" android:pivotY="40" android:rotation="0"><path android:fillColor="#FFE8E8E6" android:pathData="M38.6,27.5h2.8v5.5h-2.8z" /></group>
+    <group android:pivotX="40" android:pivotY="40" android:rotation="60"><path android:fillColor="#FFE8E8E6" android:pathData="M38.6,27.5h2.8v5.5h-2.8z" /></group>
+    <group android:pivotX="40" android:pivotY="40" android:rotation="120"><path android:fillColor="#FFE8E8E6" android:pathData="M38.6,27.5h2.8v5.5h-2.8z" /></group>
+    <group android:pivotX="40" android:pivotY="40" android:rotation="180"><path android:fillColor="#FFE8E8E6" android:pathData="M38.6,27.5h2.8v5.5h-2.8z" /></group>
+    <group android:pivotX="40" android:pivotY="40" android:rotation="240"><path android:fillColor="#FFE8E8E6" android:pathData="M38.6,27.5h2.8v5.5h-2.8z" /></group>
+    <group android:pivotX="40" android:pivotY="40" android:rotation="300"><path android:fillColor="#FFE8E8E6" android:pathData="M38.6,27.5h2.8v5.5h-2.8z" /></group>
+    <path android:fillColor="#FFF2F2F0" android:pathData="M36.40,40.00a3.6,3.6 0 1,0 7.2,0a3.6,3.6 0 1,0 -7.2,0z" />
 </vector>

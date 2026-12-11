@@ -1,5 +1,10 @@
 package app.sillon.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import coil3.toBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -310,45 +315,41 @@ private fun BoxScope.ObjCd(i: RetroInfo) {
     }
 }
 
-/** Reels shown through a window: the tape goes from the left reel to the right one. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.reels(progress: Float, angle: Float, lc: Offset, rc: Offset, big: Float, small: Float,
-                                                                   hub: Float, tape: Color, hubColor: Color, spoke: Color) {
-    drawCircle(tape, big - (big - small) * progress, lc)
-    drawCircle(tape, small + (big - small) * progress, rc)
-    for (c in listOf(lc, rc)) {
-        drawCircle(hubColor, hub, c)
-        rotate(angle, c) { for (k in 0 until 6) rotate(k * 60f, c) { drawRect(spoke, Offset(c.x - hub * 0.1f, c.y - hub * 0.95f), Size(hub * 0.2f, hub * 0.42f)) } }
-        drawCircle(Color(0xFF2A1A0E), hub * 0.38f, c)
-    }
-}
-
+/**
+ * The cassette (MP3, AAC, streaming): the same drawing as the widget's (Cassette), the album cover stuck on top,
+ * the song on the strip. The body is drawn again only when the tape has moved; the reels turn every frame.
+ */
 @Composable
 private fun BoxScope.ObjTape(i: RetroInfo) {
     val angle = spin(i.playing, -140f) // the reels turn anticlockwise, like a real cassette playing
-    Canvas(Modifier.fillMaxSize()) {
-        val u = 1.dp.toPx()
-        drawRoundRect(Color(0x80000000), Offset(0f, 14 * u), size, CornerRadius(12 * u))
-        drawRoundRect(Brush.linearGradient(listOf(Color(0xD9E08A3C), Color(0xCCB4561A)), Offset.Zero, Offset(size.width, size.height)), cornerRadius = CornerRadius(12 * u))
-        var x = 0f; while (x < size.width) { drawRect(Color(0x0FFFFFFF), Offset(x, 0f), Size(1f, size.height)); x += 6 * u }
-        drawRoundRect(Color(0x80FFAA5A), cornerRadius = CornerRadius(12 * u), style = Stroke(2 * u))
-        // window
-        val win = androidx.compose.ui.geometry.RoundRect(44 * u, 58 * u, size.width - 44 * u, 124 * u, CornerRadius(33 * u))
-        val path = Path().apply { addRoundRect(win) }
-        clipPath(path) {
-            drawRect(Color(0x8C1E0F05))
-            reels(i.progress, angle, Offset(80 * u, 91 * u), Offset(size.width - 80 * u, 91 * u), 40 * u, 26 * u, 21 * u,
-                Color(0xFF3A2312), Color(0xFFF2EFE8), Color(0xFFB9B2A3))
-        }
-        drawPath(path, Color(0x66FFBE78), style = Stroke(2 * u))
-        // bottom part with the tape holes
-        drawRoundRect(Color(0x99A0460A), Offset(60 * u, size.height - 34 * u), Size(size.width - 120 * u, 34 * u), CornerRadius(8 * u))
-        drawCircle(Color(0xFF1A0D05), 5 * u, Offset(87 * u, size.height - 13 * u)); drawCircle(Color(0xFF1A0D05), 5 * u, Offset(size.width - 87 * u, size.height - 13 * u))
-        for (p in listOf(Offset(12f, 12f), Offset(size.width / u - 12, 12f), Offset(12f, size.height / u - 12), Offset(size.width / u - 12, size.height / u - 12)))
-            drawCircle(Color(0xFFD7CBB8), 3.5f * u, p * u)
+    val context = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    var cover by remember(i.art) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(i.art) {
+        if (i.art == null) return@LaunchedEffect
+        cover = runCatching {
+            coil3.SingletonImageLoader.get(context).execute(
+                coil3.request.ImageRequest.Builder(context).data(i.art).size(160).build()).image?.toBitmap()
+        }.getOrNull()?.let { if (it.config == android.graphics.Bitmap.Config.HARDWARE) it.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else it }
     }
-    Box(Modifier.at(14, 12, 292, 28).clip(RoundedCornerShape(3.dp)).background(Color(0xFFF6F1E7))) {
-        Text("${i.track.title} – ${i.track.artist}", style = TextStyle(fontFamily = Marker, fontSize = 16.sp, color = Color(0xFF1D3C8F)),
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+    val t = i.track
+    val time = if (t.duration > 0) "%d:%02d".format(t.duration / 60, t.duration % 60) else ""
+    val step = (i.progress * 300).toInt()
+    val body = remember(t.id, cover, step, density) {
+        app.sillon.widget.Cassette.body(context, app.sillon.widget.Cassette.Info(t.title, t.artist, t.album, time), cover, step / 300f, density)
+            .asImageBitmap()
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        drawRoundRect(Color(0x80000000), Offset(0f, 12.dp.toPx()), size, CornerRadius(12.dp.toPx()))
+        drawImage(body, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()))
+        drawIntoCanvas { cv ->
+            val nc = cv.nativeCanvas
+            nc.save()
+            nc.scale(size.width / app.sillon.widget.Cassette.W, size.height / app.sillon.widget.Cassette.H)
+            app.sillon.widget.Cassette.reel(nc, app.sillon.widget.Cassette.LEFT_X, app.sillon.widget.Cassette.REEL_Y, angle)
+            app.sillon.widget.Cassette.reel(nc, app.sillon.widget.Cassette.RIGHT_X, app.sillon.widget.Cassette.REEL_Y, angle)
+            nc.restore()
+        }
     }
 }
 

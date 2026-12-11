@@ -1093,12 +1093,12 @@
             android:importantForAccessibility="no"
             android:visibility="gone" />
 
-        <!-- Cassette (MP3, AAC, streaming): the body is drawn by the app (label with the title, tape left on each
-             reel); the two reel hubs turn over it while playing. -->
+        <!-- Cassette (MP3, AAC, streaming): the body is drawn by the app (Cassette: album typed on top, cover
+             sticker, song on the strip, tape left on each reel); the two reels turn over it while playing. -->
         <FrameLayout
             android:id="@+id/widget_tape"
             android:layout_width="136dp"
-            android:layout_height="88dp"
+            android:layout_height="89dp"
             android:layout_gravity="center"
             android:visibility="gone">
 
@@ -1110,10 +1110,10 @@
                 android:scaleType="fitXY" />
 
             <FrameLayout
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:layout_marginStart="25dp"
-                android:layout_marginTop="30dp">
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="19.5dp"
+                android:layout_marginTop="24.2dp">
                 <ProgressBar
                     android:id="@+id/widget_reel_left_spinning"
                     android:layout_width="match_parent"
@@ -1132,10 +1132,10 @@
             </FrameLayout>
 
             <FrameLayout
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:layout_marginStart="93dp"
-                android:layout_marginTop="30dp">
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="82.4dp"
+                android:layout_marginTop="24.2dp">
                 <ProgressBar
                     android:id="@+id/widget_reel_right_spinning"
                     android:layout_width="match_parent"
