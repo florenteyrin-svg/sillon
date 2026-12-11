@@ -72,11 +72,13 @@ object Widget {
     }
 
     // The buttons go straight to the playback service (the usual way for a music widget): no remote control
-    // to connect first, which could fail silently. The spectrum button only changes the widget's look.
+    // to connect first, which could fail silently. Started as a foreground service: Android allows that from a
+    // widget tap even when the app is closed (a plain service start is refused then). The spectrum button
+    // only changes the widget's look.
     private fun action(context: Context, name: String, code: Int): PendingIntent =
         if (name == "spectrum") PendingIntent.getBroadcast(context, code, Intent(context, Receiver::class.java).setAction(ACTION).putExtra("a", name),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        else PendingIntent.getService(context, code, Intent(context, PlaybackService::class.java).setAction(ACTION).putExtra("a", name),
+        else PendingIntent.getForegroundService(context, code, Intent(context, PlaybackService::class.java).setAction(ACTION).putExtra("a", name),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun openApp(context: Context) = PendingIntent.getActivity(context, 9, Intent(context, MainActivity::class.java),
@@ -99,7 +101,8 @@ object Widget {
 
         fun show(id: Int, on: Boolean) = v.setViewVisibility(id, if (on) View.VISIBLE else View.GONE)
         // Nothing playing yet: the record, as always
-        val look = if (meta?.title == null) Look.VINYL else lookFor(meta.extras?.getString(Extras.QUALITY))
+        val look = if (meta?.title == null) Look.VINYL
+            else lookFor(qualityOf(meta.extras?.getString(Extras.QUALITY).orEmpty(), meta.extras?.getString(Extras.SPEC).orEmpty()))
         val vinyl = look == Look.VINYL
         show(R.id.widget_vinyl_spinning, vinyl && playing)
         show(R.id.widget_vinyl_still, vinyl && !playing)

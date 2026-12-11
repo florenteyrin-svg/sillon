@@ -32,9 +32,28 @@ data class QueueTrack(
     val appleId: String get() = id.removePrefix(CATALOG_PREFIX)
 }
 
-fun Song.toQueueTrack(mixable: Boolean = false) =
-    QueueTrack(id, title, artist, album, albumId, null, duration, quality, animatedCover, mixable, artistId,
-        techSpec(quality, suffix, bitDepth, samplingRate, bitRate))
+fun Song.toQueueTrack(mixable: Boolean = false): QueueTrack {
+    val spec = techSpec(quality, suffix, bitDepth, samplingRate, bitRate)
+    return QueueTrack(id, title, artist, album, albumId, null, duration, qualityOf(quality, spec), animatedCover, mixable, artistId, spec)
+}
+
+/**
+ * The quality ("hires", "cd", "lossy", "atmos"), or, when it got lost on the way (a list that does not carry it,
+ * an old saved queue), worked out from the technical line: more than 16 bit or 48 kHz is Hi-Res.
+ */
+fun qualityOf(quality: String, spec: String): String {
+    if (quality.isNotEmpty()) return quality
+    val s = spec.uppercase()
+    val bits = Regex("(\\d+) BIT").find(s)?.groupValues?.get(1)?.toIntOrNull()
+    val khz = Regex("([\\d.]+) KHZ").find(s)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+    return when {
+        s.contains("ATMOS") -> "atmos"
+        bits != null && (bits > 16 || khz > 48.0) -> "hires"
+        bits != null -> "cd"
+        s.contains("KBPS") -> "lossy"
+        else -> ""
+    }
+}
 
 /** The technical line of a song: format, bits and kHz (lossless) or kbps (lossy); only what is known. */
 fun techSpec(quality: String, suffix: String, bitDepth: Int, samplingRate: Int, bitRate: Int): String {
@@ -104,7 +123,7 @@ fun MediaItem.toQueueTrack(): QueueTrack {
         albumId = e?.getString(Extras.ALBUM_ID) ?: "",
         artwork = if (mediaId.startsWith(CATALOG_PREFIX)) m.artworkUri?.toString() else null,
         duration = ((m.durationMs ?: 0L) / 1000).toInt(),
-        quality = e?.getString(Extras.QUALITY) ?: "",
+        quality = qualityOf(e?.getString(Extras.QUALITY).orEmpty(), e?.getString(Extras.SPEC).orEmpty()),
         animatedCover = e?.getBoolean(Extras.ANIMATED) ?: false,
         mixable = e?.getBoolean(Extras.MIXABLE) ?: false,
         artistId = e?.getString(Extras.ARTIST_ID) ?: "",

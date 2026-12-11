@@ -152,7 +152,8 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                 // The song on the speaker, even when it is not in the phone's queue
                 val inQueue = st.current?.id?.let { it in now.songIds } == true
                 val shown = if (inQueue || now.title.isEmpty()) st.current else app.sillon.player.QueueTrack(
-                    now.songId ?: "", now.title, now.artist, now.album, "", null, (durMs / 1000).toInt(), "")
+                    now.songId ?: "", now.title, now.artist, now.album, "", null, (durMs / 1000).toInt(),
+                    st.queue.firstOrNull { it.id == now.songId }?.quality ?: "")
                 st.copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs,
                     durationMs = if (durMs > 0) durMs else st.durationMs,
                     // Shuffle and repeat are the speaker's

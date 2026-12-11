@@ -104,6 +104,9 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(openApp)
             .setMediaButtonPreferences(mediaButtons())
             .build()
+        // Known to the service from the start, so its notification can show even when no screen is connected
+        // (the app closed and play pressed on the widget)
+        addSession(session)
         Widget.attach(this, player, api, scope)
         scope.launch { androidx.compose.runtime.snapshotFlow { FavoriteStore.ids.value }.collect { refreshButtons() } }
         watchNetwork()
@@ -117,10 +120,35 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == Widget.ACTION) {
+            // Started from the widget as a foreground service: Android wants a notification at once
+            runCatching { placeholderForeground() }.onFailure { android.util.Log.e("Widget", "foreground failed", it) }
             runCatching { widgetButton(intent.getStringExtra("a")) }.onFailure { android.util.Log.e("Widget", "button failed", it) }
+            // Then the player's own notification takes over while playing; otherwise the service leaves the foreground
+            handler.postDelayed({
+                runCatching {
+                    if (player.playWhenReady && player.mediaItemCount > 0) {
+                        onUpdateNotification(session, true)
+                        getSystemService(android.app.NotificationManager::class.java)?.cancel(PLACEHOLDER_ID)
+                    } else {
+                        androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    }
+                }.onFailure { android.util.Log.e("Widget", "notification failed", it) }
+            }, 1500)
             return START_NOT_STICKY
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** A short notification while the player gets ready (a foreground service must show one right away). */
+    private fun placeholderForeground() {
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (nm.getNotificationChannel(PLACEHOLDER_CHANNEL) == null) {
+            nm.createNotificationChannel(android.app.NotificationChannel(PLACEHOLDER_CHANNEL, "Démarrage de la lecture", android.app.NotificationManager.IMPORTANCE_MIN))
+        }
+        val n = androidx.core.app.NotificationCompat.Builder(this, PLACEHOLDER_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification).setContentTitle("Sillon").setSilent(true).build()
+        androidx.core.app.ServiceCompat.startForeground(this, PLACEHOLDER_ID, n,
+            if (Build.VERSION.SDK_INT >= 29) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
     }
 
     /** A widget button: on the speaker when Music Assistant was chosen, else on the phone's player. */
@@ -587,8 +615,13 @@ class PlaybackService : MediaLibraryService() {
 
     /** Rebuilds playable items (the stream address is not passed between app parts). */
     private suspend fun resolve(item: MediaItem): MediaItem {
-        known[item.mediaId]?.let { return it.toMediaItem(api) }
-        if (item.mediaMetadata.title != null) return item.toQueueTrack().toMediaItem(api)
+        val seen = known[item.mediaId] ?: app.sillon.data.Offline.tracks[item.mediaId]
+        // The song as the app sent it (its quality and technical line), completed with what is known of it
+        if (item.mediaMetadata.title != null) {
+            val t = item.toQueueTrack()
+            return (if (seen != null && t.quality.isEmpty()) t.copy(quality = seen.quality, spec = t.spec.ifEmpty { seen.spec }) else t).toMediaItem(api)
+        }
+        seen?.let { return it.toMediaItem(api) }
         if (item.mediaId.startsWith(CATALOG_PREFIX)) return item
         app.sillon.data.Offline.tracks[item.mediaId]?.let { return it.toMediaItem(api) }
         return api.song(item.mediaId).toQueueTrack().also { known[it.id] = it }.toMediaItem(api)
@@ -728,6 +761,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        private const val PLACEHOLDER_ID = 4021
+        private const val PLACEHOLDER_CHANNEL = "sillon_start"
         val CMD_ALBUM = androidx.media3.session.SessionCommand("sillon.album", Bundle.EMPTY)
         val CMD_ARTIST = androidx.media3.session.SessionCommand("sillon.artist", Bundle.EMPTY)
         val CMD_SHUFFLE = androidx.media3.session.SessionCommand("sillon.shuffle", Bundle.EMPTY)
