@@ -134,7 +134,9 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
     }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalApp provides ctx) {
-        BackHandler(enabled = showPlayer.value) { showPlayer.value = false }
+        // Sideways the player is hidden: Back is then the albums' own
+        val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        BackHandler(enabled = showPlayer.value && !sideways) { showPlayer.value = false }
         Box(Modifier.fillMaxSize()) {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbar) },
@@ -210,7 +212,8 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                 val dock = CoverFx.dock.value && charging && !dockLeft && playing
                 SillonTheme(classic = true) { if (dock) DockScreen { dockLeft = true } else LandscapeBrowser() }
             }
-            AnimatedVisibility(showPlayer.value, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+            // Sideways it is always the albums: the open player waits underneath and comes back upright
+            AnimatedVisibility(showPlayer.value && !landscape, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 // The full-screen player keeps its own look whatever the theme
                 SillonTheme(classic = true) { NowPlayingScreen { showPlayer.value = false } }
             }
