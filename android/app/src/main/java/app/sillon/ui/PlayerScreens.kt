@@ -139,6 +139,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var seeking by remember { mutableStateOf<Float?>(null) }
     var showOutput by remember { mutableStateOf(false) }
     val art = t?.let { artFor(ctx, it, 1200) }
+    val skin by PlayerSkin.skin(ctx)
+    val full = PlayerSkin.isFull(skin) && t != null && !showQueue && !showLyrics
 
     // Like Apple Music: the cover from the top of the screen down to the title, melting into a blurred copy
     // of itself behind the controls
@@ -149,6 +151,18 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final).changes.forEach { it.consume() }
             }
         }) {
+        if (full && t != null) {
+            val st = FullState(t, art, s.isPlaying, s.positionMs, s.durationMs, s.index, s.queue.size, s.shuffle, s.repeatMode,
+                t.id in ctx.favorites.value, !t.isCatalog)
+            val actions = PlayerActions(
+                close = onClose, toggle = { ctx.player.toggle() }, previous = { ctx.player.previous() }, next = { ctx.player.next() },
+                seek = { ctx.player.seekTo((it * s.durationMs.coerceAtLeast(1)).toLong()) },
+                shuffle = { ctx.player.setShuffle(!s.shuffle) }, repeat = { ctx.player.cycleRepeat() },
+                favorite = { if (t.isCatalog) ctx.favoriteCatalog(t) else ctx.toggleFavorite(t.id) },
+                lyrics = { showLyrics = true; showQueue = false }, queue = { showQueue = true; showLyrics = false }, output = { showOutput = true },
+            )
+            if (skin == "hifi") HifiPlayer(st, actions) else ObjetPlayer(st, actions)
+        } else {
         // Like Apple Music: not a blurred photo but a smooth gradient in the cover's own colours, starting with
         // the colour of the cover's lower edge so the cover melts into it
         val (edge, deep) = coverColors(art)
@@ -156,8 +170,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         val bottom by androidx.compose.animation.animateColorAsState(deep, androidx.compose.animation.core.tween(600), label = "bottom")
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.42f to top, 1f to bottom)))
         // Retro player (Réglages): the song plays on a turntable, a CD player or a cassette, by its quality
-        val skin by PlayerSkin.skin(ctx)
-        val retro = skin != "original" && t != null && !showQueue && !showLyrics
+        val retro = skin == "devices" && t != null && !showQueue && !showLyrics
         if (retro) Box(Modifier.fillMaxSize().background(RetroBackground))
 
         Column(Modifier.fillMaxSize()) {
@@ -329,6 +342,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             contentAlignment = Alignment.Center) {
             Box(Modifier.size(width = 40.dp, height = 5.dp).shadow(2.dp, RoundedCornerShape(50)).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.75f)))
         }
+        }
         if (showOutput) OutputSheet { showOutput = false }
     }
 }
@@ -368,7 +382,7 @@ private fun coverColors(url: String?): Pair<Color, Color> {
 
 /** The "…" of Apple Music: album and artist pages, play next, keep on the phone. */
 @Composable
-private fun SongMenu(t: QueueTrack) {
+internal fun SongMenu(t: QueueTrack) {
     val ctx = LocalApp.current
     var open by remember { mutableStateOf(false) }
     Box {
@@ -397,7 +411,7 @@ private fun SongMenu(t: QueueTrack) {
 
 /** Apple Music's thin bar: grows under the finger, a tap or a slide sets the value. */
 @Composable
-private fun ThinBar(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ThinBar(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
     val change by androidx.compose.runtime.rememberUpdatedState(onChange)
     val done by androidx.compose.runtime.rememberUpdatedState(onDone)
     var active by remember { mutableStateOf(false) }

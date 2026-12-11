@@ -26,13 +26,27 @@ data class QueueTrack(
     val animatedCover: Boolean = false,
     val mixable: Boolean = false, // played from a playlist or all songs: the DJ mix may join it to the next
     val artistId: String = "",
+    val spec: String = "", // "FLAC · 24 BIT · 96 KHZ": shown by the retro players
 ) {
     val isCatalog: Boolean get() = id.startsWith(CATALOG_PREFIX)
     val appleId: String get() = id.removePrefix(CATALOG_PREFIX)
 }
 
 fun Song.toQueueTrack(mixable: Boolean = false) =
-    QueueTrack(id, title, artist, album, albumId, null, duration, quality, animatedCover, mixable, artistId)
+    QueueTrack(id, title, artist, album, albumId, null, duration, quality, animatedCover, mixable, artistId,
+        techSpec(quality, suffix, bitDepth, samplingRate, bitRate))
+
+/** The technical line of a song: format, bits and kHz (lossless) or kbps (lossy); only what is known. */
+fun techSpec(quality: String, suffix: String, bitDepth: Int, samplingRate: Int, bitRate: Int): String {
+    val fmt = when {
+        quality == "atmos" -> "DOLBY ATMOS"
+        suffix.equals("m4a", true) || suffix.equals("alac", true) -> if (bitDepth > 0) "ALAC" else "AAC"
+        else -> suffix.uppercase()
+    }
+    val khz = if (samplingRate > 0) (samplingRate / 1000.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else "%.1f".format(java.util.Locale.US, it) } + " KHZ" else null
+    val parts = if (bitDepth > 0) listOf(fmt, "$bitDepth BIT", khz) else listOf(fmt, bitRate.takeIf { it > 0 }?.let { "$it KBPS" }, khz)
+    return parts.filterNotNull().filter { it.isNotEmpty() }.joinToString(" · ")
+}
 
 fun CatalogSong.toQueueTrack() = QueueTrack(
     CATALOG_PREFIX + id, name, artistName, albumName, albumId ?: "", appleArtwork(artworkTemplate),
@@ -47,6 +61,7 @@ object Extras {
     const val MIXABLE = "sillon.mixable"
     const val TRANSITION = "sillon.transition"
     const val ARTIST_ID = "sillon.artistId"
+    const val SPEC = "sillon.spec"
 }
 
 fun QueueTrack.toMediaItem(api: SillonApi): MediaItem {
@@ -57,6 +72,7 @@ fun QueueTrack.toMediaItem(api: SillonApi): MediaItem {
         putBoolean(Extras.CATALOG, isCatalog)
         putBoolean(Extras.MIXABLE, mixable)
         putString(Extras.ARTIST_ID, artistId)
+        putString(Extras.SPEC, spec)
     }
     // A library song's cover by its album, or by itself when the album id is not the server's (e.g. Apple's)
     val art = artwork ?: api.coverUrl(if (isCatalog || albumId.startsWith("al-")) albumId.ifEmpty { id } else id, 600)
@@ -92,6 +108,7 @@ fun MediaItem.toQueueTrack(): QueueTrack {
         animatedCover = e?.getBoolean(Extras.ANIMATED) ?: false,
         mixable = e?.getBoolean(Extras.MIXABLE) ?: false,
         artistId = e?.getString(Extras.ARTIST_ID) ?: "",
+        spec = e?.getString(Extras.SPEC) ?: "",
     )
 }
 

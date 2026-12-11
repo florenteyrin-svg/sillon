@@ -71,8 +71,10 @@ object PlayerSkin {
     fun skin(ctx: AppContext): MutableState<String> =
         state ?: mutableStateOf(ctx.app.settings.playerSkin).also { state = it }
     fun set(ctx: AppContext, v: String) { ctx.app.settings.playerSkin = v; skin(ctx).value = v }
-    fun next(v: String) = when (v) { "original" -> "devices"; "devices" -> "hifi"; else -> "original" }
-    fun label(v: String) = when (v) { "devices" -> "un appareil par format"; "hifi" -> "chaîne hi-fi"; else -> "d'origine" }
+    fun next(v: String) = when (v) { "original" -> "objet"; "objet" -> "devices"; "devices" -> "hifi"; else -> "original" }
+    fun label(v: String) = when (v) { "objet" -> "objet"; "devices" -> "un appareil par format"; "hifi" -> "chaîne hi-fi"; else -> "d'origine" }
+    /** These two take the whole screen (their own buttons); "devices" sits above the usual controls. */
+    fun isFull(v: String) = v == "objet" || v == "hifi"
 }
 
 /** Which machine plays the song: Hi-Res the turntable, CD (and Atmos) the CD player, MP3/AAC the cassette. */
@@ -85,10 +87,10 @@ fun deckFor(t: QueueTrack): Deck = when {
     else -> Deck.TAPE
 }
 
-private val Mono = FontFamily(Font(R.font.sillon_sharetechmono))
-private val Marker = FontFamily(Font(R.font.sillon_permanentmarker))
+internal val Mono = FontFamily(Font(R.font.sillon_sharetechmono))
+internal val Marker = FontFamily(Font(R.font.sillon_permanentmarker))
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private val Label = FontFamily(Font(R.font.sillon_oswald, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))))
+internal val Label = FontFamily(Font(R.font.sillon_oswald, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))))
 
 class RetroInfo(
     val track: QueueTrack, val art: String?, val playing: Boolean, val progress: Float,
@@ -115,19 +117,19 @@ fun RetroDeck(skin: String, info: RetroInfo, modifier: Modifier = Modifier) {
 
 /** Draws in a fixed design size, scaled to fit the space given (the machines keep their proportions). */
 @Composable
-private fun Stage(w: Dp, h: Dp, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+internal fun Stage(w: Dp, h: Dp, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val sc = min(maxWidth / w, maxHeight / h)
         Box(Modifier.requiredSize(w, h).graphicsLayer { scaleX = sc; scaleY = sc }, content = content)
     }
 }
 
-private fun Modifier.at(x: Number, y: Number, w: Number, h: Number) =
+internal fun Modifier.at(x: Number, y: Number, w: Number, h: Number) =
     this.offset(x.toFloat().dp, y.toFloat().dp).size(w.toFloat().dp, h.toFloat().dp)
 
 /** An angle that turns while playing and stops where it is on pause. */
 @Composable
-private fun spin(playing: Boolean, degPerSec: Float): Float {
+internal fun spin(playing: Boolean, degPerSec: Float): Float {
     var a by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing, degPerSec) {
         if (!playing) return@LaunchedEffect
@@ -143,7 +145,7 @@ private fun spin(playing: Boolean, degPerSec: Float): Float {
 
 /** Seconds that run while playing (for the needles and the equalizer). */
 @Composable
-private fun clockSeconds(playing: Boolean): Float {
+internal fun clockSeconds(playing: Boolean): Float {
     var t by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
@@ -154,20 +156,20 @@ private fun clockSeconds(playing: Boolean): Float {
 }
 
 /** Music-like level 0..1 (not measured from the sound: an animation). */
-private fun level(t: Float, seed: Float): Float =
+internal fun level(t: Float, seed: Float): Float =
     (0.55f + 0.25f * sin(t * 7.1f + seed) + 0.15f * sin(t * 13.3f + seed * 2.3f) + 0.08f * sin(t * 2.1f + seed)).coerceIn(0f, 1f)
 
-private fun fmt(ms: Long): String { val s = (ms / 1000).toInt(); return "%d:%02d".format(s / 60, s % 60) }
+internal fun fmt(ms: Long): String { val s = (ms / 1000).toInt(); return "%d:%02d".format(s / 60, s % 60) }
 
-private fun qualityText(t: QueueTrack) = when (t.quality) {
+internal fun qualityText(t: QueueTrack) = when (t.quality) {
     "hires" -> "HI-RES AUDIO"; "cd" -> "LOSSLESS"; "atmos" -> "DOLBY ATMOS"; "lossy" -> "AAC / MP3"; else -> "APPLE MUSIC"
 }
 
-private fun glowText(c: Color, size: Int, r: Float = 14f) = TextStyle(fontFamily = Mono, fontSize = size.sp, color = c, shadow = Shadow(c, Offset.Zero, r))
+internal fun glowText(c: Color, size: Int, r: Float = 14f) = TextStyle(fontFamily = Mono, fontSize = size.sp, color = c, shadow = Shadow(c, Offset.Zero, r))
 
 /** A record seen from above: grooves, a light sheen, the cover as the label; [angle] turns the label. */
 @Composable
-private fun Record(art: String?, angle: Float, modifier: Modifier) {
+internal fun Record(art: String?, angle: Float, modifier: Modifier) {
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2; val c = center
@@ -189,7 +191,7 @@ private fun Record(art: String?, angle: Float, modifier: Modifier) {
 }
 
 /** Tonearm angle (from straight down) that puts the needle at [r] from the record centre. */
-private fun armAngle(px: Float, py: Float, len: Float, cx: Float, cy: Float, r: Float): Float {
+internal fun armAngle(px: Float, py: Float, len: Float, cx: Float, cy: Float, r: Float): Float {
     var lo = 0f; var hi = 70f
     repeat(30) {
         val m = (lo + hi) / 2; val a = m * PI.toFloat() / 180f
@@ -199,7 +201,7 @@ private fun armAngle(px: Float, py: Float, len: Float, cx: Float, cy: Float, r: 
     return (lo + hi) / 2
 }
 
-private fun DrawScope.tonearm(px: Float, py: Float, len: Float, angle: Float, width: Float) {
+internal fun DrawScope.tonearm(px: Float, py: Float, len: Float, angle: Float, width: Float) {
     rotate(angle, Offset(px, py)) {
         drawLine(Color(0xFF555555), Offset(px, py), Offset(px, py - len * 0.16f), width * 2.2f, StrokeCap.Round)
         drawLine(Color(0x55000000), Offset(px + width, py + width), Offset(px + width, py + len + width), width, StrokeCap.Round)
@@ -213,7 +215,7 @@ private fun DrawScope.tonearm(px: Float, py: Float, len: Float, angle: Float, wi
 // ---------------------------------------------------------------- one machine per format
 
 @Composable
-private fun BoxScope.Turntable(i: RetroInfo) {
+internal fun BoxScope.Turntable(i: RetroInfo) {
     val angle = spin(i.playing, 200f) // 33⅓ turns a minute
     val pivotX = 287f; val pivotY = 65f; val len = 250f
     val target = if (i.playing) armAngle(pivotX, pivotY, len, 168f, 180f, 132f - 72f * i.progress) else 0f
@@ -254,13 +256,13 @@ private fun BoxScope.Turntable(i: RetroInfo) {
 }
 
 @Composable
-private fun SpeedKey(t: String, on: Boolean) {
+internal fun SpeedKey(t: String, on: Boolean) {
     Text(t, style = TextStyle(fontFamily = Label, fontSize = 11.sp, letterSpacing = 1.5.sp, color = if (on) Color(0xFF2A1B10) else Color(0xFFF1E3C8)),
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (on) Color(0xFFE0A04A) else Color(0xFF2A1B10)).padding(horizontal = 9.dp, vertical = 4.dp))
 }
 
 @Composable
-private fun BoxScope.CdPlayer(i: RetroInfo) {
+internal fun BoxScope.CdPlayer(i: RetroInfo) {
     val angle = spin(i.playing, 320f)
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
         .background(Brush.linearGradient(0f to Color(0xFFE7E8EA), 0.45f to Color(0xFFB9BCC1), 0.6f to Color(0xFFD5D7DA), 1f to Color(0xFFA7AAB0)))) {
@@ -300,7 +302,7 @@ private fun BoxScope.CdPlayer(i: RetroInfo) {
 }
 
 @Composable
-private fun Vfd(i: RetroInfo, modifier: Modifier, big: Int, on: Boolean = true) {
+internal fun Vfd(i: RetroInfo, modifier: Modifier, big: Int, on: Boolean = true) {
     val c = Color(0xFF7DFCD6)
     Row(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF0B1512)).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -316,7 +318,7 @@ private fun Vfd(i: RetroInfo, modifier: Modifier, big: Int, on: Boolean = true) 
 }
 
 @Composable
-private fun BoxScope.Walkman(i: RetroInfo) {
+internal fun BoxScope.Walkman(i: RetroInfo) {
     val angle = spin(i.playing, 140f)
     val t = clockSeconds(i.playing)
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Brush.verticalGradient(listOf(Color(0xFF3B3A38), Color(0xFF262524))))) {
@@ -333,7 +335,7 @@ private fun BoxScope.Walkman(i: RetroInfo) {
 
 /** A cassette: J-card written in felt pen, rainbow stripe, the window with the two reels. */
 @Composable
-private fun Cassette(i: RetroInfo, angle: Float, modifier: Modifier, big: Boolean) {
+internal fun Cassette(i: RetroInfo, angle: Float, modifier: Modifier, big: Boolean) {
     Box(modifier.clip(RoundedCornerShape(if (big) 8.dp else 3.dp)).background(Brush.verticalGradient(listOf(Color(0xFFECE5D6), Color(0xFFD8CFBC))))) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val w = maxWidth.value; val h = maxHeight.value
@@ -379,7 +381,7 @@ private fun Cassette(i: RetroInfo, angle: Float, modifier: Modifier, big: Boolea
 }
 
 @Composable
-private fun VuMeter(level: Float, modifier: Modifier, on: Boolean = true) {
+internal fun VuMeter(level: Float, modifier: Modifier, on: Boolean = true) {
     val needle by animateFloatAsState(-38f + 64f * level, tween(120), label = "vu")
     Canvas(modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFF2A2620))) {
         val pad = 3.dp.toPx()
@@ -395,7 +397,7 @@ private fun VuMeter(level: Float, modifier: Modifier, on: Boolean = true) {
 // ---------------------------------------------------------------- the hi-fi stack
 
 @Composable
-private fun BoxScope.HifiStack(i: RetroInfo, deck: Deck) {
+internal fun BoxScope.HifiStack(i: RetroInfo, deck: Deck) {
     val t = clockSeconds(i.playing)
     val vinylAngle = spin(i.playing && deck == Deck.VINYL, 200f)
     val reelAngle = spin(i.playing && deck == Deck.TAPE, 140f)
@@ -477,7 +479,7 @@ private fun BoxScope.HifiStack(i: RetroInfo, deck: Deck) {
 
 /** One element of the stack; when it is not the one playing it stays dark with its power light off. */
 @Composable
-private fun HifiUnit(height: Int, on: Boolean, name: String, top: Color, bottom: Color, dark: Boolean = true, nameRight: Boolean = false,
+internal fun HifiUnit(height: Int, on: Boolean, name: String, top: Color, bottom: Color, dark: Boolean = true, nameRight: Boolean = false,
                      content: @Composable BoxScope.() -> Unit) {
     Box(Modifier.fillMaxWidth().size(width = 0.dp, height = height.dp).clip(RoundedCornerShape(5.dp))
         .background(Brush.verticalGradient(listOf(top, bottom)))) {
