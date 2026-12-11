@@ -162,7 +162,6 @@ private fun objFor(t: QueueTrack) = when (t.quality) {
 }
 
 private fun objAccent(o: Obj) = when (o) { Obj.VINYL -> Color(0xFFE2485A); Obj.CD -> Color(0xFFFF7A1A); Obj.TAPE -> Color(0xFFF2A33A); Obj.REEL -> Color(0xFF5FD3C0) }
-private fun objTint(o: Obj) = when (o) { Obj.VINYL -> Color(0xFF3A1620); Obj.CD -> Color(0xFF3A2412); Obj.TAPE -> Color(0xFF3B2A14); Obj.REEL -> Color(0xFF123230) }
 
 @Composable
 fun ObjetPlayer(st: FullState, a: PlayerActions, lyrics: Boolean = false, menu: @Composable () -> Unit = { SongMenu(st.track) }) {
@@ -172,9 +171,16 @@ fun ObjetPlayer(st: FullState, a: PlayerActions, lyrics: Boolean = false, menu: 
     var seeking by remember { mutableStateOf<Float?>(null) }
     val (vol, setVol) = rememberVolume()
     val mono = TextStyle(fontFamily = Mono, fontSize = 10.sp, letterSpacing = 1.2.sp, color = Color(0xFF8B8B90))
-    Box(Modifier.fillMaxSize().background(Color(0xFF141215)).drawBehind {
-        drawRect(Brush.radialGradient(listOf(objTint(o), Color.Transparent), Offset(size.width / 2, size.height * 0.85f), size.height * 0.7f))
+    // The background takes the album cover's colours (dark enough for the text), changing smoothly with the song
+    val pal = rememberCoverPalette(st.art)
+    val base by androidx.compose.animation.animateColorAsState(androidx.compose.ui.graphics.lerp(Color.Black, pal[2], 0.22f), tween(900), label = "base")
+    val glowLow by androidx.compose.animation.animateColorAsState(pal[0].copy(alpha = 0.5f), tween(900), label = "low")
+    val glowHigh by androidx.compose.animation.animateColorAsState(pal[1].copy(alpha = 0.35f), tween(900), label = "high")
+    Box(Modifier.fillMaxSize().background(base).drawBehind {
+        drawRect(Brush.radialGradient(listOf(glowLow, Color.Transparent), Offset(size.width / 2, size.height * 0.85f), size.height * 0.7f))
+        drawRect(Brush.radialGradient(listOf(glowHigh, Color.Transparent), Offset(size.width * 0.2f, size.height * 0.1f), size.height * 0.5f))
     }) {
+        if (CoverFx.aura.value) AuraBackground(st.art, Modifier.fillMaxSize(), strength = 0.28f)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
                 IconButton(onClick = a.close) { Icon(Icons.Filled.KeyboardArrowDown, "Fermer", tint = Color(0xFF9A9A9F)) }
