@@ -48,6 +48,11 @@ class Settings(context: Context) {
         get() = prefs.getString("appTheme", "classic") ?: "classic"
         set(v) = prefs.edit().putString("appTheme", v).apply()
 
+    /** Full-screen player: "original", "devices" (a machine per format) or "hifi" (the stack). */
+    var playerSkin: String
+        get() = prefs.getString("playerSkin", "original") ?: "original"
+        set(v) = prefs.edit().putString("playerSkin", v).apply()
+
     val isSignedIn: Boolean get() = serverUrl.isNotEmpty() && apiKey.isNotEmpty()
 
     fun signOut() = prefs.edit().remove("apiKey").apply()

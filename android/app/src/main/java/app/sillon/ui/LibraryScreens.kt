@@ -526,6 +526,10 @@ fun SettingsScreen() {
                 NavRow("Thème : " + Themes.byId(Themes.id.value).name) { pick = true }
             }
             run {
+                val skin by PlayerSkin.skin(ctx)
+                NavRow("Lecteur : " + PlayerSkin.label(skin)) { PlayerSkin.set(ctx, PlayerSkin.next(skin)) }
+            }
+            run {
                 val style by LandscapePrefs.style(ctx)
                 NavRow("Téléphone à l'horizontale : " + if (style == "crate") "bac à disques" else "vinyles") {
                     LandscapePrefs.set(ctx, if (style == "crate") "vinyl" else "crate")

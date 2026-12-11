@@ -155,9 +155,21 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         val top by androidx.compose.animation.animateColorAsState(edge, androidx.compose.animation.core.tween(600), label = "top")
         val bottom by androidx.compose.animation.animateColorAsState(deep, androidx.compose.animation.core.tween(600), label = "bottom")
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.42f to top, 1f to bottom)))
+        // Retro player (Réglages): the song plays on a turntable, a CD player or a cassette, by its quality
+        val skin by PlayerSkin.skin(ctx)
+        val retro = skin != "original" && t != null && !showQueue && !showLyrics
+        if (retro) Box(Modifier.fillMaxSize().background(RetroBackground))
 
         Column(Modifier.fillMaxSize()) {
-            if (!showQueue && !showLyrics) Box(
+            if (retro && t != null) {
+                RetroDeck(skin, RetroInfo(t, art, s.isPlaying, (s.positionMs.toFloat() / s.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    s.positionMs, s.index, s.queue.size),
+                    Modifier.fillMaxWidth().weight(1f).statusBarsPadding().padding(start = 14.dp, end = 14.dp, top = 34.dp, bottom = 10.dp)
+                        .pointerInput(Unit) {
+                            var total = 0f
+                            detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total > 220f) onClose() }) { c, dy -> total += dy; c.consume() }
+                        })
+            } else if (!showQueue && !showLyrics) Box(
                 // The cover in its own square format, across the top
                 Modifier.fillMaxWidth().aspectRatio(1f)
                     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
@@ -193,7 +205,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 // The cover opens the album, like Apple Music
                 if (t != null) Box(Modifier.fillMaxSize().clickableNoRipple { ctx.showAlbumOf(t) })
             }
-            if (!showQueue && !showLyrics) Spacer(Modifier.weight(1f))
+            if (retro) Unit
+            else if (!showQueue && !showLyrics) Spacer(Modifier.weight(1f))
             else Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
                 Spacer(Modifier.statusBarsPadding().height(40.dp))
                 if (t == null) Spacer(Modifier.weight(1f))
