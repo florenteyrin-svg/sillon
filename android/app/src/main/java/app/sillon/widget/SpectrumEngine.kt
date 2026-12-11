@@ -55,11 +55,27 @@ object SpectrumEngine {
     @Volatile private var fft: ByteArray? = null
     private var running = false
     private var lastBitmap: Bitmap? = null
+    private var lastSession = 0
+    private var lastPlaying = false
+    private var lastTurnedOn = true
+    private var beatUsers = 0
+    private var bassAverage = 0f
+
+    /** 0..1: how much the bass is above its recent average (a kick, a beat). Read by the player's cover. */
+    @Volatile var beat = 0f
+        private set
+
+    /** The player's cover wants the beat: the analysis then runs even without the widget. */
+    fun wantBeat(context: Context, on: Boolean) {
+        beatUsers = max(0, beatUsers + if (on) 1 else -1)
+        update(context, lastSession, lastPlaying, lastTurnedOn)
+    }
 
     /** From the app: the player's audio session, whether it plays, and whether the user turned the spectrum on. */
     fun update(context: Context, newSessionId: Int, playing: Boolean, turnedOn: Boolean) {
         appContext = context.applicationContext
-        val wanted = turnedOn && playing && newSessionId != 0 && hasPermission(context) && hasVinylWidget(context)
+        lastSession = newSessionId; lastPlaying = playing; lastTurnedOn = turnedOn
+        val wanted = playing && newSessionId != 0 && hasPermission(context) && (turnedOn && hasVinylWidget(context) || beatUsers > 0)
         if (!wanted) {
             stop(clear = !turnedOn || !playing)
             return
@@ -104,7 +120,8 @@ object SpectrumEngine {
             val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
             if (power.isInteractive) {
                 try {
-                    pushFrame(context)
+                    analyse()
+                    pushFrame(context, analysed = true)
                 } catch (e: Exception) {
                     Log.w(TAG, "Could not draw the spectrum", e)
                 }
@@ -118,7 +135,7 @@ object SpectrumEngine {
         handler.removeCallbacks(tick)
         release()
         if (clear) {
-            levels.fill(0f); peaks.fill(0f)
+            levels.fill(0f); peaks.fill(0f); beat = 0f
             appContext?.let { context -> runCatching { pushFrame(context, blank = true) } }
         }
     }
@@ -166,12 +183,15 @@ object SpectrumEngine {
             levels[b] = if (target > levels[b]) target else levels[b] * 0.82f + target * 0.18f
             peaks[b] = if (levels[b] > peaks[b]) levels[b] else max(0f, peaks[b] - 0.025f)
         }
+        val bass = (levels[0] + levels[1] + levels[2] + levels[3] + levels[4]) / 5
+        bassAverage = bassAverage * 0.92f + bass * 0.08f
+        beat = ((bass - bassAverage) * 6f).coerceIn(0f, 1f)
     }
 
-    private fun pushFrame(context: Context, blank: Boolean = false) {
+    private fun pushFrame(context: Context, blank: Boolean = false, analysed: Boolean = false) {
         val widgetIds = ids(context)
         if (widgetIds.isEmpty()) return
-        if (!blank) analyse()
+        if (!blank && !analysed) analyse()
         val density = context.resources.displayMetrics.density
         val w = (230 * density * 0.5f).toInt().coerceAtLeast(100)
         val h = (52 * density * 0.5f).toInt().coerceAtLeast(24)

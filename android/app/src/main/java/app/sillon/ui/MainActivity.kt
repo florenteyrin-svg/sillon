@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
         }
         val app = application as SillonApp
         Themes.load(app.settings)
+        CoverFx.load(app.settings)
         setContent {
             SillonTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
@@ -199,7 +201,12 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
             // Phone turned sideways: the albums go by like records (the portrait screens stay underneath)
             val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             if (landscape) {
-                SillonTheme(classic = true) { LandscapeBrowser() }
+                // Charging sideways with music: the bedside screen (a tap goes back to the albums until unplugged)
+                val charging = rememberCharging()
+                var dockLeft by remember { mutableStateOf(false) }
+                LaunchedEffect(charging) { if (!charging) dockLeft = false }
+                val dock = CoverFx.dock.value && charging && !dockLeft && player.state.collectAsState().value.current != null
+                SillonTheme(classic = true) { if (dock) DockScreen { dockLeft = true } else LandscapeBrowser() }
             }
             AnimatedVisibility(showPlayer.value, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 // The full-screen player keeps its own look whatever the theme

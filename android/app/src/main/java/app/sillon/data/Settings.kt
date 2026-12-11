@@ -53,6 +53,10 @@ class Settings(context: Context) {
         get() = prefs.getString("playerSkin", "objet") ?: "objet"
         set(v) = prefs.edit().putString("playerSkin", v).apply()
 
+    /** Small preferences of the look (animated covers and their effects). */
+    fun get(key: String, default: String): String = prefs.getString(key, default) ?: default
+    fun put(key: String, value: String) = prefs.edit().putString(key, value).apply()
+
     val isSignedIn: Boolean get() = serverUrl.isNotEmpty() && apiKey.isNotEmpty()
 
     fun signOut() = prefs.edit().remove("apiKey").apply()

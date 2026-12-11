@@ -73,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -97,7 +98,7 @@ import app.sillon.data.formatDuration
 import app.sillon.player.QueueTrack
 import coil3.compose.AsyncImage
 
-private fun artFor(ctx: AppContext, t: QueueTrack, size: Int) =
+internal fun artFor(ctx: AppContext, t: QueueTrack, size: Int) =
     t.artwork ?: ctx.api.coverUrl(if (t.isCatalog || t.albumId.startsWith("al-")) t.albumId.ifEmpty { t.id } else t.id, size)
 
 @Composable
@@ -139,6 +140,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var seeking by remember { mutableStateOf<Float?>(null) }
     var showOutput by remember { mutableStateOf(false) }
     val art = t?.let { artFor(ctx, it, 1200) }
+    val video = rememberCoverVideo(t)
     val skin by PlayerSkin.skin(ctx)
     // The "objet" player shows the lyrics in its own look; the hi-fi opens the usual lyrics screen
     val full = PlayerSkin.isFull(skin) && t != null && !showQueue && !(showLyrics && skin == "hifi")
@@ -154,7 +156,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         }) {
         if (full && t != null) {
             val st = FullState(t, art, s.isPlaying, s.positionMs, s.durationMs, s.index, s.queue.size, s.shuffle, s.repeatMode,
-                t.id in ctx.favorites.value, !t.isCatalog)
+                t.id in ctx.favorites.value, !t.isCatalog, video)
             val actions = PlayerActions(
                 close = onClose, toggle = { ctx.player.toggle() }, previous = { ctx.player.previous() }, next = { ctx.player.next() },
                 seek = { ctx.player.seekTo((it * s.durationMs.coerceAtLeast(1)).toLong()) },
@@ -173,6 +175,20 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         // Retro player (Réglages): the song plays on a turntable, a CD player or a cassette, by its quality
         val retro = skin == "devices" && t != null && !showQueue && !showLyrics
         if (retro) Box(Modifier.fillMaxSize().background(RetroBackground))
+        // The cover's colours drifting behind the controls
+        if (!retro && CoverFx.aura.value) AuraBackground(art, Modifier.fillMaxSize(), strength = 0.55f)
+        // Animated cover in full screen: the video behind everything, the controls on a dark fade
+        val coverVideo = if (retro) null else video
+        val immersive = CoverFx.immersive.value && coverVideo != null && !showQueue && !showLyrics
+        var immersiveOn by remember(coverVideo) { mutableStateOf(false) }
+        if (immersive && coverVideo != null) {
+            CroppedVideo(coverVideo, Modifier.fillMaxSize()) { immersiveOn = it }
+            if (immersiveOn) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = 0.3f), 0.18f to Color.Transparent, 0.5f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.7f), 1f to Color.Black.copy(alpha = 0.92f))))
+        }
+        val bigCover = immersive && immersiveOn
+        val beat = rememberBeat(CoverFx.breathe.value && !bigCover && !retro, s.isPlaying)
+        val tilt = rememberTilt(CoverFx.tilt.value && !bigCover && !retro && !showQueue && !showLyrics)
 
         Column(Modifier.fillMaxSize()) {
             if (retro && t != null) {
@@ -186,6 +202,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             } else if (!showQueue && !showLyrics) Box(
                 // The cover in its own square format, across the top
                 Modifier.fillMaxWidth().aspectRatio(1f)
+                    // Breathes with the bass and leans with the phone (Réglages > Pochettes animées)
+                    .coverMotion(tilt, beat)
                     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
@@ -201,21 +219,14 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total > 220f) onClose() }) { c, dy -> total += dy; c.consume() }
                     }
             ) {
-                if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                // Asked for every library song: shown only if the album has one (nothing appears otherwise)
-                if (t != null && !t.isCatalog) AnimatedCover(ctx.api.animatedCoverUrl(t.albumId.takeIf { it.startsWith("al-") } ?: t.id))
-                // Apple Music song: the animated cover of its album on Apple Music
-                if (t != null && t.isCatalog && t.albumId.isNotEmpty()) {
-                    var video by remember(t.albumId) { mutableStateOf(catalogVideos[t.albumId]) }
-                    LaunchedEffect(t.albumId) {
-                        if (video == null) runCatching { ctx.api.catalogAlbum(t.albumId) }.onSuccess {
-                            val v = it?.animatedVideo.orEmpty()
-                            catalogVideos[t.albumId] = v
-                            video = v
-                        }
-                    }
-                    video?.takeIf { it.isNotEmpty() }?.let { AnimatedCover(it) }
-                }
+                var squareOn by remember(coverVideo) { mutableStateOf(false) }
+                val still = !bigCover && !squareOn
+                if (art != null && !bigCover) AsyncImage(art, null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clipToBounds().livingZoom(CoverFx.living.value && still))
+                // The animated cover in its square (when not in full screen); nothing appears when the album has none
+                if (coverVideo != null && !immersive) AnimatedCover(coverVideo) { squareOn = it }
+                // A light passing over the cover, which follows the phone's tilt
+                if (!bigCover && (CoverFx.living.value && still || CoverFx.tilt.value)) Sheen(shift = { tilt.value.x * 1.2f })
                 // The cover opens the album, like Apple Music
                 if (t != null) Box(Modifier.fillMaxSize().clickableNoRipple { ctx.showAlbumOf(t) })
             }
@@ -526,12 +537,9 @@ fun AlbumCover(art: String?, animated: String?, modifier: Modifier) {
     }
 }
 
-/** Apple's animated covers of the albums seen, by Apple album id ("" when there is none). */
-private val catalogVideos = HashMap<String, String>()
-
 @OptIn(UnstableApi::class)
 @Composable
-fun AnimatedCover(url: String) {
+fun AnimatedCover(url: String, modifier: Modifier = Modifier.fillMaxSize(), onReady: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val ctx = LocalApp.current
     val exo = remember(url) {
@@ -546,17 +554,20 @@ fun AnimatedCover(url: String) {
             }
     }
     var ready by remember(url) { mutableStateOf(false) }
+    val report = androidx.compose.runtime.rememberUpdatedState(onReady)
     DisposableEffect(exo) {
         val l = object : Player.Listener {
-            override fun onRenderedFirstFrame() { ready = true }
+            override fun onRenderedFirstFrame() { ready = true; report.value(true) }
         }
         exo.addListener(l)
-        onDispose { exo.removeListener(l); exo.release() }
+        onDispose { exo.removeListener(l); exo.release(); report.value(false) }
     }
     // A TextureView (not a SurfaceView) so the video melts into the background like the still cover
-    AndroidView(
-        factory = { c -> android.view.TextureView(c).also { exo.setVideoTextureView(it) } },
-        // Shown only once the first frame is drawn, so the still cover never flashes black
-        modifier = Modifier.fillMaxSize().then(if (ready) Modifier else Modifier.width(0.dp)),
-    )
+    Box(modifier) {
+        AndroidView(
+            factory = { c -> android.view.TextureView(c).also { exo.setVideoTextureView(it) } },
+            // Shown only once the first frame is drawn, so the still cover never flashes black
+            modifier = Modifier.fillMaxSize().then(if (ready) Modifier else Modifier.width(0.dp)),
+        )
+    }
 }

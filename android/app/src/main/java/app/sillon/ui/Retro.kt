@@ -94,7 +94,7 @@ internal val Label = FontFamily(Font(R.font.sillon_oswald, FontWeight.SemiBold, 
 
 class RetroInfo(
     val track: QueueTrack, val art: String?, val playing: Boolean, val progress: Float,
-    val positionMs: Long, val index: Int, val count: Int,
+    val positionMs: Long, val index: Int, val count: Int, val video: String? = null,
 )
 
 /** Background of the player behind the machines: a dim living room. */
@@ -169,7 +169,7 @@ internal fun glowText(c: Color, size: Int, r: Float = 14f) = TextStyle(fontFamil
 
 /** A record seen from above: grooves, a light sheen, the cover as the label; [angle] turns the label. */
 @Composable
-internal fun Record(art: String?, angle: Float, modifier: Modifier) {
+internal fun Record(art: String?, angle: Float, modifier: Modifier, video: String? = null) {
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2; val c = center
@@ -185,6 +185,8 @@ internal fun Record(art: String?, angle: Float, modifier: Modifier) {
         Box(Modifier.fillMaxSize(0.36f).align(Alignment.Center).graphicsLayer { rotationZ = angle }.clip(CircleShape)
             .background(Color(0xFF7A2E2E))) {
             if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            // The animated cover on the label, turning with the record
+            if (video != null) AnimatedCover(video)
         }
         Box(Modifier.align(Alignment.Center).size(7.dp).clip(CircleShape).background(Color(0xFFDDDDDD)).border(1.5.dp, Color(0xFF555555), CircleShape))
     }

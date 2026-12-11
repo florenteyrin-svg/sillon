@@ -31,6 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,9 +83,14 @@ fun HomeScreen() {
                 SectionTitle("Reprendre")
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.material3.LocalContentColor provides (style.cardContent ?: MaterialTheme.colorScheme.onSurface)) {
+                Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().styledCard(style, MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { ctx.showPlayer.value = true }) {
+                // The album's animated cover across the top of the card (only while the player is closed)
+                val video = rememberCoverVideo(current).takeIf { !ctx.showPlayer.value }
+                var videoOn by remember(video) { mutableStateOf(false) }
+                if (video != null) CroppedVideo(video, Modifier.fillMaxWidth().height(if (videoOn) 170.dp else 0.dp)) { videoOn = it }
                 Row(
-                    Modifier.padding(horizontal = 20.dp).fillMaxWidth().styledCard(style, MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { ctx.showPlayer.value = true }.padding(14.dp),
+                    Modifier.fillMaxWidth().padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Artwork(current.artwork ?: api.coverUrl(current.albumId.ifEmpty { current.id }, 300), Modifier.size(84.dp))
@@ -102,6 +110,7 @@ fun HomeScreen() {
                         Icon(if (player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             if (player.isPlaying) "Pause" else "Lecture", tint = MaterialTheme.colorScheme.onPrimary)
                     }
+                }
                 }
                 }
                 Spacer(Modifier.height(18.dp))

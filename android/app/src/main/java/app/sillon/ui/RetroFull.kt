@@ -94,9 +94,10 @@ class PlayerActions(
 class FullState(
     val track: QueueTrack, val art: String?, val playing: Boolean, val positionMs: Long, val durationMs: Long,
     val index: Int, val count: Int, val shuffle: Boolean, val repeatMode: Int, val favorite: Boolean, val lyricsOk: Boolean,
+    val video: String? = null,
 ) {
     val progress get() = (positionMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
-    fun info() = RetroInfo(track, art, playing, progress, positionMs, index, count)
+    fun info() = RetroInfo(track, art, playing, progress, positionMs, index, count, video)
 }
 
 /** The phone's music volume, followed live (buttons on the side included). */
@@ -255,7 +256,7 @@ private fun BoxScope.ObjVinyl(i: RetroInfo) {
             }
         }
     }
-    Record(i.art, angle, Modifier.at(18, 18, 294, 294))
+    Record(i.art, angle, Modifier.at(18, 18, 294, 294), video = i.video)
     Canvas(Modifier.fillMaxSize()) {
         val u = 1.dp.toPx()
         drawRoundRect(Brush.horizontalGradient(listOf(Color(0xFF555555), Color(0xFFCCCCCC), Color(0xFF555555)), (px - 12) * u, (px + 12) * u),
@@ -284,6 +285,8 @@ private fun BoxScope.ObjCd(i: RetroInfo) {
         // The album cover printed on the disc, like a picture CD
         if (i.art != null) coil3.compose.AsyncImage(i.art, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier.fillMaxSize().padding(4.dp).clip(CircleShape))
+        // The animated cover printed on the disc: it turns and moves at the same time
+        if (i.video != null) AnimatedCover(i.video, Modifier.fillMaxSize().padding(4.dp).clip(CircleShape))
         else Column(Modifier.offset(44.dp, 70.dp)) {
             Text("SILLON", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Color(0xFF55595F)))
             Text("COMPACT DISC · DIGITAL AUDIO", style = TextStyle(fontSize = 6.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp, color = Color(0xFF6A6E74)))

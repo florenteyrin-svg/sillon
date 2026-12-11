@@ -530,6 +530,11 @@ fun SettingsScreen() {
                 NavRow("Lecteur : " + PlayerSkin.label(skin)) { PlayerSkin.set(ctx, PlayerSkin.next(skin)) }
             }
             run {
+                var open by remember { mutableStateOf(false) }
+                if (open) CoverFxDialog(ctx.app.settings) { open = false }
+                NavRow("Pochettes animées et effets") { open = true }
+            }
+            run {
                 val style by LandscapePrefs.style(ctx)
                 NavRow("Téléphone à l'horizontale : " + if (style == "crate") "bac à disques" else "vinyles") {
                     LandscapePrefs.set(ctx, if (style == "crate") "vinyl" else "crate")
