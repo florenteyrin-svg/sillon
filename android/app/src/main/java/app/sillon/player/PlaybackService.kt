@@ -122,6 +122,7 @@ class PlaybackService : MediaLibraryService() {
         if (intent?.action == Widget.ACTION) {
             // Started from the widget as a foreground service: Android wants a notification at once
             runCatching { placeholderForeground() }.onFailure { android.util.Log.e("Widget", "foreground failed", it) }
+            lastSearch = intent.getStringExtra("q")
             runCatching { widgetButton(intent.getStringExtra("a")) }.onFailure { android.util.Log.e("Widget", "button failed", it) }
             // Then the player's own notification takes over while playing; otherwise the service leaves the foreground
             handler.postDelayed({
@@ -138,6 +139,8 @@ class PlaybackService : MediaLibraryService() {
         }
         return super.onStartCommand(intent, flags, startId)
     }
+
+    private var lastSearch: String? = null
 
     /** A short notification while the player gets ready (a foreground service must show one right away). */
     private fun placeholderForeground() {
@@ -163,6 +166,14 @@ class PlaybackService : MediaLibraryService() {
             "toggle" -> if (player.isPlaying) player.pause() else {
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 player.play()
+            }
+            "play" -> { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
+            "search" -> scope.launch {
+                val query = lastSearch ?: return@launch
+                val found = runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.search(query).songs } }.getOrDefault(emptyList())
+                if (found.isEmpty()) { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play(); return@launch }
+                player.setMediaItems(found.map { it.toQueueTrack().toMediaItem(api) })
+                player.prepare(); player.play()
             }
             "prev" -> player.seekToPrevious()
             "next" -> player.seekToNextMediaItem()

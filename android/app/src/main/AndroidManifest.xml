@@ -39,6 +39,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- "Play music on Sillon" from Samsung Routines, an assistant...: a search, or empty to resume -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <service
@@ -54,6 +59,13 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <!-- Play / pause keys from outside (Samsung Routines, headphones, Bluetooth) even when the app is closed:
+             the player starts again where it was -->
+        <receiver android:name="androidx.media3.session.MediaButtonReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
         <provider android:name=".widget.FrameProvider" android:authorities="app.sillon" android:exported="true" />
         <receiver android:name=".player.Widget$Receiver" android:exported="false" android:label="Sillon vinyle">
             <intent-filter>

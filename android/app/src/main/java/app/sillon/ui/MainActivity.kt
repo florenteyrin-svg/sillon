@@ -66,8 +66,29 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var connection: PlayerConnection? = null
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        playFromSearch(intent)
+    }
+
+    /**
+     * "Play music on Sillon" (Samsung Routines, an assistant): the player resumes, or plays what was asked for,
+     * and the app goes back behind what the person was doing.
+     */
+    private fun playFromSearch(intent: android.content.Intent?): Boolean {
+        if (intent?.action != android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return false
+        val query = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty().trim()
+        runCatching {
+            startForegroundService(android.content.Intent(this, app.sillon.player.PlaybackService::class.java)
+                .setAction(app.sillon.player.Widget.ACTION).putExtra("a", if (query.isEmpty()) "play" else "search").putExtra("q", query))
+        }.onFailure { android.util.Log.e("Sillon", "play from search failed", it) }
+        moveTaskToBack(true)
+        return true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) playFromSearch(intent)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 33) {
             registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
