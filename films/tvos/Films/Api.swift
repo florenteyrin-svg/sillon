@@ -1,0 +1,216 @@
+import Foundation
+import Security
+
+struct ApiError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Saved sign-in (the password stays in the Keychain, so the app signs in again by itself).
+enum Keychain {
+    private static func query(_ key: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "films",
+         kSecAttrAccount as String: key]
+    }
+
+    static func set(_ value: String, for key: String) {
+        SecItemDelete(query(key) as CFDictionary)
+        var add = query(key)
+        add[kSecValueData as String] = Data(value.utf8)
+        if SecItemAdd(add as CFDictionary, nil) != errSecSuccess {
+            // Some re-signed apps get no Keychain: keep it on the Apple TV anyway
+            UserDefaults.standard.set(value, forKey: "kc." + key)
+        }
+    }
+
+    static func get(_ key: String) -> String? {
+        var q = query(key)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        if SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data {
+            return String(data: d, encoding: .utf8)
+        }
+        return UserDefaults.standard.string(forKey: "kc." + key)
+    }
+
+    static func remove(_ key: String) {
+        SecItemDelete(query(key) as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: "kc." + key)
+    }
+}
+
+/// The Seerr server.
+@MainActor
+final class Api: ObservableObject {
+    static let shared = Api()
+    static let defaultServer = "https://films.tazr2.ovh"
+
+    @Published private(set) var server: String
+    @Published private(set) var user: String
+    @Published private(set) var signedIn: Bool
+    @Published private(set) var checking = true
+
+    private let defaults = UserDefaults.standard
+    private let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 30
+        c.httpCookieStorage = HTTPCookieStorage.shared
+        c.httpShouldSetCookies = true
+        c.httpCookieAcceptPolicy = .always
+        return URLSession(configuration: c)
+    }()
+
+    private init() {
+        server = defaults.string(forKey: "server") ?? Api.defaultServer
+        user = defaults.string(forKey: "user") ?? ""
+        signedIn = Keychain.get("password") != nil
+    }
+
+    // ---- sign-in ----
+
+    /// local = a Seerr account (e-mail), otherwise the Jellyfin account.
+    func signIn(server raw: String, user: String, password: String, local: Bool) async throws {
+        var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while url.hasSuffix("/") { url.removeLast() }
+        if !url.lowercased().hasPrefix("http") {
+            let lan = url.hasPrefix("10.") || url.hasPrefix("192.168.") || url.hasPrefix("172.") || url.contains(":")
+            url = (lan ? "http://" : "https://") + url
+        }
+        try await login(server: url, user: user, password: password, local: local)
+        self.server = url
+        self.user = user
+        defaults.set(url, forKey: "server")
+        defaults.set(user, forKey: "user")
+        defaults.set(local, forKey: "local")
+        Keychain.set(password, for: "password")
+        signedIn = true
+    }
+
+    private func login(server: String, user: String, password: String, local: Bool) async throws {
+        guard let url = URL(string: server + (local ? "/api/v1/auth/local" : "/api/v1/auth/jellyfin")) else {
+            throw ApiError(message: "Adresse du serveur invalide")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: String] = local ? ["email": user, "password": password] : ["username": user, "password": password]
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let res: URLResponse
+        do {
+            (_, res) = try await session.data(for: req)
+        } catch {
+            throw ApiError(message: "Serveur injoignable : vérifie l'adresse et ta connexion.")
+        }
+        let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 || code == 403 { throw ApiError(message: "Identifiant ou mot de passe incorrect") }
+        if code == 500 && local { throw ApiError(message: "Connexion locale refusée : active-la dans Seerr (Réglages › Utilisateurs)") }
+        if code < 200 || code >= 300 { throw ApiError(message: "Le serveur répond \(code)") }
+    }
+
+    /// At launch: is the saved session still good? If not, sign in again with the saved password.
+    func check() async {
+        defer { checking = false }
+        guard signedIn else { return }
+        if (try? await call("GET", "/auth/me", retry: false)) != nil { return }
+        // If the server is only unreachable, stay signed in: the pages will say so
+        _ = try? await relogin()
+    }
+
+    private func relogin() async throws {
+        guard let pw = Keychain.get("password") else { throw ApiError(message: "Reconnecte-toi dans Réglages") }
+        try await login(server: server, user: user, password: pw, local: defaults.bool(forKey: "local"))
+    }
+
+    func signOut() {
+        Keychain.remove("password")
+        HTTPCookieStorage.shared.cookies?.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
+        signedIn = false
+    }
+
+    // ---- calls ----
+
+    private static let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+
+    private func makeURL(_ path: String, _ query: [(String, String)]) -> URL? {
+        let all = query + [("language", "fr")]
+        let q = all.map { k, v in k + "=" + (v.addingPercentEncoding(withAllowedCharacters: Api.safe) ?? v) }
+            .joined(separator: "&")
+        return URL(string: server + "/api/v1" + path + "?" + q)
+    }
+
+    @discardableResult
+    private func call(_ method: String, _ path: String, _ query: [(String, String)] = [], body: Data? = nil,
+                      retry: Bool = true) async throws -> Data {
+        guard let url = makeURL(path, query) else { throw ApiError(message: "Adresse invalide") }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let data: Data, res: URLResponse
+        do {
+            (data, res) = try await session.data(for: req)
+        } catch let e as URLError where e.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw ApiError(message: "Serveur injoignable : vérifie ta connexion.")
+        }
+        let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if (code == 401 || code == 403) && retry {
+            try await relogin()
+            return try await call(method, path, query, body: body, retry: false)
+        }
+        if code == 401 { throw ApiError(message: "Session expirée : reconnecte-toi dans Réglages") }
+        if code == 409 { throw ApiError(message: "Déjà demandé.") }
+        if code < 200 || code >= 300 {
+            struct Msg: Decodable { let message: String?; let error: String? }
+            let m = try? JSONDecoder().decode(Msg.self, from: data)
+            throw ApiError(message: "Le serveur répond \(code)" + ((m?.message ?? m?.error).map { " : " + $0 } ?? ""))
+        }
+        return data
+    }
+
+    private func list(_ path: String, page: Int, _ extra: [(String, String)] = []) async throws -> Page<Item> {
+        let data = try await call("GET", path, [("page", String(page))] + extra)
+        let p = try JSONDecoder().decode(Page<Item>.self, from: data)
+        let items = p.results.filter { $0.mediaType == nil || $0.mediaType == "movie" || $0.mediaType == "tv" }
+        return Page(page: p.page, totalPages: p.totalPages, results: items)
+    }
+
+    func trending(page: Int = 1) async throws -> Page<Item> { try await list("/discover/trending", page: page) }
+    func popularMovies(page: Int = 1) async throws -> Page<Item> { try await list("/discover/movies", page: page) }
+    func upcomingMovies(page: Int = 1) async throws -> Page<Item> { try await list("/discover/movies/upcoming", page: page) }
+    func popularTv(page: Int = 1) async throws -> Page<Item> { try await list("/discover/tv", page: page) }
+    func search(_ q: String, page: Int = 1) async throws -> Page<Item> { try await list("/search", page: page, [("query", q)]) }
+
+    func details(_ item: Item) async throws -> Details {
+        let data = try await call("GET", (item.isTv ? "/tv/" : "/movie/") + String(item.tmdbId))
+        return try JSONDecoder().decode(Details.self, from: data)
+    }
+
+    /// Asks for a film, or for some seasons of a series.
+    func request(_ item: Item, seasons: [Int] = []) async throws {
+        var body: [String: Any] = ["mediaType": item.isTv ? "tv" : "movie", "mediaId": item.tmdbId]
+        if item.isTv { body["seasons"] = seasons }
+        do {
+            try await call("POST", "/request", body: try JSONSerialization.data(withJSONObject: body))
+        } catch let e as ApiError where e.message.contains("403") || e.message.lowercased().contains("permission") {
+            throw ApiError(message: "Ton compte n'a pas le droit de faire des demandes (Seerr › Utilisateurs › Permissions).")
+        }
+    }
+
+    // ---- pictures (TMDB) ----
+
+    func poster(_ path: String?, width: Int = 342) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w\(width)" + path)
+    }
+
+    func backdrop(_ path: String?) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w1280" + path)
+    }
+}

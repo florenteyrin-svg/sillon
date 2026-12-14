@@ -1,0 +1,25 @@
+name: Films
+options:
+  bundleIdPrefix: ovh.tazr2
+  deploymentTarget:
+    tvOS: "17.0"
+targets:
+  Films:
+    type: application
+    platform: tvOS
+    sources:
+      - path: Films
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ovh.tazr2.films.tv
+        PRODUCT_NAME: Films
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: Films/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
