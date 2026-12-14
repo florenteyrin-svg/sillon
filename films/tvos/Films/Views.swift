@@ -325,6 +325,8 @@ struct DetailContent: View {
     @State private var busy = false
     @State private var message: String?
     @State private var trailer: String?
+    @State private var choices: [FolderChoice] = []
+    @State private var pending: [Int]?
 
     private var status: Int? { d.mediaInfo?.status }
 
@@ -373,6 +375,18 @@ struct DetailContent: View {
             Text(message ?? "")
         }
         .task { trailer = await api.trailerKey(item, french: d) }
+        .confirmationDialog(item.isTv ? "Où ranger cette série ?" : "Où ranger ce film ?",
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible) {
+            ForEach(choices) { c in
+                Button(c.label + (c.id == recommended?.id ? "  (conseillé)" : "")) {
+                    let seasons = pending ?? []
+                    pending = nil
+                    Task { await send(seasons, c) }
+                }
+            }
+            Button("Annuler", role: .cancel) { pending = nil }
+        }
     }
 
     private var infoLine: String {
@@ -442,13 +456,34 @@ struct DetailContent: View {
         .focusSection()
     }
 
+    private var isAnimation: Bool { (d.genres ?? []).contains { $0.name.lowercased().hasPrefix("anim") } }
+
+    /// The Animation folder for a cartoon, the other one otherwise.
+    private var recommended: FolderChoice? {
+        choices.first { $0.isAnimation == isAnimation }
+    }
+
+    /// Several folders (Films / Animation...): ask where it goes, the advised one first.
     private func ask(_ seasons: [Int]) async {
         busy = true
+        let list = await api.folders(tv: item.isTv)
+        busy = false
+        if list.count <= 1 {
+            await send(seasons, list.first)
+            return
+        }
+        choices = list.sorted { a, b in (a.isAnimation == isAnimation ? 0 : 1) < (b.isAnimation == isAnimation ? 0 : 1) }
+        pending = seasons
+    }
+
+    private func send(_ seasons: [Int], _ folder: FolderChoice?) async {
+        busy = true
         do {
-            try await api.request(item, seasons: seasons)
+            try await api.request(item, seasons: seasons, folder: folder)
             busy = false
-            done(item.isTv ? "Demande envoyée ! Les épisodes vont être téléchargés."
-                           : "Demande envoyée ! Le film va être téléchargé.")
+            let place = folder.map { " dans « \($0.label) »" } ?? ""
+            done(item.isTv ? "Demande envoyée ! Les épisodes vont être téléchargés\(place)."
+                           : "Demande envoyée ! Le film va être téléchargé\(place).")
         } catch {
             message = error.localizedDescription
             busy = false

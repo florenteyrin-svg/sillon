@@ -195,10 +195,41 @@ final class Api: ObservableObject {
         return try JSONDecoder().decode(Details.self, from: data)
     }
 
-    /// Asks for a film, or for some seasons of a series.
-    func request(_ item: Item, seasons: [Int] = []) async throws {
-        var body: [String: Any] = ["mediaType": item.isTv ? "tv" : "movie", "mediaId": item.tmdbId]
+    private var folderCache: [Bool: [FolderChoice]] = [:]
+
+    /// The folders a film (Radarr) or a series (Sonarr) can go to.
+    func folders(tv: Bool) async -> [FolderChoice] {
+        if let c = folderCache[tv], !c.isEmpty { return c }
+        struct Server: Decodable { let id: Int; let name: String?; let is4k: Bool?; let isDefault: Bool?; let activeProfileId: Int? }
+        struct Folder: Decodable { let path: String }
+        struct Full: Decodable { let rootFolders: [Folder]? }
+        let kind = tv ? "sonarr" : "radarr"
+        guard let data = try? await call("GET", "/service/" + kind),
+              let servers = try? JSONDecoder().decode([Server].self, from: data) else { return [] }
+        let normal = servers.filter { $0.is4k != true }.sorted { ($0.isDefault == true ? 0 : 1) < ($1.isDefault == true ? 0 : 1) }
+        var out: [FolderChoice] = []
+        for srv in normal {
+            guard let d = try? await call("GET", "/service/\(kind)/\(srv.id)"),
+                  let full = try? JSONDecoder().decode(Full.self, from: d) else { continue }
+            for f in full.rootFolders ?? [] {
+                let last = f.path.split(separator: "/").last.map(String.init) ?? f.path
+                let label = normal.count > 1 ? "\(srv.name ?? kind) · \(last)" : last
+                out.append(FolderChoice(serverId: srv.id, profileId: srv.activeProfileId, path: f.path, label: label))
+            }
+        }
+        folderCache[tv] = out
+        return out
+    }
+
+    /// Asks for a film, or for some seasons of a series, into the chosen folder.
+    func request(_ item: Item, seasons: [Int] = [], folder: FolderChoice? = nil) async throws {
+        var body: [String: Any] = ["mediaType": item.isTv ? "tv" : "movie", "mediaId": item.tmdbId, "is4k": false]
         if item.isTv { body["seasons"] = seasons }
+        if let folder {
+            body["serverId"] = folder.serverId
+            body["rootFolder"] = folder.path
+            if let p = folder.profileId { body["profileId"] = p }
+        }
         do {
             try await call("POST", "/request", body: try JSONSerialization.data(withJSONObject: body))
         } catch let e as ApiError where e.message.contains("403") || e.message.lowercased().contains("permission") {

@@ -190,3 +190,13 @@ struct DownloadEntry: Identifiable {
     let downloads: [Download]
     var id: String { item.id }
 }
+
+/// Where a request can go: a Radarr / Sonarr server and one of its folders.
+struct FolderChoice: Identifiable, Hashable {
+    let serverId: Int
+    let profileId: Int?
+    let path: String
+    let label: String
+    var id: String { "\(serverId)|\(path)" }
+    var isAnimation: Bool { (label + path).lowercased().contains("anim") }
+}
