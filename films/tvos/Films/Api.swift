@@ -134,7 +134,7 @@ final class Api: ObservableObject {
     private static let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
 
     /// Only the TMDB routes take "language": Seerr refuses any parameter a route does not know.
-    private static let frenchRoutes = ["/discover", "/search", "/movie/", "/tv/"]
+    private static let frenchRoutes = ["/discover/trending", "/search", "/movie/", "/tv/", "/genres"]
 
     private func makeURL(_ path: String, _ query: [(String, String)], method: String) -> URL? {
         let french = method == "GET" && Api.frenchRoutes.contains { path.hasPrefix($0) } && !query.contains { $0.0 == "language" }
@@ -185,9 +185,37 @@ final class Api: ObservableObject {
     }
 
     func trending(page: Int = 1) async throws -> Page<Item> { try await list("/discover/trending", page: page) }
-    func popularMovies(page: Int = 1) async throws -> Page<Item> { try await list("/discover/movies", page: page) }
-    func upcomingMovies(page: Int = 1) async throws -> Page<Item> { try await list("/discover/movies/upcoming", page: page) }
-    func popularTv(page: Int = 1) async throws -> Page<Item> { try await list("/discover/tv", page: page) }
+
+    /// Films or series, filtered by the Settings (country, streaming, language, age) and a genre.
+    func discover(tv: Bool, genre: Int? = nil, upcoming: Bool = false, page: Int = 1) async throws -> Page<Item> {
+        var q = Prefs.shared.filters(tv: tv)
+        if let genre { q.append(("genre", String(genre))) }
+        if upcoming {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd"
+            q.append((tv ? "firstAirDateGte" : "primaryReleaseDateGte", f.string(from: Date())))
+            // nothing is much voted or on a streaming service before it comes out
+            q.removeAll { ["voteCountGte", "watchProviders"].contains($0.0) }
+        }
+        return try await list(tv ? "/discover/tv" : "/discover/movies", page: page, q)
+    }
+
+    private var genreCache: [Bool: [GenreItem]] = [:]
+
+    func genres(tv: Bool) async -> [GenreItem] {
+        if let c = genreCache[tv] { return c }
+        guard let data = try? await call("GET", tv ? "/genres/tv" : "/genres/movie"),
+              let g = try? JSONDecoder().decode([GenreItem].self, from: data) else { return [] }
+        genreCache[tv] = g
+        return g
+    }
+
+    /// Streaming services of a country, the best known first.
+    func providers(tv: Bool, region: String) async -> [Provider] {
+        guard let data = try? await call("GET", tv ? "/watchproviders/tv" : "/watchproviders/movies", [("watchRegion", region)]),
+              let p = try? JSONDecoder().decode([Provider].self, from: data) else { return [] }
+        return p.sorted { ($0.displayPriority ?? 999) < ($1.displayPriority ?? 999) }
+    }
     func search(_ q: String, page: Int = 1) async throws -> Page<Item> { try await list("/search", page: page, [("query", q)]) }
 
     func details(_ item: Item) async throws -> Details {

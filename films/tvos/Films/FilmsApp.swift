@@ -11,6 +11,7 @@ enum Theme {
 @main
 struct FilmsApp: App {
     @StateObject private var api = Api.shared
+    @StateObject private var prefs = Prefs.shared
 
     var body: some Scene {
         WindowGroup {
@@ -27,6 +28,7 @@ struct FilmsApp: App {
             }
             .task { await api.check() }
             .environmentObject(api)
+            .environmentObject(prefs)
             .preferredColorScheme(.dark)
             .tint(Theme.accent)
         }

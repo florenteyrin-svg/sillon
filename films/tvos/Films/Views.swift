@@ -183,76 +183,117 @@ struct LoginView: View {
 
 // MARK: - lists
 
-struct HomeView: View {
-    @EnvironmentObject var api: Api
-
-    struct Rows {
-        var trending: [Item] = []
-        var movies: [Item] = []
-        var upcoming: [Item] = []
-        var tv: [Item] = []
-    }
+/// A row that loads itself.
+struct LoadingShelf: View {
+    let title: String
+    let load: () async throws -> [Item]
+    @State private var items: [Item] = []
 
     var body: some View {
-        Loader(load: load) { rows in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Shelf(title: "Tendances", items: rows.trending)
-                    Shelf(title: "Films populaires", items: rows.movies)
-                    Shelf(title: "Bientôt au cinéma", items: rows.upcoming)
-                    Shelf(title: "Séries populaires", items: rows.tv)
-                }
-                .padding(.vertical, 20)
-            }
-        }
-    }
-
-    private func load() async throws -> Rows {
-        async let t = api.trending()
-        async let m = api.popularMovies()
-        async let u = api.upcomingMovies()
-        async let s = api.popularTv()
-        return Rows(trending: try await t.results, movies: try await m.results,
-                    upcoming: try await u.results, tv: try await s.results)
+        Shelf(title: title, items: items)
+            .task { if items.isEmpty { items = (try? await load()) ?? [] } }
     }
 }
 
+struct HomeView: View {
+    @EnvironmentObject var api: Api
+    @EnvironmentObject var prefs: Prefs
+    @State private var genres: [GenreItem] = []
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if prefs.maxRating.isEmpty {
+                    // trending cannot be filtered by age: hidden when parental control is on
+                    LoadingShelf(title: "Tendances") { try await api.trending().results }
+                }
+                LoadingShelf(title: prefs.providers.isEmpty ? "Films populaires" : "Films populaires sur tes plateformes") {
+                    try await api.discover(tv: false).results
+                }
+                LoadingShelf(title: "Bientôt au cinéma") { try await api.discover(tv: false, upcoming: true).results }
+                ForEach(prefs.homeGenres, id: \.self) { g in
+                    LoadingShelf(title: genres.first { $0.id == g }?.name ?? "…") {
+                        try await api.discover(tv: false, genre: g).results
+                    }
+                }
+                LoadingShelf(title: "Séries populaires") { try await api.discover(tv: true).results }
+            }
+            .padding(.vertical, 20)
+        }
+        .id(prefs.version)
+        .task { genres = await api.genres(tv: false) }
+    }
+}
+
+/// Films / Bientôt / Séries: a row of categories, then a grid.
 struct BrowseView: View {
     enum Kind { case movies, upcoming, tv }
     let kind: Kind
     @EnvironmentObject var api: Api
+    @EnvironmentObject var prefs: Prefs
+    @State private var genres: [GenreItem] = []
+    @State private var genre: Int?
     @State private var items: [Item] = []
     @State private var page = 0
     @State private var total = 1
     @State private var loading = false
     @State private var error: String?
 
+    private var tv: Bool { kind == .tv }
+
     var body: some View {
         ScrollView {
-            if let error, items.isEmpty {
-                VStack(spacing: 30) {
-                    Text(error).foregroundStyle(.secondary)
-                    Button("Réessayer") { Task { await more() } }
+            VStack(alignment: .leading, spacing: 10) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 20) {
+                        chip("Tout", nil)
+                        ForEach(genres) { chip($0.name, $0.id) }
+                    }
+                    .padding(.horizontal, 60)
+                    .padding(.vertical, 20)
                 }
-                .padding(.top, 200)
+                .focusSection()
+                if let error, items.isEmpty {
+                    VStack(spacing: 30) {
+                        Text(error).foregroundStyle(.secondary)
+                        Button("Réessayer") { Task { await more() } }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 100)
+                } else if !loading && items.isEmpty && page > 0 {
+                    Text("Rien ne correspond à tes réglages (plateformes, langue, âge).")
+                        .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 100)
+                }
+                PosterGrid(items: items) { Task { await more() } }
+                if loading { ProgressView().frame(maxWidth: .infinity).padding() }
             }
-            PosterGrid(items: items) { Task { await more() } }
-            if loading { ProgressView().padding() }
         }
-        .task { if items.isEmpty { await more() } }
+        .task { if genres.isEmpty { genres = await api.genres(tv: tv) } }
+        .task(id: "\(genre ?? 0)-\(prefs.version)") {
+            items = []; page = 0; total = 1
+            await more()
+        }
+    }
+
+    private func chip(_ name: String, _ id: Int?) -> some View {
+        Button { genre = id } label: {
+            Text(name).font(.callout).padding(.horizontal, 10)
+        }
+        .tint(genre == id ? Theme.accent : nil)
+        .buttonStyle(.bordered)
+        .overlay(alignment: .bottom) {
+            if genre == id { Capsule().fill(Theme.accent).frame(height: 5).offset(y: 14) }
+        }
     }
 
     private func more() async {
         guard !loading, page < total else { return }
         loading = true
         error = nil
+        let wanted = genre
         do {
-            let p: Page<Item>
-            switch kind {
-            case .movies: p = try await api.popularMovies(page: page + 1)
-            case .upcoming: p = try await api.upcomingMovies(page: page + 1)
-            case .tv: p = try await api.popularTv(page: page + 1)
-            }
+            let p = try await api.discover(tv: tv, genre: wanted, upcoming: kind == .upcoming, page: page + 1)
+            if wanted != genre { loading = false; return }
             let known = Set(items.map(\.id))
             items += p.results.filter { !known.contains($0.id) }
             page = p.page ?? page + 1
@@ -630,17 +671,76 @@ struct DownloadsView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var api: Api
+    @EnvironmentObject var prefs: Prefs
+    @State private var providers: [Provider] = []
+    @State private var genres: [GenreItem] = []
 
     var body: some View {
-        VStack(spacing: 30) {
-            Image(systemName: "film.stack").font(.system(size: 90)).foregroundStyle(Theme.accent)
-            Text("Serveur : \(api.server)").font(.callout)
-            Text("Compte : \(api.user)").font(.callout).foregroundStyle(.secondary)
-            Button(role: .destructive) { api.signOut() } label: { Text("Se déconnecter").frame(width: 400) }
-                .padding(.top, 30)
-            Text("Films " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
-                .font(.caption).foregroundStyle(.secondary)
+        Form {
+            Section("Contenu proposé") {
+                Picker("Pays", selection: $prefs.region) {
+                    ForEach(Prefs.regions) { Text($0.name).tag($0.code) }
+                }
+                Picker("Langue originale", selection: $prefs.originalLanguage) {
+                    ForEach(Prefs.languages) { Text($0.name).tag($0.code) }
+                }
+                Picker("Contrôle parental", selection: $prefs.maxRating) {
+                    ForEach(Prefs.ratings) { Text($0.name).tag($0.code) }
+                }
+                Toggle("Masquer les films peu connus", isOn: $prefs.hideObscure)
+            }
+
+            Section {
+                Button {
+                    prefs.providers = []
+                } label: {
+                    row("Toutes les plateformes", logo: nil, on: prefs.providers.isEmpty)
+                }
+                ForEach(providers.prefix(24)) { p in
+                    Button {
+                        if prefs.providers.contains(p.id) { prefs.providers.remove(p.id) } else { prefs.providers.insert(p.id) }
+                    } label: {
+                        row(p.name, logo: p.logoPath, on: prefs.providers.contains(p.id))
+                    }
+                }
+            } header: {
+                Text("Plateformes de streaming")
+            } footer: {
+                Text("Films et Séries ne montrent que ce qui est sur ces plateformes. Rien de coché : tout.")
+            }
+
+            Section("Catégories de l'accueil") {
+                ForEach(genres) { g in
+                    Button {
+                        if let i = prefs.homeGenres.firstIndex(of: g.id) { prefs.homeGenres.remove(at: i) }
+                        else { prefs.homeGenres.append(g.id) }
+                    } label: {
+                        row(g.name, logo: nil, on: prefs.homeGenres.contains(g.id))
+                    }
+                }
+            }
+
+            Section("Compte") {
+                LabeledContent("Serveur", value: api.server)
+                LabeledContent("Compte", value: api.user)
+                Button("Se déconnecter", role: .destructive) { api.signOut() }
+                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: prefs.region) { providers = await api.providers(tv: false, region: prefs.region) }
+        .task { genres = await api.genres(tv: false) }
+    }
+
+    private func row(_ name: String, logo: String?, on: Bool) -> some View {
+        HStack(spacing: 20) {
+            if let logo, let url = URL(string: "https://image.tmdb.org/t/p/w92" + logo) {
+                AsyncImage(url: url) { img in img.resizable() } placeholder: { Color.white.opacity(0.1) }
+                    .frame(width: 50, height: 50)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            Text(name)
+            Spacer()
+            if on { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+        }
     }
 }

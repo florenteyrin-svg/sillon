@@ -200,3 +200,15 @@ struct FolderChoice: Identifiable, Hashable {
     var id: String { "\(serverId)|\(path)" }
     var isAnimation: Bool { (label + path).lowercased().contains("anim") }
 }
+
+struct GenreItem: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+}
+
+struct Provider: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let logoPath: String?
+    let displayPriority: Double?
+}
