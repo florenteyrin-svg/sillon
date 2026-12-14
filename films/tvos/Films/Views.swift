@@ -324,6 +324,7 @@ struct DetailContent: View {
     @State private var chosen: Set<Int> = []
     @State private var busy = false
     @State private var message: String?
+    @State private var trailer: String?
 
     private var status: Int? { d.mediaInfo?.status }
 
@@ -353,7 +354,7 @@ struct DetailContent: View {
                             }
                             HStack(spacing: 30) {
                                 actions
-                                if let key = d.trailer?.key { TrailerButton(key: key) }
+                                if let key = trailer { TrailerButton(key: key) }
                             }
                             .padding(.top, 16)
                             LiveProgress(item: item, first: d.downloads)
@@ -371,6 +372,7 @@ struct DetailContent: View {
         } message: {
             Text(message ?? "")
         }
+        .task { trailer = await api.trailerKey(item, french: d) }
     }
 
     private var infoLine: String {

@@ -137,7 +137,7 @@ final class Api: ObservableObject {
     private static let frenchRoutes = ["/discover", "/search", "/movie/", "/tv/"]
 
     private func makeURL(_ path: String, _ query: [(String, String)], method: String) -> URL? {
-        let french = method == "GET" && Api.frenchRoutes.contains { path.hasPrefix($0) }
+        let french = method == "GET" && Api.frenchRoutes.contains { path.hasPrefix($0) } && !query.contains { $0.0 == "language" }
         let all = french ? query + [("language", "fr")] : query
         let q = all.map { k, v in k + "=" + (v.addingPercentEncoding(withAllowedCharacters: Api.safe) ?? v) }
             .joined(separator: "&")
@@ -204,6 +204,15 @@ final class Api: ObservableObject {
         } catch let e as ApiError where e.message.contains("403") || e.message.lowercased().contains("permission") {
             throw ApiError(message: "Ton compte n'a pas le droit de faire des demandes (Seerr › Utilisateurs › Permissions).")
         }
+    }
+
+    /// The YouTube trailer: the French one, else the English one.
+    func trailerKey(_ item: Item, french: Details) async -> String? {
+        if let k = french.trailer?.key { return k }
+        let path = (item.isTv ? "/tv/" : "/movie/") + String(item.tmdbId)
+        guard let data = try? await call("GET", path, [("language", "en")]),
+              let d = try? JSONDecoder().decode(Details.self, from: data) else { return nil }
+        return d.trailer?.key
     }
 
     /// Everything Radarr / Sonarr are downloading, with its film or series.
