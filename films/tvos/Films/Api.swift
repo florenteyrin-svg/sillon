@@ -133,8 +133,9 @@ final class Api: ObservableObject {
 
     private static let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
 
-    private func makeURL(_ path: String, _ query: [(String, String)]) -> URL? {
-        let all = query + [("language", "fr")]
+    private func makeURL(_ path: String, _ query: [(String, String)], french: Bool) -> URL? {
+        // Only the reading routes take "language" (POST /request refuses it)
+        let all = french ? query + [("language", "fr")] : query
         let q = all.map { k, v in k + "=" + (v.addingPercentEncoding(withAllowedCharacters: Api.safe) ?? v) }
             .joined(separator: "&")
         return URL(string: server + "/api/v1" + path + "?" + q)
@@ -143,7 +144,7 @@ final class Api: ObservableObject {
     @discardableResult
     private func call(_ method: String, _ path: String, _ query: [(String, String)] = [], body: Data? = nil,
                       retry: Bool = true) async throws -> Data {
-        guard let url = makeURL(path, query) else { throw ApiError(message: "Adresse invalide") }
+        guard let url = makeURL(path, query, french: method == "GET") else { throw ApiError(message: "Adresse invalide") }
         var req = URLRequest(url: url)
         req.httpMethod = method
         if let body {
