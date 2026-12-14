@@ -133,8 +133,11 @@ final class Api: ObservableObject {
 
     private static let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
 
-    private func makeURL(_ path: String, _ query: [(String, String)], french: Bool) -> URL? {
-        // Only the reading routes take "language" (POST /request refuses it)
+    /// Only the TMDB routes take "language": Seerr refuses any parameter a route does not know.
+    private static let frenchRoutes = ["/discover", "/search", "/movie/", "/tv/"]
+
+    private func makeURL(_ path: String, _ query: [(String, String)], method: String) -> URL? {
+        let french = method == "GET" && Api.frenchRoutes.contains { path.hasPrefix($0) }
         let all = french ? query + [("language", "fr")] : query
         let q = all.map { k, v in k + "=" + (v.addingPercentEncoding(withAllowedCharacters: Api.safe) ?? v) }
             .joined(separator: "&")
@@ -144,7 +147,7 @@ final class Api: ObservableObject {
     @discardableResult
     private func call(_ method: String, _ path: String, _ query: [(String, String)] = [], body: Data? = nil,
                       retry: Bool = true) async throws -> Data {
-        guard let url = makeURL(path, query, french: method == "GET") else { throw ApiError(message: "Adresse invalide") }
+        guard let url = makeURL(path, query, method: method) else { throw ApiError(message: "Adresse invalide") }
         var req = URLRequest(url: url)
         req.httpMethod = method
         if let body {
@@ -200,6 +203,32 @@ final class Api: ObservableObject {
             try await call("POST", "/request", body: try JSONSerialization.data(withJSONObject: body))
         } catch let e as ApiError where e.message.contains("403") || e.message.lowercased().contains("permission") {
             throw ApiError(message: "Ton compte n'a pas le droit de faire des demandes (Seerr › Utilisateurs › Permissions).")
+        }
+    }
+
+    /// Everything Radarr / Sonarr are downloading, with its film or series.
+    func downloads() async throws -> [DownloadEntry] {
+        struct Rows: Decodable { let results: [MediaRow] }
+        let data = try await call("GET", "/media", [("filter", "processing"), ("take", "50"), ("sort", "mediaAdded")])
+        let rows = try JSONDecoder().decode(Rows.self, from: data).results
+        return try await withThrowingTaskGroup(of: (Int, Item, [Download])?.self) { group in
+            for (i, row) in rows.enumerated() {
+                group.addTask {
+                    let base = Item(tmdbId: row.tmdbId, mediaType: row.mediaType, title: nil, posterPath: nil,
+                                    backdropPath: nil, mediaInfo: nil)
+                    guard let d = try? await self.details(base) else { return nil }
+                    let item = Item(tmdbId: row.tmdbId, mediaType: row.mediaType, title: d.displayTitle,
+                                    posterPath: d.posterPath, backdropPath: d.backdropPath, mediaInfo: d.mediaInfo)
+                    let list = d.downloads.isEmpty ? (row.downloadStatus ?? []) : d.downloads
+                    return (i, item, list)
+                }
+            }
+            var out: [(Int, Item, [Download])] = []
+            for try await r in group { if let r { out.append(r) } }
+            return out.sorted { a, b in
+                // downloading first, then the ones only asked
+                (a.2.isEmpty ? 1 : 0, a.0) < (b.2.isEmpty ? 1 : 0, b.0)
+            }.map { DownloadEntry(item: $0.1, downloads: $0.2) }
         }
     }
 

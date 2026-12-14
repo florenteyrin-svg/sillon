@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - pieces
 
@@ -350,7 +351,12 @@ struct DetailContent: View {
                             if let o = d.overview, !o.isEmpty {
                                 Text(o).font(.callout).lineLimit(8)
                             }
-                            actions.padding(.top, 16)
+                            HStack(spacing: 30) {
+                                actions
+                                if let key = d.trailer?.key { TrailerButton(key: key) }
+                            }
+                            .padding(.top, 16)
+                            LiveProgress(item: item, first: d.downloads)
                         }
                         Spacer(minLength: 0)
                     }
@@ -444,6 +450,141 @@ struct DetailContent: View {
         } catch {
             message = error.localizedDescription
             busy = false
+        }
+    }
+}
+
+// MARK: - trailer
+
+/// Opens the trailer in the YouTube app.
+struct TrailerButton: View {
+    let key: String
+    @State private var missing = false
+
+    var body: some View {
+        Button { open(0) } label: { Label("Bande-annonce", systemImage: "play.rectangle.fill") }
+            .alert("YouTube", isPresented: $missing) {
+                Button("OK") {}
+            } message: {
+                Text("Installe l'appli YouTube sur l'Apple TV pour voir les bandes-annonces.")
+            }
+    }
+
+    private var urls: [URL] {
+        ["youtube://watch/\(key)", "youtube://www.youtube.com/watch?v=\(key)", "https://www.youtube.com/watch?v=\(key)"]
+            .compactMap(URL.init(string:))
+    }
+
+    private func open(_ i: Int) {
+        guard i < urls.count else { missing = true; return }
+        UIApplication.shared.open(urls[i], options: [:]) { ok in
+            if !ok { open(i + 1) }
+        }
+    }
+}
+
+// MARK: - downloads
+
+struct ProgressRow: View {
+    let download: Download
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let e = download.episodeLabel { Text(e).font(.caption.bold()) }
+            ProgressView(value: download.fraction).tint(Theme.accent)
+            HStack {
+                Text("\(Int(download.fraction * 100)) %").font(.caption.bold()).monospacedDigit()
+                Text(download.detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The download bars of a film page, refreshed every 15 seconds.
+struct LiveProgress: View {
+    @EnvironmentObject var api: Api
+    let item: Item
+    let first: [Download]
+    @State private var list: [Download]?
+
+    var body: some View {
+        let shown = list ?? first
+        VStack(alignment: .leading, spacing: 18) {
+            if !shown.isEmpty {
+                Label("Téléchargement en cours", systemImage: "arrow.down.circle").font(.callout.bold())
+                ForEach(shown.prefix(4)) { ProgressRow(download: $0) }
+                if shown.count > 4 { Text("+ \(shown.count - 4) autres épisodes").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        .frame(maxWidth: 900, alignment: .leading)
+        .padding(.top, shown.isEmpty ? 0 : 20)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                if Task.isCancelled { return }
+                if let d = try? await api.details(item) { list = d.downloads }
+            }
+        }
+    }
+}
+
+/// Everything being downloaded, refreshed every 15 seconds.
+struct DownloadsView: View {
+    @EnvironmentObject var api: Api
+    @State private var rows: [DownloadEntry] = []
+    @State private var loaded = false
+    @State private var error: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 40) {
+                Text("Téléchargements").font(.title2.bold())
+                if let error, rows.isEmpty {
+                    Text(error).foregroundStyle(.secondary)
+                } else if !loaded {
+                    ProgressView()
+                } else if rows.isEmpty {
+                    Text("Rien en cours. Les films et séries demandés apparaissent ici pendant leur téléchargement.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(rows) { row in
+                    NavigationLink(value: row.item) {
+                        HStack(alignment: .top, spacing: 36) {
+                            Poster(url: api.poster(row.item.posterPath), width: 140, height: 210)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            VStack(alignment: .leading, spacing: 14) {
+                                Text(row.item.displayTitle).font(.headline).lineLimit(1)
+                                if row.downloads.isEmpty {
+                                    Text("Demandé : en attente de Radarr / Sonarr").font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    ForEach(row.downloads.prefix(3)) { ProgressRow(download: $0) }
+                                    if row.downloads.count > 3 {
+                                        Text("+ \(row.downloads.count - 3) autres").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.card)
+                }
+            }
+            .padding(60)
+        }
+        .task {
+            while !Task.isCancelled {
+                do {
+                    rows = try await api.downloads()
+                    error = nil
+                } catch is CancellationError {
+                    return
+                } catch {
+                    self.error = error.localizedDescription
+                }
+                loaded = true
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+            }
         }
     }
 }

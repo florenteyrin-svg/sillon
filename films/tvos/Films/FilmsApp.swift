@@ -40,6 +40,7 @@ struct RootView: View {
             Stacked { BrowseView(kind: .movies) }.tabItem { Text("Films") }
             Stacked { BrowseView(kind: .upcoming) }.tabItem { Text("Bientôt") }
             Stacked { BrowseView(kind: .tv) }.tabItem { Text("Séries") }
+            Stacked { DownloadsView() }.tabItem { Label("Téléchargements", systemImage: "arrow.down.circle") }
             Stacked { SearchView() }.tabItem { Image(systemName: "magnifyingglass") }
             Stacked { SettingsView() }.tabItem { Image(systemName: "gearshape") }
         }
