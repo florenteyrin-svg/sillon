@@ -188,10 +188,27 @@ struct LoadingShelf: View {
     let title: String
     let load: () async throws -> [Item]
     @State private var items: [Item] = []
+    @State private var loaded = false
 
     var body: some View {
-        Shelf(title: title, items: items)
-            .task { if items.isEmpty { items = (try? await load()) ?? [] } }
+        // An empty view never "appears": keep a placeholder while loading, or .task never runs
+        Group {
+            if !items.isEmpty {
+                Shelf(title: title, items: items)
+            } else if !loaded {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(title).font(.title3.bold()).foregroundStyle(.secondary)
+                    ProgressView()
+                }
+                .frame(maxWidth: .infinity, minHeight: 200, alignment: .topLeading)
+                .padding(.horizontal, 60)
+            }
+        }
+        .task {
+            guard !loaded else { return }
+            items = (try? await load()) ?? []
+            loaded = true
+        }
     }
 }
 
@@ -202,7 +219,7 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 if prefs.maxRating.isEmpty {
                     // trending cannot be filtered by age: hidden when parental control is on
                     LoadingShelf(title: "Tendances") { try await api.trending().results }
