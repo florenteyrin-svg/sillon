@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -169,6 +170,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                         val tab = when {
                             route == "search" || route.startsWith("catalog") -> "search"
                             route == "home" -> "home"
+                            route == "clips" -> "clips"
                             else -> "library"
                         }
                         val st = LocalStyle.current
@@ -178,6 +180,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                             listOf(
                                 Triple("home", "Écouter", Icons.Filled.PlayCircle),
                                 Triple("library", "Bibliothèque", Icons.Filled.LibraryMusic),
+                                Triple("clips", "Clips", Icons.Filled.Movie),
                                 Triple("search", "Recherche", Icons.Filled.Search),
                             ).forEach { (r, label, icon) ->
                                 NavigationBarItem(
@@ -212,6 +215,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
                     composable("favorite-albums") { FavoriteAlbumsScreen() }
                     composable("offline") { OfflineScreen() }
                     composable("alacarte") { AlacarteScreen() }
+                    composable("clips") { ClipsScreen() }
                     composable("settings") { SettingsScreen() }
                     composable("album/{id}") { AlbumScreen(it.arguments?.getString("id") ?: "") }
                     composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id") ?: "") }

@@ -358,6 +358,7 @@ fun ArtistScreen(id: String) {
                 },
             ) { ctx.playCatalog(shown, i) }
         }
+        item(key = "clips") { ArtistClipsRow(a.name) }
         if (shown.isNotEmpty()) item { Spacer(Modifier.height(8.dp)); SectionTitle("Albums") }
         items(a.album.chunked(2)) { pair ->
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {

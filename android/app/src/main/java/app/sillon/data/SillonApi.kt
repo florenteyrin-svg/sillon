@@ -272,6 +272,19 @@ class SillonApi(private val settings: Settings) {
 
     fun serverUrl(path: String): String = withKey("$base$path".toHttpUrl().newBuilder())
 
+    // ---- Clips (Mes Clips, downloaded by à la carte) ----
+
+    suspend fun clips(): List<LocalClip> =
+        json.parseToJsonElement(api("GET", "/api/clips")).jsonObject["clips"]?.let { json.decodeFromJsonElement<List<LocalClip>>(it) } ?: emptyList()
+
+    suspend fun deleteClip(id: String) {
+        api("DELETE", "/api/clips?id=" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20"))
+    }
+
+    fun clipVideoUrl(id: String): String = withKey("$base/api/clips/video".toHttpUrl().newBuilder().addQueryParameter("id", id))
+
+    fun clipThumbUrl(id: String): String = withKey("$base/api/clips/thumb".toHttpUrl().newBuilder().addQueryParameter("id", id))
+
     suspend fun jobs(): List<DownloadJob> {
         val root = json.parseToJsonElement(api("GET", "/api/catalog/jobs")).jsonObject
         return root["jobs"]?.let { json.decodeFromJsonElement<List<DownloadJob>>(it) } ?: emptyList()

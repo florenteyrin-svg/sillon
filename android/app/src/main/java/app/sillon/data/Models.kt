@@ -311,3 +311,37 @@ const val FAVORITES_ID = "pl-favoris"
 
 /** "Les plus écoutés": the 100 songs played most (Sillon and Jellyfin's history). */
 const val MOST_PLAYED_ID = "pl-plus-ecoutes"
+
+/** A music video in Mes Clips (id = "Artiste/Titre.mp4"). */
+@Serializable
+data class LocalClip(val id: String, val artist: String = "", val title: String = "", val size: Long = 0, val added: Long = 0, val hasThumb: Boolean = false)
+
+/** A music video of the Apple Music catalog (à la carte's clips search). */
+@Serializable
+data class AppleClip(
+    val id: String,
+    val name: String = "",
+    val artistName: String = "",
+    val artistId: String? = null,
+    val year: String? = null,
+    val durationMs: Long? = null,
+    val has4K: Boolean = false,
+    val artwork: String? = null,
+    val inLibrary: Boolean = false,
+    val job: ClipJob? = null,
+)
+
+@Serializable
+data class ClipJob(
+    val id: String = "",
+    val clipId: String = "",
+    val name: String = "",
+    val artistName: String = "",
+    val status: String = "",
+    val progress: Double = 0.0,
+    val message: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class AppleClipArtist(val id: String, val name: String = "", val artwork: String? = null)

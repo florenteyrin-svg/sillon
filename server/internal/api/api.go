@@ -32,6 +32,7 @@ type API struct {
 	Subsonic *subsonic.Server
 	Cache    *streamcache.Cache
 	Atmos    *scanner.AtmosIndex // Dolby Atmos versions (Apple TV app)
+	MusicDir string              // library root (Mes Clips lives under it)
 
 	polling sync.Mutex
 }
@@ -75,6 +76,10 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/devices/{id}/state", a.auth(a.deviceState))
 	mux.HandleFunc("GET /api/devices/{id}/commands", a.auth(a.deviceCommands))
 	mux.HandleFunc("POST /api/devices/{id}/command", a.auth(a.deviceSend))
+	mux.HandleFunc("GET /api/clips", a.auth(a.clipList))
+	mux.HandleFunc("GET /api/clips/video", a.auth(a.clipVideo))
+	mux.HandleFunc("GET /api/clips/thumb", a.auth(a.clipThumb))
+	mux.HandleFunc("DELETE /api/clips", a.auth(a.clipDelete))
 	mux.HandleFunc("GET /api/alacarte/{path...}", a.auth(a.alacarteAdmin))
 	mux.HandleFunc("POST /api/alacarte/{path...}", a.auth(a.alacarteAdmin))
 	mux.HandleFunc("PUT /api/alacarte/{path...}", a.auth(a.alacarteAdmin))

@@ -56,7 +56,7 @@ func main() {
 	}
 	cache := &streamcache.Cache{Dir: cfg.CacheDir, MaxBytes: int64(cfg.CacheMaxGB * (1 << 30))}
 	atmos := scanner.NewAtmosIndex(cfg.MusicDir, cfg.DataDir, d)
-	a := &api.API{DB: d, Hub: hub, Scanner: sc, Alacarte: ac, Subsonic: sub, Cache: cache, Atmos: atmos}
+	a := &api.API{DB: d, Hub: hub, Scanner: sc, Alacarte: ac, Subsonic: sub, Cache: cache, Atmos: atmos, MusicDir: cfg.MusicDir}
 	// The DJ mix was removed: its old transitions are deleted from the cache
 	os.RemoveAll(filepath.Join(cfg.CacheDir, "mix"))
 

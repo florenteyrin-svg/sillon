@@ -13,7 +13,7 @@ import (
 // the settings and the Apple account sign-in (with its 2FA code), and the maintenance jobs.
 // Admin account only; only these parts of à la carte are reachable.
 var alacarteAllowed = []string{
-	"queue", "download/", "settings", "health",
+	"queue", "download/", "settings", "health", "clips/",
 }
 
 func (a *API) alacarteAdmin(w http.ResponseWriter, r *http.Request, u *db.User) {
