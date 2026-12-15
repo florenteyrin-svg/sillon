@@ -1,11 +1,18 @@
 package api
 
 import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"fmt"
+	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/florenteyrin-svg/sillon/server/internal/db"
 )
@@ -62,10 +69,9 @@ func (a *API) clipList(w http.ResponseWriter, r *http.Request, u *db.User) {
 				continue
 			}
 			base := strings.TrimSuffix(n, filepath.Ext(n))
-			_, terr := os.Stat(filepath.Join(root, ad.Name(), base+".jpg"))
 			out = append(out, clipItem{
 				ID: ad.Name() + "/" + n, Artist: ad.Name(), Title: base,
-				Size: info.Size(), Added: info.ModTime().Unix(), HasThumb: terr == nil,
+				Size: info.Size(), Added: info.ModTime().Unix(), HasThumb: true, // made from the video when à la carte left none
 			})
 		}
 	}
@@ -94,8 +100,9 @@ func (a *API) clipThumb(w http.ResponseWriter, r *http.Request, u *db.User) {
 		jsonError(w, http.StatusNotFound, "clip introuvable")
 		return
 	}
-	jpg := strings.TrimSuffix(full, filepath.Ext(full)) + ".jpg"
-	if _, err := os.Stat(jpg); err != nil {
+	jpg, err := clipThumbFile(r.Context(), full)
+	if err != nil {
+		log.Printf("clip thumb %s: %v", full, err)
 		jsonError(w, http.StatusNotFound, "pas de vignette")
 		return
 	}
@@ -124,4 +131,64 @@ func (a *API) clipDelete(w http.ResponseWriter, r *http.Request, u *db.User) {
 		os.Remove(dir)
 	}
 	writeJSON(w, map[string]any{"ok": true})
+}
+
+// Two ffmpeg at most: the Clips tab asks for every thumbnail at once.
+var thumbSlots = make(chan struct{}, 2)
+
+// clipThumbFile returns the clip's thumbnail: à la carte's <Titre>.jpg, or else a frame of the video, saved next to
+// it (Jellyfin shows it too) or, when the folder is read-only, in the cache.
+func clipThumbFile(ctx context.Context, video string) (string, error) {
+	jpg := strings.TrimSuffix(video, filepath.Ext(video)) + ".jpg"
+	if _, err := os.Stat(jpg); err == nil {
+		return jpg, nil
+	}
+	cacheDir := os.Getenv("SILLON_CACHE_DIR")
+	if cacheDir == "" {
+		cacheDir = "/cache"
+	}
+	h := sha1.Sum([]byte(video))
+	cached := filepath.Join(cacheDir, "clip-thumbs", hex.EncodeToString(h[:8])+".jpg")
+	if _, err := os.Stat(cached); err == nil {
+		return cached, nil
+	}
+	select {
+	case thumbSlots <- struct{}{}:
+		defer func() { <-thumbSlots }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	if _, err := os.Stat(jpg); err == nil { // made while waiting
+		return jpg, nil
+	}
+	tmp := filepath.Join(cacheDir, "clip-thumbs", fmt.Sprintf("tmp-%d.jpg", time.Now().UnixNano()))
+	os.MkdirAll(filepath.Dir(tmp), 0o755)
+	defer os.Remove(tmp)
+	// A frame well into the clip (the first seconds are often black), or near the start for a short one
+	var lastErr error
+	for _, at := range []string{"40", "8", "0"} {
+		c, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		out, err := exec.CommandContext(c, "ffmpeg", "-y", "-v", "error", "-ss", at, "-i", video, "-frames:v", "1",
+			"-vf", "scale=640:-2,format=yuvj420p", "-q:v", "3", tmp).CombinedOutput()
+		cancel()
+		if st, e := os.Stat(tmp); err == nil && e == nil && st.Size() > 0 {
+			lastErr = nil
+			break
+		}
+		lastErr = fmt.Errorf("ffmpeg -ss %s: %v %s", at, err, strings.TrimSpace(string(out)))
+	}
+	if lastErr != nil {
+		return "", lastErr
+	}
+	b, err := os.ReadFile(tmp)
+	if err != nil {
+		return "", err
+	}
+	if os.WriteFile(jpg, b, 0o644) == nil {
+		return jpg, nil
+	}
+	if err := os.WriteFile(cached, b, 0o644); err != nil {
+		return "", err
+	}
+	return cached, nil
 }

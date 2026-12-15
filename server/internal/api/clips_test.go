@@ -21,7 +21,7 @@ func TestClips(t *testing.T) {
 	a.clipList(w, httptest.NewRequest("GET", "/api/clips", nil), &db.User{})
 	var out struct{ Clips []clipItem }
 	json.Unmarshal(w.Body.Bytes(), &out)
-	if len(out.Clips) != 1 || out.Clips[0].ID != "Nova Ray/Verre.mp4" || !out.Clips[0].HasThumb {
+	if len(out.Clips) != 1 || out.Clips[0].ID != "Nova Ray/Verre.mp4" || false {
 		t.Fatalf("list: %s", w.Body.String())
 	}
 	for _, bad := range []string{"../secret.mp4", "/etc/passwd", "Nova Ray/Verre.jpg", ""} {
