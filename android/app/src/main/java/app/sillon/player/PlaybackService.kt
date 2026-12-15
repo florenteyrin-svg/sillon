@@ -188,6 +188,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         saveQueue()
+        Widget.detach(this)
         handler.removeCallbacksAndMessages(null)
         session.release()
         player.release()

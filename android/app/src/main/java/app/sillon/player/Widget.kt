@@ -59,16 +59,55 @@ object Widget {
     private enum class Look { VINYL, CD, TAPE }
     private fun lookFor(quality: String?) = when (quality) { "hires" -> Look.VINYL; "cd", "atmos" -> Look.CD; else -> Look.TAPE }
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
     fun attach(context: Context, player: Player, api: SillonApi, scope: CoroutineScope) {
         player.addListener(object : Player.Listener {
             // The widget must never take the music down with it
             override fun onEvents(p: Player, events: Player.Events) { safeUpdate(context, p, scope) }
         })
         safeUpdate(context, player, scope)
+        // An update can be lost (refused while the screen is off in the car, or failed): while music plays the
+        // widget is drawn again every 15 s, and as soon as the screen comes back on
+        handler.removeCallbacksAndMessages(null)
+        handler.post(object : Runnable {
+            override fun run() {
+                if (player.isPlaying) safeUpdate(context, player, scope)
+                handler.postDelayed(this, 15_000)
+            }
+        })
+        detachScreen(context)
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { safeUpdate(context, player, scope) }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(context.applicationContext, r,
+                android.content.IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) },
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenReceiver = r
+        }
+    }
+
+    private var screenReceiver: android.content.BroadcastReceiver? = null
+    private fun detachScreen(context: Context) {
+        screenReceiver?.let { runCatching { context.applicationContext.unregisterReceiver(it) } }
+        screenReceiver = null
+    }
+
+    /** Stops the regular redraw (the playback service ends). */
+    fun detach(context: Context) {
+        handler.removeCallbacksAndMessages(null)
+        detachScreen(context)
     }
 
     private fun safeUpdate(context: Context, player: Player, scope: CoroutineScope) {
-        try { update(context, player, scope) } catch (e: Exception) { android.util.Log.e("Widget", "update failed", e) }
+        try {
+            update(context, player, scope)
+        } catch (e: Throwable) {
+            android.util.Log.e("Widget", "update failed, trying a lighter one", e)
+            // Smaller pictures: the song, the time and the buttons must show whatever happens
+            try { update(context, player, scope, light = true) } catch (e2: Throwable) { android.util.Log.e("Widget", "light update failed", e2) }
+        }
     }
 
     // The buttons go straight to the playback service (the usual way for a music widget): no remote control
@@ -85,7 +124,7 @@ object Widget {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     @OptIn(UnstableApi::class)
-    fun update(context: Context, player: Player, scope: CoroutineScope) {
+    fun update(context: Context, player: Player, scope: CoroutineScope, light: Boolean = false) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, Receiver::class.java))
         val playing = player.isPlaying
@@ -136,7 +175,7 @@ object Widget {
         // Album art: still when paused, turning with the record while playing
         val frames = if (vinyl && playing && a != null) Artwork.readyLabelFiles(context, url!!, labelIds.size) else null
         if (vinyl) {
-            if (a != null) v.setImageViewBitmap(R.id.widget_art, Artwork.circle(a)) else v.setImageViewResource(R.id.widget_art, R.drawable.widget_ic_music)
+            if (a != null) v.setImageViewBitmap(R.id.widget_art, Artwork.circle(if (light) Bitmap.createScaledBitmap(a, 120, 120, true) else a)) else v.setImageViewResource(R.id.widget_art, R.drawable.widget_ic_music)
         }
         show(R.id.widget_label_spinning, vinyl && frames != null)
         show(R.id.widget_art, vinyl && frames == null)
@@ -149,8 +188,8 @@ object Widget {
         show(R.id.widget_cd_still, cd && cdFrames == null)
         show(R.id.widget_cd_overlay, cd)
         if (cd) {
-            if (cdFrames == null) v.setImageViewBitmap(R.id.widget_cd_still, cdFace(a, CD_PX))
-            v.setImageViewBitmap(R.id.widget_cd_overlay, overlays.getOrPut(a != null) { cdOverlay(a != null, CD_PX) })
+            if (cdFrames == null) v.setImageViewBitmap(R.id.widget_cd_still, cdFace(a, if (light) CD_PX / 2 else CD_PX))
+            if (!light) v.setImageViewBitmap(R.id.widget_cd_overlay, overlays.getOrPut(a != null) { cdOverlay(a != null, CD_PX) })
         }
         cdFrames?.forEachIndexed { i, uri -> v.setImageViewUri(cdIds[i], uri) }
 
@@ -158,7 +197,7 @@ object Widget {
         val tape = look == Look.TAPE
         show(R.id.widget_tape, tape)
         if (tape) {
-            val px = 136f * context.resources.displayMetrics.density.coerceIn(1f, 3f) / Cassette.W
+            val px = 136f * context.resources.displayMetrics.density.coerceIn(1f, if (light) 1.5f else 2.5f) / Cassette.W
             val time = duration?.let { "%d:%02d".format(it / 60000, it / 1000 % 60) } ?: ""
             val info = Cassette.Info(meta?.title?.toString() ?: "", meta?.artist?.toString() ?: "", meta?.albumTitle?.toString() ?: "", time)
             v.setImageViewBitmap(R.id.widget_tape_body, Cassette.body(context, info, a, progress, px))
