@@ -22,6 +22,11 @@
   - file à part (un clip à la fois), demande le media-user-token
   - Dockerfile : ajout de mp4decrypt (Bento4), nécessaire à amdp pour les clips
   - code : backend/lib/clips.mjs, backend/routes/clips.mjs, frontend/src/pages/Clips.tsx
+  - réglage `downloadClips` (Sillon : « Télécharger les clips avec les albums ») : après chaque album
+    téléchargé, ses clips vont dans la file (`queueClipsForJob`, appelé dans lib/queue.mjs)
+  - clips d'un album = clips de son artiste dont le titre est celui d'un morceau de l'album (`clipsForAlbum`)
+  - `GET/POST /api/clips/scan`, `/scan/stop`, `/scan/download` : recherche des clips de tous les albums
+    de la bibliothèque (résultat gardé dans /config/clips-scan.json), puis téléchargement de ceux trouvés
 
 - **Pochette animée dans la fiche album** (pour Sillon) : `GET /api/album/:id` renvoie aussi
   `album.animatedVideo`, l'adresse de la pochette animée d'Apple (playlist HLS), ou `null`.

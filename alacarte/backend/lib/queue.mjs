@@ -1,4 +1,5 @@
 import { queueAnimatedArtworkForJob } from './animatedArtwork.mjs'
+import { queueClipsForJob } from './clips.mjs'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -2037,6 +2038,7 @@ async function runJob(job) {
     await creditImportedFiles([finalDir])
     afterLibraryChange(job)
     queueAnimatedArtworkForJob(job, finalDir)
+    queueClipsForJob(job)
   } catch (err) {
     if (err.name === 'AbortError') {
       await removePlacedFiles(job).catch((e) => console.error('cancel cleanup failed:', e.message))

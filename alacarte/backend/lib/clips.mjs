@@ -4,7 +4,9 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 
 import { readAppleCreds, readSettings } from './settingsStore.mjs'
-import { getArtistMusicVideos, getMusicVideo, searchCatalog } from './appleApi.mjs'
+import { getAlbum, getArtistMusicVideos, getMusicVideo, searchCatalog } from './appleApi.mjs'
+import { withAppleRetry } from './appleWait.mjs'
+import { collectAlbumDirs, findAppleAlbumId } from './animatedArtwork.mjs'
 import { spawnAmdp, writeAmdpConfig } from './amdpRunner.mjs'
 import { fitFileName, sanitizeSegment } from './libraryMatchKey.mjs'
 
@@ -346,4 +348,203 @@ async function runClip(job) {
   } finally {
     await fsp.rm(staging, { recursive: true, force: true }).catch(() => {})
   }
+}
+
+// --- Clips des albums (perso, pour Sillon) ---------------------------------
+// Les clips d'un album = les clips de son artiste dont le titre est celui d'un
+// morceau de l'album (+ les clips rangés directement dans l'album par Apple).
+
+const CONFIG_DIR = process.env.AMDL_CONFIG_DIR || '/config'
+const SCAN_FILE = path.join(CONFIG_DIR, 'clips-scan.json')
+const ARTIST_TTL_MS = 6 * 60 * 60 * 1000
+const artistVideos = new Map() // artistId -> { at, clips }
+
+function titleKey(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/\s*[([](feat\.?|ft\.?|with|avec)\s[^)\]]*[)\]]/g, '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+async function videosOfArtist(artistId, settings, call) {
+  const hit = artistVideos.get(artistId)
+  if (hit && Date.now() - hit.at < ARTIST_TTL_MS) return hit.clips
+  const storefront = settings.storefront || 'us'
+  const language = settings.language || 'en-US'
+  const out = []
+  for (let offset = 0, page = 0; page < 5; page += 1) {
+    const json = await call(() => getArtistMusicVideos({ storefront, id: artistId, language, offset }))
+    const data = json?.data || []
+    out.push(...data)
+    if (!json?.next || data.length === 0) break
+    offset += data.length
+  }
+  const clips = out.map(normalizeMusicVideo)
+  artistVideos.set(artistId, { at: Date.now(), clips })
+  return clips
+}
+
+/** Les clips (normalisés) des morceaux de l'album Apple albumId. */
+export async function clipsForAlbum(albumId, settings, call = (fn) => withAppleRetry(fn)) {
+  const storefront = settings.storefront || 'us'
+  const language = settings.language || 'en-US'
+  const raw = await call(() => getAlbum({ storefront, id: albumId, language }))
+  const album = raw?.data?.[0]
+  if (!album) return []
+  const tracks = album.relationships?.tracks?.data || []
+  const found = new Map()
+  for (const t of tracks) if (t.type === 'music-videos') found.set(String(t.id), normalizeMusicVideo(t))
+  const names = new Set(tracks.filter((t) => t.type === 'songs').map((t) => titleKey(t.attributes?.name)).filter(Boolean))
+  const artistIds = new Set((album.relationships?.artists?.data || []).map((a) => String(a.id)))
+  for (const t of tracks) for (const a of t.relationships?.artists?.data || []) if (artistIds.size < 3) artistIds.add(String(a.id))
+  for (const artistId of artistIds) {
+    const vids = await videosOfArtist(artistId, settings, call).catch(() => [])
+    for (const v of vids) if (names.has(titleKey(v.name)) && !found.has(v.id)) found.set(v.id, v)
+  }
+  // Un seul clip par morceau (Apple a parfois deux versions du même clip) : le 4K, sinon le plus récent
+  const byTitle = new Map()
+  for (const v of found.values()) {
+    const k = `${titleKey(v.artistName)}|${titleKey(v.name)}`
+    const cur = byTitle.get(k)
+    if (!cur || (v.has4K && !cur.has4K) || (v.has4K === cur.has4K && String(v.releaseDate) > String(cur.releaseDate))) byTitle.set(k, v)
+  }
+  return [...byTitle.values()]
+}
+
+async function enqueueMany(clips, tag) {
+  let queued = 0
+  for (const c of clips) {
+    if (c.inLibrary) continue
+    try {
+      await enqueueClip(c.id)
+      queued += 1
+      await new Promise((r) => setTimeout(r, 300)) // doucement avec Apple
+    } catch (err) {
+      if (err.statusCode !== 409) console.warn(`[clips] ${tag} ${c.name}: ${err.message}`)
+      if (/media-user-token/.test(err.message)) break
+    }
+  }
+  return queued
+}
+
+/** Après le téléchargement d'un album : ses clips aussi, si « clips avec les albums » est activé. */
+export function queueClipsForJob(job) {
+  if (!job?.albumId || job.kind !== 'album' || job.discovery) return
+  setImmediate(async () => {
+    try {
+      const settings = await readSettings()
+      if (!settings.downloadClips) return
+      const creds = await readAppleCreds()
+      if (!creds.mediaUserToken) return
+      const clips = await clipsForAlbum(job.albumId, { ...settings, storefront: job.storefront || settings.storefront })
+      const n = await enqueueMany(clips, 'album')
+      if (n) console.log(`[clips] ${n} clip(s) ajouté(s) à la file pour l'album ${job.albumId}`)
+    } catch (err) {
+      console.warn(`[clips] clips de l'album ${job.albumId} : ${err.message}`)
+    }
+  })
+}
+
+// Recherche dans toute la bibliothèque (Sillon > Clips > Télécharger)
+const scan = {
+  running: false,
+  phase: 'idle',
+  scanned: 0,
+  total: 0,
+  current: null,
+  found: [],
+  startedAt: null,
+  finishedAt: null,
+  stopRequested: false,
+  error: null,
+}
+
+function scanStatus() {
+  const { running, phase, scanned, total, current, startedAt, finishedAt, stopRequested, error } = scan
+  const found = scan.found.map((c) => ({ ...withJobState(c), inLibrary: fs.existsSync(clipPaths(c.artistName, c.name).video) }))
+  return { running, phase, scanned, total, current, startedAt, finishedAt, stopRequested, error, found }
+}
+
+let scanLoaded = false
+async function loadScan() {
+  if (scanLoaded) return
+  scanLoaded = true
+  try {
+    const saved = JSON.parse(await fsp.readFile(SCAN_FILE, 'utf8'))
+    if (Array.isArray(saved?.found)) Object.assign(scan, { found: saved.found, finishedAt: saved.finishedAt || null, total: saved.total || 0, scanned: saved.total || 0 })
+  } catch {
+    /* pas encore de recherche */
+  }
+}
+
+export async function getClipScan() {
+  await loadScan()
+  return scanStatus()
+}
+
+export function stopClipScan() {
+  if (scan.running) scan.stopRequested = true
+  return scanStatus()
+}
+
+export async function startClipScan() {
+  await loadScan()
+  if (scan.running) return scanStatus()
+  Object.assign(scan, { running: true, phase: 'scanning', scanned: 0, total: 0, current: null, found: [], startedAt: Date.now(), finishedAt: null, stopRequested: false, error: null })
+  runScan()
+    .catch((err) => {
+      scan.error = err.message
+      console.error('[clips] recherche :', err)
+    })
+    .finally(async () => {
+      Object.assign(scan, { running: false, phase: 'done', current: null, finishedAt: Date.now() })
+      await fsp.writeFile(SCAN_FILE, JSON.stringify({ found: scan.found, finishedAt: scan.finishedAt, total: scan.total })).catch(() => {})
+    })
+  return scanStatus()
+}
+
+async function runScan() {
+  const settings = await readSettings()
+  const call = (fn) => withAppleRetry(fn, { shouldStop: () => scan.stopRequested })
+  const albums = []
+  await collectAlbumDirs(MUSIC_ROOT, albums)
+  const skip = new Set([CLIPS_FOLDER.toLowerCase(), 'mes dolby atmos'])
+  const list = albums.filter((a) => !skip.has(path.relative(MUSIC_ROOT, a.dir).split(path.sep)[0].toLowerCase()))
+  scan.total = list.length
+  scan.phase = 'matching'
+  const seen = new Set()
+  const doneAlbums = new Set()
+  for (const album of list) {
+    if (scan.stopRequested) break
+    scan.current = path.relative(MUSIC_ROOT, album.dir)
+    try {
+      const id = await findAppleAlbumId(album, settings, call)
+      if (id && !doneAlbums.has(id)) {
+        doneAlbums.add(id)
+        for (const c of await clipsForAlbum(id, settings, call)) {
+          if (seen.has(c.id)) continue
+          seen.add(c.id)
+          if (!c.inLibrary) scan.found.push(c)
+        }
+      }
+    } catch (err) {
+      if (scan.stopRequested) break
+      console.warn(`[clips] recherche ${scan.current}: ${err.message}`)
+    } finally {
+      scan.scanned += 1
+    }
+  }
+  console.log(`[clips] recherche terminée : ${scan.found.length} clip(s) à télécharger sur ${scan.scanned} album(s)`)
+}
+
+/** Met en file les clips trouvés (tous, ou ceux de ids). */
+export async function downloadScanned(ids) {
+  await loadScan()
+  const want = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null
+  const todo = scan.found.filter((c) => (!want || want.has(c.id)) && !fs.existsSync(clipPaths(c.artistName, c.name).video))
+  setImmediate(() => enqueueMany(todo, 'recherche').catch(() => {}))
+  return { queued: todo.length }
 }

@@ -65,6 +65,7 @@ export const WRITABLE_KEYS = new Set([
   'convertToFlac',
   'coverSize',
   'downloadLyrics',
+  'downloadClips',
   'promptForDownloadQuality',
   'explicitFilter',
   'lyricsFormat',

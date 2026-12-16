@@ -274,8 +274,7 @@ class SillonApi(private val settings: Settings) {
 
     // ---- Clips (Mes Clips, downloaded by à la carte) ----
 
-    suspend fun clips(): List<LocalClip> =
-        json.parseToJsonElement(api("GET", "/api/clips")).jsonObject["clips"]?.let { json.decodeFromJsonElement<List<LocalClip>>(it) } ?: emptyList()
+    suspend fun clips(): ClipsInfo = json.decodeFromString(api("GET", "/api/clips"))
 
     suspend fun deleteClip(id: String) {
         api("DELETE", "/api/clips?id=" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20"))

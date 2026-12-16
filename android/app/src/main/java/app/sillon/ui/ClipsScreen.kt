@@ -79,10 +79,11 @@ private val loose = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 /** The clips in Mes Clips and the download jobs, shared by the Clips tab and the artist pages. */
 object Clips {
     val local = mutableStateOf<List<LocalClip>?>(null)
+    val info = mutableStateOf<app.sillon.data.ClipsInfo?>(null)
     val jobs = mutableStateOf<List<ClipJob>>(emptyList())
 
     suspend fun refresh(api: SillonApi) {
-        runCatching { api.clips() }.onSuccess { local.value = it }
+        runCatching { api.clips() }.onSuccess { info.value = it; local.value = it.clips }
     }
 
     suspend fun refreshJobs(api: SillonApi): Boolean {
@@ -147,7 +148,8 @@ fun ClipsScreen() {
     WatchClipJobs()
     Column(Modifier.fillMaxSize()) {
         val n = Clips.local.value?.size
-        ScreenTitle("Clips", n?.let { if (it == 1) "1 clip" else "$it clips" })
+        val size = Clips.info.value?.totalSize ?: 0
+        ScreenTitle("Clips", n?.let { (if (it == 1) "1 clip" else "$it clips") + (if (size > 0) " · " + app.sillon.data.formatBytes(size.toDouble()) else "") })
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
             listOf("Mes clips", "Télécharger").forEachIndexed { i, label ->
                 SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
@@ -240,6 +242,7 @@ private fun DownloadClips() {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { search() }))
         }
+        if (clips == null && !busy) item { Column { LibraryClipsCard() } }
         error?.let { e ->
             item {
                 val token = e.contains("media-user-token", true)
@@ -391,4 +394,107 @@ fun ArtistClipsRow(artist: String) {
             }
         }
     }
+}
+
+/** Estimated size of clips not downloaded yet, from the bytes per second of those already in Mes Clips. */
+private fun estimate(clips: List<AppleClip>): Double {
+    val rate = Clips.info.value?.bytesPerSecond?.takeIf { it > 0 } ?: 3_000_000.0 // ~ a 4K clip
+    return clips.sumOf { (it.durationMs ?: 240_000L) / 1000.0 } * rate
+}
+
+/**
+ * "Clips de ma bibliothèque": the switch that downloads an album's clips with it, and the search for the clips of
+ * every album already there (how many, how much room they take, and the button to get them).
+ */
+@Composable
+private fun LibraryClipsCard() {
+    val ctx = LocalApp.current
+    val scope = rememberCoroutineScope()
+    var withAlbums by remember { mutableStateOf<Boolean?>(null) }
+    var scan by remember { mutableStateOf<app.sillon.data.ClipScan?>(null) }
+    var showList by rememberSaveable { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        withAlbums = runCatching {
+            loose.decodeFromJsonElement<app.sillon.data.AlacarteSettings>(ctx.api.alacarte("GET", "settings")).downloadClips
+        }.getOrNull()
+    }
+    LaunchedEffect(tick) {
+        while (true) {
+            scan = runCatching { loose.decodeFromJsonElement<app.sillon.data.ClipScan>(ctx.api.alacarte("GET", "clips/scan")) }.getOrNull() ?: break
+            if (scan?.running != true) break
+            delay(2000)
+        }
+    }
+    fun post(path: String, done: String? = null) {
+        scope.launch {
+            runCatching { ctx.api.alacarte("POST", path) }
+                .onSuccess { if (done != null) ctx.toast.value = done; Clips.refreshJobs(ctx.api); tick++ }
+                .onFailure { ctx.toast.value = it.message }
+        }
+    }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)).padding(14.dp)) {
+        Text("Clips de ma bibliothèque", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+        withAlbums?.let { on ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Télécharger les clips avec les albums")
+                    Text("Chaque album téléchargé ajoute ses clips à la file", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(checked = on, onCheckedChange = { v ->
+                    withAlbums = v
+                    scope.launch {
+                        runCatching { ctx.api.alacarte("PUT", "settings", buildJsonObject { put("downloadClips", v) }) }
+                            .onFailure { withAlbums = !v; ctx.toast.value = it.message }
+                    }
+                })
+            }
+        }
+        val info = Clips.info.value
+        val s = scan
+        Spacer(Modifier.height(10.dp))
+        when {
+            s == null -> Text("Recherche indisponible", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            s.running -> {
+                Text("Recherche… ${s.scanned} / ${s.total} albums · ${s.found.size} clips trouvés", style = MaterialTheme.typography.bodyMedium)
+                if (s.total > 0) androidx.compose.material3.LinearProgressIndicator(progress = { s.scanned.toFloat() / s.total },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                s.current?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(onClick = { post("clips/scan/stop") }) { Text("Arrêter") }
+            }
+            else -> {
+                val todo = s.found.filter { !it.inLibrary && !Clips.owned(it.artistName, it.name) }
+                val waiting = todo.count { Clips.jobFor(it.id)?.active == true }
+                if (s.finishedAt == null) Text("Cherche les clips des albums que tu as déjà.", style = MaterialTheme.typography.bodyMedium)
+                else if (todo.isEmpty()) Text("Tous les clips de tes albums sont dans Mes Clips (${s.scanned} albums vérifiés).",
+                    style = MaterialTheme.typography.bodyMedium)
+                else {
+                    Text("${todo.size} clips à télécharger", fontWeight = FontWeight.SemiBold)
+                    Text("Environ ${app.sillon.data.formatBytes(estimate(todo))}" +
+                        (info?.freeSpace?.takeIf { it >= 0 }?.let { " · espace libre : " + app.sillon.data.formatBytes(it.toDouble()) } ?: ""),
+                        style = MaterialTheme.typography.bodyMedium)
+                    if (waiting > 0) Text("$waiting en file d'attente", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    if (todo.size > waiting) androidx.compose.material3.Button(onClick = { post("clips/scan/download", "${todo.size - waiting} clips ajoutés à la file") }) {
+                        Text("Tout télécharger")
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = { post("clips/scan") }) {
+                        Text(if (s.finishedAt == null) "Chercher" else "Relancer")
+                    }
+                }
+                if (todo.isNotEmpty()) TextButton(onClick = { showList = !showList }) { Text(if (showList) "Masquer la liste" else "Voir la liste") }
+            }
+        }
+        info?.let {
+            Text("Mes Clips : ${it.clips.size} clips · ${app.sillon.data.formatBytes(it.totalSize.toDouble())}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+    if (showList) scan?.found?.filter { !it.inLibrary && !Clips.owned(it.artistName, it.name) }?.forEach { AppleClipRow(it) }
 }

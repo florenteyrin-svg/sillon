@@ -272,6 +272,7 @@ data class AlacarteSettings(
     val appleEmailMasked: String? = null,
     val hasAppleCreds: Boolean = false,
     val hasMediaUserToken: Boolean = false,
+    val downloadClips: Boolean = false,
     val storefront: String? = null,
     val hardBlockReason: String? = null,
 )
@@ -345,3 +346,32 @@ data class ClipJob(
 
 @Serializable
 data class AppleClipArtist(val id: String, val name: String = "", val artwork: String? = null)
+
+/** Mes Clips: the files, their total size, the free space on the music disk, and bytes per second of video (0 = unknown). */
+@Serializable
+data class ClipsInfo(
+    val clips: List<LocalClip> = emptyList(),
+    val totalSize: Long = 0,
+    val freeSpace: Long = -1,
+    val bytesPerSecond: Double = 0.0,
+)
+
+/** à la carte's search for the clips of the library's albums. */
+@Serializable
+data class ClipScan(
+    val running: Boolean = false,
+    val scanned: Int = 0,
+    val total: Int = 0,
+    val current: String? = null,
+    val finishedAt: Long? = null,
+    val error: String? = null,
+    val found: List<AppleClip> = emptyList(),
+)
+
+/** "12,4 Go" */
+fun formatBytes(b: Double): String = when {
+    b >= 1e12 -> String.format(java.util.Locale.FRENCH, "%.1f To", b / 1e12)
+    b >= 1e9 -> String.format(java.util.Locale.FRENCH, "%.1f Go", b / 1e9)
+    b >= 1e6 -> String.format(java.util.Locale.FRENCH, "%.0f Mo", b / 1e6)
+    else -> String.format(java.util.Locale.FRENCH, "%.0f ko", b / 1e3)
+}

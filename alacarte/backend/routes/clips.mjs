@@ -4,6 +4,10 @@ import {
   artistClips,
   cancelClipJob,
   clearFinishedClipJobs,
+  downloadScanned,
+  getClipScan,
+  startClipScan,
+  stopClipScan,
   enqueueClip,
   listClipJobs,
   searchClips,
@@ -55,4 +59,25 @@ clipsRouter.post('/jobs/:id/cancel', (req, res) => {
 clipsRouter.post('/jobs/clear', (_req, res) => {
   clearFinishedClipJobs()
   res.json({ ok: true })
+})
+
+// Recherche des clips des albums de la bibliothèque
+clipsRouter.get('/scan', async (_req, res) => {
+  res.json(await getClipScan())
+})
+
+clipsRouter.post('/scan', async (_req, res) => {
+  res.json(await startClipScan())
+})
+
+clipsRouter.post('/scan/stop', (_req, res) => {
+  res.json(stopClipScan())
+})
+
+clipsRouter.post('/scan/download', async (req, res) => {
+  try {
+    res.json(await downloadScanned(req.body?.ids))
+  } catch (err) {
+    fail(res, err)
+  }
 })
