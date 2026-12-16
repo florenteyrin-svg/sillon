@@ -95,6 +95,11 @@ RUN (apt-get update && apt-get install -y --no-install-recommends bento4) || tru
     fi; \
     rm -rf /var/lib/apt/lists/*; \
     command -v mp4decrypt
+# Clips served in the clear (no key): copied instead of failing (see the script)
+COPY docker/mp4decrypt-shim.sh /tmp/mp4decrypt-shim.sh
+RUN real="$(command -v mp4decrypt)" && mv "$real" /usr/local/lib/mp4decrypt.real && \
+    install -m 755 /tmp/mp4decrypt-shim.sh "$real" && rm /tmp/mp4decrypt-shim.sh && \
+    /usr/local/lib/mp4decrypt.real 2>&1 | head -1 || true
 
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
