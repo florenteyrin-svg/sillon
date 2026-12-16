@@ -413,7 +413,15 @@ private fun LibraryClipsCard() {
     var withAlbums by remember { mutableStateOf<Boolean?>(null) }
     var scan by remember { mutableStateOf<app.sillon.data.ClipScan?>(null) }
     var showList by rememberSaveable { mutableStateOf(false) }
+    var favOnly by rememberSaveable { mutableStateOf(true) }
     var tick by remember { mutableStateOf(0) }
+    // The songs with the heart (Favoris): their clips are the ones worth the room
+    var favs by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(Unit) {
+        favs = runCatching { ctx.api.starred() }.getOrNull()?.flatMap { song ->
+            songArtists(song.artist).map { "$it|${clipKey(song.title)}" }
+        }?.toSet()
+    }
     LaunchedEffect(Unit) {
         withAlbums = runCatching {
             loose.decodeFromJsonElement<app.sillon.data.AlacarteSettings>(ctx.api.alacarte("GET", "settings")).downloadClips
@@ -426,9 +434,9 @@ private fun LibraryClipsCard() {
             delay(2000)
         }
     }
-    fun post(path: String, done: String? = null) {
+    fun post(path: String, done: String? = null, body: kotlinx.serialization.json.JsonObject? = null) {
         scope.launch {
-            runCatching { ctx.api.alacarte("POST", path) }
+            runCatching { ctx.api.alacarte("POST", path, body) }
                 .onSuccess { if (done != null) ctx.toast.value = done; Clips.refreshJobs(ctx.api); tick++ }
                 .onFailure { ctx.toast.value = it.message }
         }
@@ -472,23 +480,41 @@ private fun LibraryClipsCard() {
                 else if (todo.isEmpty()) Text("Tous les clips de tes albums sont dans Mes Clips (${s.scanned} albums vérifiés).",
                     style = MaterialTheme.typography.bodyMedium)
                 else {
-                    Text("${todo.size} clips à télécharger", fontWeight = FontWeight.SemiBold)
-                    Text("Environ ${app.sillon.data.formatBytes(estimate(todo))}" +
-                        (info?.freeSpace?.takeIf { it >= 0 }?.let { " · espace libre : " + app.sillon.data.formatBytes(it.toDouble()) } ?: ""),
-                        style = MaterialTheme.typography.bodyMedium)
+                    val free = info?.freeSpace?.takeIf { it >= 0 }?.let { "Espace libre : " + app.sillon.data.formatBytes(it.toDouble()) }
+                    val liked = favs?.let { f -> todo.filter { isFavorite(it, f) } }
+                    if (liked != null) {
+                        Text("Mes Favoris : ${liked.size} clips · environ ${app.sillon.data.formatBytes(estimate(liked))}", fontWeight = FontWeight.SemiBold)
+                        Text("Les clips des titres que tu as aimés (cœur)", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("Tous les albums : ${todo.size} clips · environ ${app.sillon.data.formatBytes(estimate(todo))}",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                    free?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (waiting > 0) Text("$waiting en file d'attente", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val likedLeft = liked.orEmpty().filter { Clips.jobFor(it.id)?.active != true }
+                    if (likedLeft.isNotEmpty()) androidx.compose.material3.Button(modifier = Modifier.padding(top = 8.dp), onClick = {
+                        post("clips/scan/download", "${likedLeft.size} clips des Favoris ajoutés à la file",
+                            buildJsonObject { put("ids", kotlinx.serialization.json.JsonArray(likedLeft.map { kotlinx.serialization.json.JsonPrimitive(it.id) })) })
+                    }) { Text("Télécharger les ${likedLeft.size} des Favoris") }
                 }
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    if (todo.size > waiting) androidx.compose.material3.Button(onClick = { post("clips/scan/download", "${todo.size - waiting} clips ajoutés à la file") }) {
+                    if (todo.size > waiting) androidx.compose.material3.OutlinedButton(onClick = { post("clips/scan/download", "${todo.size - waiting} clips ajoutés à la file") }) {
                         Text("Tout télécharger")
                     }
                     androidx.compose.material3.OutlinedButton(onClick = { post("clips/scan") }) {
                         Text(if (s.finishedAt == null) "Chercher" else "Relancer")
                     }
                 }
-                if (todo.isNotEmpty()) TextButton(onClick = { showList = !showList }) { Text(if (showList) "Masquer la liste" else "Voir la liste") }
+                if (todo.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { showList = !showList }) { Text(if (showList) "Masquer la liste" else "Voir la liste") }
+                    if (showList && favs != null) {
+                        androidx.compose.material3.FilterChip(favOnly, { favOnly = true }, { Text("Favoris") })
+                        Spacer(Modifier.width(6.dp))
+                        androidx.compose.material3.FilterChip(!favOnly, { favOnly = false }, { Text("Tout") })
+                    }
+                }
             }
         }
         TidyRow()
@@ -497,7 +523,8 @@ private fun LibraryClipsCard() {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
     }
-    if (showList) scan?.found?.filter { !it.inLibrary && !Clips.owned(it.artistName, it.name) }?.forEach { AppleClipRow(it) }
+    if (showList) scan?.found?.filter { !it.inLibrary && !Clips.owned(it.artistName, it.name) }
+        ?.filter { c -> !favOnly || favs?.let { isFavorite(c, it) } != false }?.forEach { AppleClipRow(it) }
 }
 
 /** Mes Clips sorted like Mes FLAC ("Artiste - Album/NN. Titre.mp4"): progress, and the button to run it again. */
@@ -529,3 +556,16 @@ private fun TidyRow() {
         }) { Text("Ranger") }
     }
 }
+
+/** Same idea as à la carte's titleKey: lower case, no accents, no "(feat. …)", letters and digits only. */
+private fun clipKey(s: String): String = java.text.Normalizer.normalize(
+    s.lowercase().replace(Regex("\\s*[(\\[](feat\\.?|ft\\.?|with|avec)\\s[^)\\]]*[)\\]]"), ""), java.text.Normalizer.Form.NFD)
+    .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
+
+/** "A feat. B", "A & B", "A, B": each artist on its own. */
+private fun songArtists(artist: String): List<String> =
+    (listOf(artist) + artist.split(Regex("\\s*(,|&|;| feat\\.? | ft\\.? | x | et | and )\\s*", RegexOption.IGNORE_CASE)))
+        .map { clipKey(it) }.filter { it.isNotEmpty() }.distinct()
+
+private fun isFavorite(c: AppleClip, favs: Set<String>): Boolean =
+    songArtists(c.artistName).any { "$it|${clipKey(c.name)}" in favs }
