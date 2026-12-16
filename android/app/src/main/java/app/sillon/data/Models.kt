@@ -272,7 +272,6 @@ data class AlacarteSettings(
     val appleEmailMasked: String? = null,
     val hasAppleCreds: Boolean = false,
     val hasMediaUserToken: Boolean = false,
-    val downloadClips: Boolean = false,
     val storefront: String? = null,
     val hardBlockReason: String? = null,
 )
@@ -331,7 +330,12 @@ data class AppleClip(
     val artwork: String? = null,
     val inLibrary: Boolean = false,
     val job: ClipJob? = null,
+    val album: ClipAlbum? = null,
 )
+
+/** The album a clip goes with: its folder in Mes Clips ("Artiste - Album", the song's number). */
+@Serializable
+data class ClipAlbum(val id: String = "", val name: String = "", val artistName: String? = null, val trackNumber: Int? = null)
 
 @Serializable
 data class ClipJob(
@@ -348,26 +352,10 @@ data class ClipJob(
 @Serializable
 data class AppleClipArtist(val id: String, val name: String = "", val artwork: String? = null)
 
-/** Mes Clips: the files, their total size, the free space on the music disk, and bytes per second of video (0 = unknown). */
+/** Mes Clips: the files and their total size. */
 @Serializable
-data class ClipsInfo(
-    val clips: List<LocalClip> = emptyList(),
-    val totalSize: Long = 0,
-    val freeSpace: Long = -1,
-    val bytesPerSecond: Double = 0.0,
-)
+data class ClipsInfo(val clips: List<LocalClip> = emptyList(), val totalSize: Long = 0)
 
-/** à la carte's search for the clips of the library's albums. */
-@Serializable
-data class ClipScan(
-    val running: Boolean = false,
-    val scanned: Int = 0,
-    val total: Int = 0,
-    val current: String? = null,
-    val finishedAt: Long? = null,
-    val error: String? = null,
-    val found: List<AppleClip> = emptyList(),
-)
 
 /** "12,4 Go" */
 fun formatBytes(b: Double): String = when {
@@ -377,6 +365,3 @@ fun formatBytes(b: Double): String = when {
     else -> String.format(java.util.Locale.FRENCH, "%.0f ko", b / 1e3)
 }
 
-/** à la carte's tidying of Mes Clips into "Artiste - Album" folders. */
-@Serializable
-data class ClipTidy(val running: Boolean = false, val total: Int = 0, val done: Int = 0, val moved: Int = 0, val finishedAt: Long? = null, val error: String? = null)

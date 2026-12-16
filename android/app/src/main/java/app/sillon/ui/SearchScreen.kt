@@ -166,6 +166,8 @@ fun SearchScreen() {
                 ) { ctx.playCatalog(cat.songs, i) }
             }
         }
+        // Under the songs and albums: the clips that go with the search (Mes Clips, and Apple Music's to download)
+        if (query.isNotBlank() && ((appleMusic && cat != null) || (!appleMusic && lib != null))) item(key = "clips") { SearchClipsRow(query) }
         if (error != null) item { Message(if (appleMusic) "Apple Music : $error" else "Serveur : $error") }
         val d = discover
         if (query.isBlank() && appleMusic && d != null) discoverItems(ctx, d)
@@ -232,6 +234,7 @@ fun CatalogAlbumScreen(id: String) {
                     ctx.download("song", s.id, a.id) { ok -> if (!ok) Downloads.states.remove(s.id) }
                 }) { ctx.playCatalog(songs, i) }
         }
+        item(key = "clips") { AlbumClipsRow(a.id) }
     }
 }
 

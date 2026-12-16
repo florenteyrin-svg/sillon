@@ -30,7 +30,6 @@ const DEFAULTS = {
   convertToFlac: true,
   coverSize: '1400x1400',
   downloadLyrics: false,
-  downloadClips: false,
   lyricsFormat: 'lrc',
   lyricsType: 'lyrics',
   promptForDownloadQuality: false,
@@ -255,7 +254,6 @@ function normalizeSettings(input) {
     quality,
     convertToFlac: quality === 'flac',
     downloadLyrics: toBool(parsed?.downloadLyrics, DEFAULTS.downloadLyrics),
-    downloadClips: toBool(parsed?.downloadClips, DEFAULTS.downloadClips),
     promptForDownloadQuality: toBool(
       parsed?.promptForDownloadQuality,
       DEFAULTS.promptForDownloadQuality,
@@ -320,7 +318,6 @@ export async function readPublicSettings() {
     convertToFlac: s.quality === 'flac',
     coverSize: s.coverSize,
     downloadLyrics: Boolean(s.downloadLyrics),
-    downloadClips: Boolean(s.downloadClips),
     lyricsFormat: s.lyricsFormat || 'lrc',
     lyricsType: s.lyricsType || 'lyrics',
     promptForDownloadQuality: Boolean(s.promptForDownloadQuality),

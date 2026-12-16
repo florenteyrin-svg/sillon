@@ -251,7 +251,7 @@ const AUDIO_RE = /\.(flac|m4a|mp3)$/i
 const SKIP_TOP = new Set([PLAYLISTS_FOLDER, DISCOVERY_FOLDER].map((s) => s.toLowerCase()))
 
 // Tous les dossiers qui contiennent directement des fichiers audio.
-export async function collectAlbumDirs(dir, out, depth = 0) {
+async function collectAlbumDirs(dir, out, depth = 0) {
   const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])
   if (entries.some((e) => e.name === '.ignore')) return
   const audio = entries.filter((e) => e.isFile() && AUDIO_RE.test(e.name)).map((e) => e.name).sort()
@@ -304,7 +304,7 @@ function mostCommon(values) {
 
 // Retrouve l'album Apple d'un dossier : par UPC (tag BARCODE/UPC), sinon par
 // recherche artiste + album (tags). Null si introuvable.
-export async function findAppleAlbumId({ dir, audio }, settings, call = callApple) {
+async function findAppleAlbumId({ dir, audio }, settings, call = callApple) {
   const storefront = settings.storefront || 'us'
   const language = settings.language || 'en-US'
   const sample = audio.slice(0, 3).map((f) => path.join(dir, f))

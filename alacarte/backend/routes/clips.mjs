@@ -1,15 +1,12 @@
 import express from 'express'
 
 import {
+  albumClips,
   artistClips,
   cancelClipJob,
   clearFinishedClipJobs,
-  downloadScanned,
   getClipTidy,
   startClipTidy,
-  getClipScan,
-  startClipScan,
-  stopClipScan,
   enqueueClip,
   listClipJobs,
   searchClips,
@@ -48,7 +45,12 @@ clipsRouter.get('/jobs', (_req, res) => {
 
 clipsRouter.post('/download', async (req, res) => {
   try {
-    res.json(await enqueueClip(req.body?.id))
+    // album : l'album dont la page a proposé le clip (il y est rangé, au numéro du morceau)
+    const a = req.body?.album
+    const album = a && typeof a.name === 'string' && a.name
+      ? { id: String(a.id || ''), name: a.name, artistName: typeof a.artistName === 'string' ? a.artistName : null, trackNumber: Number(a.trackNumber) || null }
+      : null
+    res.json(await enqueueClip(req.body?.id, album))
   } catch (err) {
     fail(res, err)
   }
@@ -63,22 +65,10 @@ clipsRouter.post('/jobs/clear', (_req, res) => {
   res.json({ ok: true })
 })
 
-// Recherche des clips des albums de la bibliothèque
-clipsRouter.get('/scan', async (_req, res) => {
-  res.json(await getClipScan())
-})
-
-clipsRouter.post('/scan', async (_req, res) => {
-  res.json(await startClipScan())
-})
-
-clipsRouter.post('/scan/stop', (_req, res) => {
-  res.json(stopClipScan())
-})
-
-clipsRouter.post('/scan/download', async (req, res) => {
+// Les clips d'un album (page de l'album dans Sillon)
+clipsRouter.get('/album/:id', async (req, res) => {
   try {
-    res.json(await downloadScanned(req.body?.ids))
+    res.json(await albumClips(req.params.id))
   } catch (err) {
     fail(res, err)
   }

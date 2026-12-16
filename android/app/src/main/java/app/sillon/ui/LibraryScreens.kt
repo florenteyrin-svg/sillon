@@ -321,6 +321,7 @@ fun AlbumScreen(id: String) {
             TrackRow(s.title, if (s.artist != a.artist) s.artist else formatDuration(s.duration), null, s.quality.takeIf { it != a.quality },
                 number = s.track, playing = player.current?.id == s.id, onPhone = app.sillon.data.Offline.has(s.id)) { ctx.play(a.song.map { it.toQueueTrack() }, i) }
         }
+        item(key = "clips") { LibraryAlbumClipsRow(a.artist, a.name, a.song.map { it.title to it.track }) }
     }
 }
 

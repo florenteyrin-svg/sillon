@@ -13,10 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
 
 	"github.com/florenteyrin-svg/sillon/server/internal/db"
@@ -123,57 +120,7 @@ func (a *API) clipList(w http.ResponseWriter, r *http.Request, u *db.User) {
 	for _, c := range out {
 		total += c.Size
 	}
-	free := int64(-1)
-	var st syscall.Statfs_t
-	if syscall.Statfs(a.MusicDir, &st) == nil {
-		free = int64(st.Bavail) * int64(st.Bsize)
-	}
-	writeJSON(w, map[string]any{
-		"clips": out, "totalSize": total, "freeSpace": free,
-		"bytesPerSecond": clipRate(root, out), // to estimate the size of clips not downloaded yet
-	})
-}
-
-var (
-	clipDurMu sync.Mutex
-	clipDurs  = map[string]float64{} // path|size -> seconds
-)
-
-// clipRate is the average size of one second of the clips already there (bytes), or 0 when unknown.
-// Durations come from ffprobe once per file; at most 20 files are measured.
-func clipRate(root string, clips []clipItem) float64 {
-	var bytes, secs float64
-	n := 0
-	for _, c := range clips {
-		if n >= 20 {
-			break
-		}
-		full := filepath.Join(root, filepath.FromSlash(c.ID))
-		key := fmt.Sprintf("%s|%d", full, c.Size)
-		clipDurMu.Lock()
-		d, ok := clipDurs[key]
-		clipDurMu.Unlock()
-		if !ok {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", full).Output()
-			cancel()
-			if err == nil {
-				d, _ = strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
-			}
-			clipDurMu.Lock()
-			clipDurs[key] = d
-			clipDurMu.Unlock()
-		}
-		if d > 0 {
-			bytes += float64(c.Size)
-			secs += d
-			n++
-		}
-	}
-	if secs == 0 {
-		return 0
-	}
-	return bytes / secs
+	writeJSON(w, map[string]any{"clips": out, "totalSize": total})
 }
 
 func (a *API) clipVideo(w http.ResponseWriter, r *http.Request, u *db.User) {
