@@ -18,7 +18,10 @@
   - le dossier cover contient un `.ignore` : Jellyfin ne le scanne pas
   - code : backend/lib/animatedArtwork.mjs ; AMDL_ANIMATED_ARTWORK=0 pour désactiver
 - Onglet Clips (18/11/2026) : chercher un clip ou un artiste, voir tous ses clips, télécharger
-  - rangés dans `Mes Clips/<Artiste>/<Titre>.mp4` + vignette `<Titre>.jpg` (AMDL_CLIPS_FOLDER pour changer)
+  - rangés comme Mes FLAC : `Mes Clips/<Artiste - Album>/NN. Titre.mp4` + vignette `.jpg` (AMDL_CLIPS_FOLDER pour changer) ;
+    sans album connu : `Mes Clips/<Artiste - Clips>/Titre.mp4`. Index `Mes Clips/.sillon-clips.json` (lu par Sillon)
+  - l'ancien rangement (`<Artiste>/<Titre>.mp4`) est rangé par album au démarrage (`startClipTidy`,
+    `GET/POST /api/clips/tidy` ; AMDL_CLIPS_TIDY=0 pour ne pas le faire tout seul)
   - file à part (un clip à la fois), demande le media-user-token
   - Dockerfile : ajout de mp4decrypt (Bento4), nécessaire à amdp pour les clips
   - code : backend/lib/clips.mjs, backend/routes/clips.mjs, frontend/src/pages/Clips.tsx

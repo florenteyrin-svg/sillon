@@ -5,6 +5,8 @@ import {
   cancelClipJob,
   clearFinishedClipJobs,
   downloadScanned,
+  getClipTidy,
+  startClipTidy,
   getClipScan,
   startClipScan,
   stopClipScan,
@@ -80,4 +82,13 @@ clipsRouter.post('/scan/download', async (req, res) => {
   } catch (err) {
     fail(res, err)
   }
+})
+
+// Ranger les clips déjà là comme Mes FLAC (Artiste - Album/NN. Titre.mp4)
+clipsRouter.get('/tidy', (_req, res) => {
+  res.json(getClipTidy())
+})
+
+clipsRouter.post('/tidy', (_req, res) => {
+  res.json(startClipTidy())
 })

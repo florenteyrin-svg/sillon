@@ -39,10 +39,73 @@ function artworkFrom(attrs, maxWidth = 1920) {
   return a.url.replace('{w}', String(w)).replace('{h}', String(h)).replace('{f}', 'jpg')
 }
 
-export function clipPaths(artistName, name) {
+// Rangement comme Mes FLAC : Mes Clips/<Artiste - Album>/NN. Titre.mp4 (+ .jpg). Sans album connu :
+// Mes Clips/<Artiste - Clips>/Titre.mp4. album = { id, name, artistName, trackNumber }.
+export function clipPaths(artistName, name, album) {
+  const folder = album?.name
+    ? `${album.artistName || artistName || 'Artiste inconnu'} - ${album.name}`
+    : `${artistName || 'Artiste inconnu'} - Clips`
+  const dir = path.join(clipsRoot(), sanitizeSegment(folder))
+  const n = Number(album?.trackNumber) || 0
+  const title = `${n ? `${String(n).padStart(2, '0')}. ` : ''}${name || 'Clip'}`
+  const base = fitFileName(`${sanitizeSegment(title)}.mp4`).replace(/\.mp4$/, '')
+  return { dir, video: path.join(dir, `${base}.mp4`), thumb: path.join(dir, `${base}.jpg`) }
+}
+
+// L'ancien rangement (Mes Clips/<Artiste>/<Titre>.mp4)
+function oldClipPaths(artistName, name) {
   const dir = path.join(clipsRoot(), sanitizeSegment(artistName || 'Artiste inconnu'))
   const base = fitFileName(`${sanitizeSegment(name || 'Clip')}.mp4`).replace(/\.mp4$/, '')
   return { dir, video: path.join(dir, `${base}.mp4`), thumb: path.join(dir, `${base}.jpg`) }
+}
+
+// Index des clips rangés (lu aussi par Sillon) : chemin relatif -> { id, artist, title, album, albumArtist, track }
+const INDEX_NAME = '.sillon-clips.json'
+let clipIndex = null
+function indexFile() {
+  return path.join(clipsRoot(), INDEX_NAME)
+}
+function loadIndex() {
+  if (clipIndex) return clipIndex
+  try {
+    clipIndex = JSON.parse(fs.readFileSync(indexFile(), 'utf8')) || {}
+  } catch {
+    clipIndex = {}
+  }
+  return clipIndex
+}
+let indexChain = Promise.resolve()
+function saveIndex() {
+  indexChain = indexChain.then(async () => {
+    await fsp.mkdir(clipsRoot(), { recursive: true })
+    const tmp = `${indexFile()}.tmp`
+    await fsp.writeFile(tmp, JSON.stringify(loadIndex(), null, 1))
+    await fsp.rename(tmp, indexFile())
+  }).catch((err) => console.warn(`[clips] index : ${err.message}`))
+  return indexChain
+}
+function indexClip(videoAbs, entry) {
+  loadIndex()[path.relative(clipsRoot(), videoAbs).split(path.sep).join('/')] = entry
+  return saveIndex()
+}
+
+/** Chemin relatif du clip s'il est déjà dans Mes Clips (par id Apple, ou artiste + titre), sinon null. */
+export function ownedClip(clip) {
+  if (!clip?.name) return null
+  const key = `${titleKey(clip.artistName)}|${titleKey(clip.name)}`
+  for (const [rel, e] of Object.entries(loadIndex())) {
+    if ((e.id && e.id === String(clip.id)) || `${titleKey(e.artist)}|${titleKey(e.title)}` === key) {
+      if (fs.existsSync(path.join(clipsRoot(), rel))) return rel
+    }
+  }
+  const old = oldClipPaths(clip.artistName, clip.name).video
+  return fs.existsSync(old) ? path.relative(clipsRoot(), old) : null
+}
+
+function albumOf(raw) {
+  const a = raw?.relationships?.albums?.data?.[0]
+  if (!a?.attributes?.name) return null
+  return { id: String(a.id), name: a.attributes.name, artistName: a.attributes.artistName || null, trackNumber: null }
 }
 
 export function normalizeMusicVideo(raw) {
@@ -64,7 +127,8 @@ export function normalizeMusicVideo(raw) {
     artwork: artworkFrom(at, 640),
     artworkLarge: artworkFrom(at, 1920),
     url: at.url || null,
-    inLibrary: Boolean(name) && fs.existsSync(clipPaths(artistName, name).video),
+    album: albumOf(raw),
+    inLibrary: Boolean(name) && ownedClip({ id: raw?.id, artistName, name }) !== null,
   }
 }
 
@@ -142,7 +206,7 @@ function prune() {
   for (const j of done.slice(MAX_JOBS_KEPT)) state.jobs.delete(j.id)
 }
 
-export async function enqueueClip(clipId) {
+export async function enqueueClip(clipId, albumHint = null) {
   const id = String(clipId || '').trim()
   if (!/^\d+$/.test(id)) {
     const e = new Error('identifiant de clip invalide')
@@ -172,6 +236,7 @@ export async function enqueueClip(clipId) {
     e.statusCode = 409
     throw e
   }
+  const album = albumHint?.name ? albumHint : await placeInAlbum(clip.album, clip.name, settings).catch(() => clip.album)
   const job = {
     id: crypto.randomUUID(),
     clipId: id,
@@ -179,6 +244,7 @@ export async function enqueueClip(clipId) {
     artistName: clip.artistName,
     artwork: clip.artwork,
     artworkLarge: clip.artworkLarge,
+    album,
     storefront,
     status: 'queued',
     progress: 0,
@@ -333,11 +399,12 @@ async function runClip(job) {
     }
 
     update(job, { message: 'Rangement dans Mes Clips', progress: 99 })
-    const dest = clipPaths(job.artistName, job.name)
+    const dest = clipPaths(job.artistName, job.name, job.album)
     await fsp.mkdir(dest.dir, { recursive: true, mode: 0o775 })
     await moveFile(videos[0].abs, dest.video)
     await fsp.chmod(dest.video, 0o664).catch(() => {})
     await saveThumb(job.artworkLarge, dest.thumb)
+    await indexClip(dest.video, indexEntry(job.clipId, job.artistName, job.name, job.album))
     console.log(`[clips] ajouté : ${path.relative(MUSIC_ROOT, dest.video)}`)
     update(job, {
       status: 'done',
@@ -395,14 +462,17 @@ export async function clipsForAlbum(albumId, settings, call = (fn) => withAppleR
   const album = raw?.data?.[0]
   if (!album) return []
   const tracks = album.relationships?.tracks?.data || []
+  const ctx = (n) => ({ id: String(album.id), name: album.attributes?.name || '', artistName: album.attributes?.artistName || null, trackNumber: n || null })
   const found = new Map()
-  for (const t of tracks) if (t.type === 'music-videos') found.set(String(t.id), normalizeMusicVideo(t))
-  const names = new Set(tracks.filter((t) => t.type === 'songs').map((t) => titleKey(t.attributes?.name)).filter(Boolean))
+  for (const t of tracks) if (t.type === 'music-videos') found.set(String(t.id), { ...normalizeMusicVideo(t), album: ctx(t.attributes?.trackNumber) })
+  const numbers = new Map()
+  for (const t of tracks) if (t.type === 'songs' && !numbers.has(titleKey(t.attributes?.name))) numbers.set(titleKey(t.attributes?.name), t.attributes?.trackNumber)
+  const names = new Set([...numbers.keys()].filter(Boolean))
   const artistIds = new Set((album.relationships?.artists?.data || []).map((a) => String(a.id)))
   for (const t of tracks) for (const a of t.relationships?.artists?.data || []) if (artistIds.size < 3) artistIds.add(String(a.id))
   for (const artistId of artistIds) {
     const vids = await videosOfArtist(artistId, settings, call).catch(() => [])
-    for (const v of vids) if (names.has(titleKey(v.name)) && !found.has(v.id)) found.set(v.id, v)
+    for (const v of vids) if (names.has(titleKey(v.name)) && !found.has(v.id)) found.set(v.id, { ...v, album: ctx(numbers.get(titleKey(v.name))) })
   }
   // Un seul clip par morceau (Apple a parfois deux versions du même clip) : le 4K, sinon le plus récent
   const byTitle = new Map()
@@ -419,7 +489,7 @@ async function enqueueMany(clips, tag) {
   for (const c of clips) {
     if (c.inLibrary) continue
     try {
-      await enqueueClip(c.id)
+      await enqueueClip(c.id, c.album)
       queued += 1
       await new Promise((r) => setTimeout(r, 300)) // doucement avec Apple
     } catch (err) {
@@ -464,7 +534,7 @@ const scan = {
 
 function scanStatus() {
   const { running, phase, scanned, total, current, startedAt, finishedAt, stopRequested, error } = scan
-  const found = scan.found.map((c) => ({ ...withJobState(c), inLibrary: fs.existsSync(clipPaths(c.artistName, c.name).video) }))
+  const found = scan.found.map((c) => ({ ...withJobState(c), inLibrary: ownedClip(c) !== null }))
   return { running, phase, scanned, total, current, startedAt, finishedAt, stopRequested, error, found }
 }
 
@@ -544,7 +614,116 @@ async function runScan() {
 export async function downloadScanned(ids) {
   await loadScan()
   const want = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null
-  const todo = scan.found.filter((c) => (!want || want.has(c.id)) && !fs.existsSync(clipPaths(c.artistName, c.name).video))
+  const todo = scan.found.filter((c) => (!want || want.has(c.id)) && ownedClip(c) === null)
   setImmediate(() => enqueueMany(todo, 'recherche').catch(() => {}))
   return { queued: todo.length }
 }
+
+function indexEntry(id, artist, title, album) {
+  return {
+    id: id ? String(id) : null,
+    artist: artist || '',
+    title: title || '',
+    album: album?.name || null,
+    albumArtist: album?.artistName || null,
+    track: Number(album?.trackNumber) || null,
+  }
+}
+
+/** L'album Apple d'un clip (son single, souvent) avec le numéro du morceau dedans. */
+async function placeInAlbum(album, name, settings) {
+  if (!album?.id) return album || null
+  const raw = await withAppleRetry(() => getAlbum({ storefront: settings.storefront || 'us', id: album.id, language: settings.language || 'en-US' }))
+  const a = raw?.data?.[0]
+  if (!a) return album
+  const key = titleKey(name)
+  const t = (a.relationships?.tracks?.data || []).find((x) => titleKey(x.attributes?.name) === key)
+  return { id: String(a.id), name: a.attributes?.name || album.name, artistName: a.attributes?.artistName || album.artistName, trackNumber: t?.attributes?.trackNumber || null }
+}
+
+// --- Ranger les clips déjà là (ancien rangement Artiste/Titre.mp4) ---------
+
+const tidy = { running: false, total: 0, done: 0, moved: 0, current: null, finishedAt: null, error: null }
+
+export function getClipTidy() {
+  return { ...tidy }
+}
+
+export function startClipTidy() {
+  if (tidy.running) return getClipTidy()
+  Object.assign(tidy, { running: true, total: 0, done: 0, moved: 0, current: null, finishedAt: null, error: null })
+  runTidy()
+    .catch((err) => {
+      tidy.error = err.message
+      console.error('[clips] rangement :', err)
+    })
+    .finally(() => Object.assign(tidy, { running: false, current: null, finishedAt: Date.now() }))
+  return getClipTidy()
+}
+
+async function findAppleClip(artist, title, settings) {
+  const storefront = settings.storefront || 'us'
+  const language = settings.language || 'en-US'
+  const json = await withAppleRetry(() => searchCatalog({ storefront, term: `${artist} ${title}`, types: 'music-videos', limit: 10, language }))
+  const hit = (json?.results?.['music-videos']?.data || []).find(
+    (v) => titleKey(v.attributes?.name) === titleKey(title) && titleKey(v.attributes?.artistName).includes(titleKey(artist)),
+  )
+  if (!hit) return null
+  const full = await withAppleRetry(() => getMusicVideo({ storefront, id: hit.id, language }))
+  return normalizeMusicVideo(full?.data?.[0] || hit)
+}
+
+async function runTidy() {
+  const settings = await readSettings()
+  const root = clipsRoot()
+  const index = loadIndex()
+  const todo = []
+  for (const d of await fsp.readdir(root, { withFileTypes: true }).catch(() => [])) {
+    if (!d.isDirectory() || d.name.startsWith('.')) continue
+    for (const f of await fsp.readdir(path.join(root, d.name)).catch(() => [])) {
+      if (!/\.mp4$/i.test(f) || f.startsWith('.')) continue
+      const rel = `${d.name}/${f}`
+      if (!index[rel]) todo.push({ dir: d.name, file: f })
+    }
+  }
+  tidy.total = todo.length
+  for (const { dir, file } of todo) {
+    const artist = dir.replace(/ - Clips$/, '')
+    const title = file.replace(/\.mp4$/i, '').replace(/^\d{1,3}\.\s+/, '')
+    tidy.current = `${artist} – ${title}`
+    const from = path.join(root, dir, file)
+    try {
+      const clip = await findAppleClip(artist, title, settings).catch(() => null)
+      const album = clip?.album ? await placeInAlbum(clip.album, clip.name, settings).catch(() => clip.album) : null
+      const dest = clipPaths(clip?.artistName || artist, clip?.name || title, album)
+      if (dest.video !== from) {
+        if (fs.existsSync(dest.video)) {
+          console.warn(`[clips] rangement : ${path.relative(root, dest.video)} existe déjà, ${dir}/${file} reste en place`)
+          await indexClip(from, indexEntry(clip?.id, clip?.artistName || artist, clip?.name || title, null))
+          continue
+        }
+        await fsp.mkdir(dest.dir, { recursive: true, mode: 0o775 })
+        await moveFile(from, dest.video)
+        const thumb = from.replace(/\.mp4$/i, '.jpg')
+        if (fs.existsSync(thumb)) await moveFile(thumb, dest.thumb).catch(() => {})
+        else if (clip?.artworkLarge) await saveThumb(clip.artworkLarge, dest.thumb)
+        tidy.moved += 1
+        const left = await fsp.readdir(path.join(root, dir)).catch(() => ['?'])
+        if (left.length === 0) await fsp.rmdir(path.join(root, dir)).catch(() => {})
+      }
+      await indexClip(dest.video, indexEntry(clip?.id, clip?.artistName || artist, clip?.name || title, album))
+    } catch (err) {
+      console.warn(`[clips] rangement ${dir}/${file}: ${err.message}`)
+    } finally {
+      tidy.done += 1
+      await new Promise((r) => setTimeout(r, 300))
+    }
+  }
+  console.log(`[clips] rangement terminé : ${tidy.moved} clip(s) déplacé(s) sur ${tidy.total}`)
+}
+
+// Au démarrage : les clips encore à l'ancien rangement sont rangés par album (une fois l'appli prête)
+setTimeout(() => {
+  if (process.env.AMDL_CLIPS_TIDY === '0') return
+  startClipTidy()
+}, 90_000).unref?.()

@@ -174,7 +174,7 @@ private fun MyClips() {
                 item(key = "r-$artist") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(clips, key = { _, c -> c.id }) { i, c ->
-                            ClipTile(c.title, null, if (c.hasThumb) ctx.api.clipThumbUrl(c.id) else null, 180.dp,
+                            ClipTile(c.title, c.album, if (c.hasThumb) ctx.api.clipThumbUrl(c.id) else null, 180.dp,
                                 onLong = { asking = c }) { playClips(context, ctx.api, clips, i) }
                         }
                     }
@@ -491,10 +491,41 @@ private fun LibraryClipsCard() {
                 if (todo.isNotEmpty()) TextButton(onClick = { showList = !showList }) { Text(if (showList) "Masquer la liste" else "Voir la liste") }
             }
         }
+        TidyRow()
         info?.let {
             Text("Mes Clips : ${it.clips.size} clips · ${app.sillon.data.formatBytes(it.totalSize.toDouble())}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
     }
     if (showList) scan?.found?.filter { !it.inLibrary && !Clips.owned(it.artistName, it.name) }?.forEach { AppleClipRow(it) }
+}
+
+/** Mes Clips sorted like Mes FLAC ("Artiste - Album/NN. Titre.mp4"): progress, and the button to run it again. */
+@Composable
+private fun TidyRow() {
+    val ctx = LocalApp.current
+    val scope = rememberCoroutineScope()
+    var t by remember { mutableStateOf<app.sillon.data.ClipTidy?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(tick) {
+        while (true) {
+            t = runCatching { loose.decodeFromJsonElement<app.sillon.data.ClipTidy>(ctx.api.alacarte("GET", "clips/tidy")) }.getOrNull() ?: break
+            if (t?.running != true) { if (tick > 0) Clips.refresh(ctx.api); break }
+            delay(2000)
+        }
+    }
+    val s = t ?: return
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Ranger par album", style = MaterialTheme.typography.bodyMedium)
+            Text(when {
+                s.running -> "En cours : ${s.done} / ${s.total}"
+                s.finishedAt != null -> "Dossiers « Artiste - Album » · ${s.moved} déplacés au dernier passage"
+                else -> "Dossiers « Artiste - Album », comme Mes FLAC"
+            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!s.running) TextButton(onClick = {
+            scope.launch { runCatching { ctx.api.alacarte("POST", "clips/tidy") }.onFailure { ctx.toast.value = it.message }; tick++ }
+        }) { Text("Ranger") }
+    }
 }

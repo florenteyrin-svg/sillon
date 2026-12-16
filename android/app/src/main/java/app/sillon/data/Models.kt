@@ -315,7 +315,8 @@ const val MOST_PLAYED_ID = "pl-plus-ecoutes"
 
 /** A music video in Mes Clips (id = "Artiste/Titre.mp4"). */
 @Serializable
-data class LocalClip(val id: String, val artist: String = "", val title: String = "", val size: Long = 0, val added: Long = 0, val hasThumb: Boolean = false)
+data class LocalClip(val id: String, val artist: String = "", val title: String = "", val size: Long = 0, val added: Long = 0, val hasThumb: Boolean = false,
+    val album: String? = null, val track: Int = 0)
 
 /** A music video of the Apple Music catalog (à la carte's clips search). */
 @Serializable
@@ -375,3 +376,7 @@ fun formatBytes(b: Double): String = when {
     b >= 1e6 -> String.format(java.util.Locale.FRENCH, "%.0f Mo", b / 1e6)
     else -> String.format(java.util.Locale.FRENCH, "%.0f ko", b / 1e3)
 }
+
+/** à la carte's tidying of Mes Clips into "Artiste - Album" folders. */
+@Serializable
+data class ClipTidy(val running: Boolean = false, val total: Int = 0, val done: Int = 0, val moved: Int = 0, val finishedAt: Long? = null, val error: String? = null)

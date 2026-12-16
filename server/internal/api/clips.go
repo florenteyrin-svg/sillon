@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +22,9 @@ import (
 	"github.com/florenteyrin-svg/sillon/server/internal/db"
 )
 
-// Music videos downloaded by à la carte: <music>/Mes Clips/<Artiste>/<Titre>.mp4, with <Titre>.jpg next to it.
+// Music videos downloaded by à la carte: <music>/Mes Clips/<Artiste - Album>/NN. Titre.mp4, with the .jpg next to it
+// (Mes FLAC's layout; older clips were <Artiste>/<Titre>.mp4). à la carte's .sillon-clips.json gives each one's
+// artist, title and album.
 // Listed and streamed here so the apps can play them; the download itself goes through /api/alacarte/clips/….
 
 type clipItem struct {
@@ -30,7 +34,18 @@ type clipItem struct {
 	Size     int64  `json:"size"`
 	Added    int64  `json:"added"` // unix seconds
 	HasThumb bool   `json:"hasThumb"`
+	Album    string `json:"album,omitempty"`
+	Track    int    `json:"track,omitempty"`
 }
+
+type clipIndexEntry struct {
+	Artist string `json:"artist"`
+	Title  string `json:"title"`
+	Album  string `json:"album"`
+	Track  int    `json:"track"`
+}
+
+var trackPrefix = regexp.MustCompile(`^\d{1,3}\.\s+`)
 
 func (a *API) clipsRoot() string {
 	name := os.Getenv("AMDL_CLIPS_FOLDER")
@@ -56,6 +71,10 @@ func (a *API) clipPath(id string) string {
 func (a *API) clipList(w http.ResponseWriter, r *http.Request, u *db.User) {
 	root := a.clipsRoot()
 	out := []clipItem{}
+	index := map[string]clipIndexEntry{}
+	if b, err := os.ReadFile(filepath.Join(root, ".sillon-clips.json")); err == nil {
+		json.Unmarshal(b, &index)
+	}
 	artists, _ := os.ReadDir(root)
 	for _, ad := range artists {
 		if !ad.IsDir() || strings.HasPrefix(ad.Name(), ".") {
@@ -71,16 +90,32 @@ func (a *API) clipList(w http.ResponseWriter, r *http.Request, u *db.User) {
 			if err != nil || info.Size() == 0 {
 				continue
 			}
-			base := strings.TrimSuffix(n, filepath.Ext(n))
-			out = append(out, clipItem{
-				ID: ad.Name() + "/" + n, Artist: ad.Name(), Title: base,
+			id := ad.Name() + "/" + n
+			c := clipItem{
+				ID: id, Artist: strings.TrimSuffix(ad.Name(), " - Clips"), Title: trackPrefix.ReplaceAllString(strings.TrimSuffix(n, filepath.Ext(n)), ""),
 				Size: info.Size(), Added: info.ModTime().Unix(), HasThumb: true, // made from the video when à la carte left none
-			})
+			}
+			if e, ok := index[id]; ok {
+				if e.Artist != "" {
+					c.Artist = e.Artist
+				}
+				if e.Title != "" {
+					c.Title = e.Title
+				}
+				c.Album, c.Track = e.Album, e.Track
+			}
+			out = append(out, c)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !strings.EqualFold(out[i].Artist, out[j].Artist) {
 			return strings.ToLower(out[i].Artist) < strings.ToLower(out[j].Artist)
+		}
+		if out[i].Album != out[j].Album {
+			return out[i].Album < out[j].Album
+		}
+		if out[i].Track != out[j].Track {
+			return out[i].Track < out[j].Track
 		}
 		return out[i].Added > out[j].Added
 	})
