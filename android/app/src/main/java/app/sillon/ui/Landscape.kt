@@ -120,7 +120,7 @@ fun LandscapeBrowser() {
         val list = mutableListOf<Album>()
         var offset = 0
         while (true) {
-            val page = ctx.api.albumList("alphabeticalByName", 500, offset)
+            val page = ctx.api.albumList("alphabeticalByArtist", 500, offset)
             list += page
             if (page.size < 500) break
             offset += 500
@@ -143,8 +143,8 @@ fun LandscapeBrowser() {
         when (sort) {
             "recent" -> newest.orEmpty()
             "year" -> a.sortedWith(compareByDescending<Album> { it.year }.thenBy { it.artist.lowercase() })
-            "hires" -> a.filter { it.quality == "hires" || it.quality == "atmos" }.sortedWith(compareBy({ it.artist.lowercase() }, { it.year }))
-            else -> a.sortedWith(compareBy({ it.artist.lowercase() }, { it.year }, { it.name.lowercase() }))
+            "hires" -> a.filter { it.quality == "hires" || it.quality == "atmos" }.sortedWith(albumOrder)
+            else -> a.sortedWith(albumOrder)
         }
     }
     val player by ctx.player.state.collectAsState()

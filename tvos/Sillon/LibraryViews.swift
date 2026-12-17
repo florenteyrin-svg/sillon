@@ -83,15 +83,15 @@ struct HomeView: View {
 struct AlbumsView: View {
     @EnvironmentObject var api: Api
     @State private var albums: [Album] = []
-    @State private var sort = "alphabeticalByName"
+    @State private var sort = "alphabeticalByArtist"
     @State private var done = false
     @State private var loading = false
 
     var body: some View {
         ScrollView {
             Picker("Trier", selection: $sort) {
-                Text("Titre").tag("alphabeticalByName")
                 Text("Artiste").tag("alphabeticalByArtist")
+                Text("Titre").tag("alphabeticalByName")
                 Text("Ajout").tag("newest")
                 Text("Année").tag("byYear")
             }

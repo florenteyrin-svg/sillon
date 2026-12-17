@@ -266,7 +266,7 @@ func (s *Server) albumListQuery(r *http.Request, u *db.User) ([]*db.Album, *apiE
 	case "alphabeticalByName", "":
 		tail = `ORDER BY a.name COLLATE NOCASE`
 	case "alphabeticalByArtist":
-		tail = `ORDER BY a.artist COLLATE NOCASE, a.year, a.name COLLATE NOCASE`
+		tail = `ORDER BY a.artist COLLATE NOCASE, a.name COLLATE NOCASE`
 	case "frequent", "highest":
 		tail = `JOIN (SELECT t.album_id, SUM(p.count + p.imported) n FROM plays p JOIN tracks t ON t.id = p.track_id
 			WHERE p.user_id = ? GROUP BY t.album_id) f ON f.album_id = a.id ORDER BY f.n DESC`

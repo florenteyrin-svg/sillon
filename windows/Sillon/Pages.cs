@@ -205,12 +205,14 @@ public static class Pages
         var all = new List<Album>();
         for (var offset = 0; ; offset += 500)
         {
-            var page = await Api.AlbumList("alphabeticalByName", 500, offset);
+            var page = await Api.AlbumList("alphabeticalByArtist", 500, offset);
             all.AddRange(page);
             if (page.Count < 500) break;
         }
         foreach (var a in all) a.Song = new();
-        return all;
+        // artist A→Z, then that artist's albums A→Z (accents and case ignored)
+        var cmp = StringComparer.Create(new System.Globalization.CultureInfo("fr-FR"), System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace);
+        return all.OrderBy(a => a.Artist, cmp).ThenBy(a => a.Name, cmp).ToList();
     }
 
     public static async Task<UIElement> FavoriteAlbums()

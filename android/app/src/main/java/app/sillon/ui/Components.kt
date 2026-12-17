@@ -101,6 +101,10 @@ fun qualityLabel(quality: String?, bitDepth: Int = 0, samplingRate: Int = 0, suf
     }
 }
 
+/** Library order: artist A→Z, then that artist's albums A→Z (accents and case ignored). */
+val albumOrder: Comparator<app.sillon.data.Album> = java.text.Collator.getInstance(Locale.FRENCH).apply { strength = java.text.Collator.PRIMARY }
+    .let { c -> Comparator { a, b -> c.compare(a.artist, b.artist).takeIf { it != 0 } ?: c.compare(a.name, b.name) } }
+
 fun qualityLabel(song: app.sillon.data.Song) = qualityLabel(song.quality, song.bitDepth, song.samplingRate, song.suffix, song.bitRate)
 
 private fun qualityIcon(quality: String?) = when (quality) {
@@ -157,8 +161,7 @@ fun AlbumTile(title: String, subtitle: String?, artUrl: String?, quality: String
         }
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        // In lists and grids only what stands out (Hi-Res, Atmos, Standard): Lossless is the usual case
-        if (quality != "cd") QualityTag(quality)
+        QualityTag(quality)
     }
 }
 
@@ -196,7 +199,7 @@ fun TrackRow(
                     if (onPhone) Icon(Icons.Filled.PhoneAndroid, "Sur le téléphone", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (quality != "cd") QualityTag(quality)
+                    QualityTag(quality)
                 }
             }
             when (download) {

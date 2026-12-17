@@ -128,12 +128,12 @@ fun AlbumsScreen() {
         val all = mutableListOf<Album>()
         var offset = 0
         while (true) {
-            val page = ctx.api.albumList("alphabeticalByName", 500, offset)
+            val page = ctx.api.albumList("alphabeticalByArtist", 500, offset)
             all += page
             if (page.size < 500) break
             offset += 500
         }
-        all
+        all.sortedWith(albumOrder)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { BackBar(); ScreenTitle("Albums", albums?.let { "${it.size} albums" }) }
