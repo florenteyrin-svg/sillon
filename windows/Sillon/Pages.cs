@@ -192,7 +192,15 @@ public static class Pages
         return Scroll(body);
     }
 
+    /// <summary>Every album: the copy kept on the PC is shown at once, the server's list replaces it if it changed.</summary>
     public static async Task<UIElement> Albums()
+    {
+        Action<List<Album>>? update = null;
+        var all = await LocalCache.Load("albums", AllAlbums, fresh => update?.Invoke(fresh));
+        return AlbumGrid("Albums", all, back: false, out update);
+    }
+
+    static async Task<List<Album>> AllAlbums()
     {
         var all = new List<Album>();
         for (var offset = 0; ; offset += 500)
@@ -201,14 +209,22 @@ public static class Pages
             all.AddRange(page);
             if (page.Count < 500) break;
         }
-        return AlbumGrid("Albums", all, back: false);
+        foreach (var a in all) a.Song = new();
+        return all;
     }
 
-    public static async Task<UIElement> FavoriteAlbums() => AlbumGrid("Albums préférés", await Api.StarredAlbums(), back: false,
-        empty: "Clique sur le cœur d'un album pour l'ajouter ici");
+    public static async Task<UIElement> FavoriteAlbums()
+    {
+        Action<List<Album>>? update = null;
+        var all = await LocalCache.Load("starred-albums", Api.StarredAlbums, fresh => update?.Invoke(fresh));
+        return AlbumGrid("Albums préférés", all, back: false, out update, empty: "Clique sur le cœur d'un album pour l'ajouter ici");
+    }
+
+    static UIElement AlbumGrid(string title, List<Album> albums, bool back, string? empty = null) =>
+        AlbumGrid(title, albums, back, out _, empty);
 
     /// <summary>Albums by rows of tiles in a virtualized list, so thousands of albums scroll smoothly.</summary>
-    static UIElement AlbumGrid(string title, List<Album> albums, bool back, string? empty = null)
+    static UIElement AlbumGrid(string title, List<Album> albums, bool back, out Action<List<Album>> update, string? empty = null)
     {
         var list = new ListBox
         {
@@ -219,23 +235,35 @@ public static class Pages
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
         ScrollViewer.SetCanContentScroll(list, true);
         list.ItemContainerStyle = PlainItem();
-        var header = Header(title, $"{albums.Count} albums", back);
-        ((FrameworkElement)header).Margin = new Thickness(8, 24, 0, 12);
+        var lastPer = 0;
         void Fill()
         {
+            var header = Header(title, $"{albums.Count} albums", back);
+            ((FrameworkElement)header).Margin = new Thickness(8, 24, 0, 12);
             list.Items.Clear();
             list.Items.Add(header);
             if (albums.Count == 0 && empty != null) list.Items.Add(T(empty, 14, Dim));
             var per = Math.Max(1, (int)((list.ActualWidth - 60) / 190));
             for (var i = 0; i < albums.Count; i += per)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal };
-                foreach (var a in albums.Skip(i).Take(per))
-                    row.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id))));
-                list.Items.Add(row);
+                // the tiles (and their covers) are only made for the rows on screen
+                var chunk = albums.GetRange(i, Math.Min(per, albums.Count - i));
+                list.Items.Add(new LazyRow(() =>
+                {
+                    var row = new StackPanel { Orientation = Orientation.Horizontal };
+                    foreach (var a in chunk)
+                        row.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id))));
+                    return row;
+                }, 238));
             }
         }
-        var lastPer = 0;
+        update = fresh =>
+        {
+            var offset = list.FindVisualScroll()?.VerticalOffset;
+            albums = fresh;
+            if (lastPer > 0) Fill();
+            if (offset != null) list.FindVisualScroll()?.ScrollToVerticalOffset(offset.Value);
+        };
         list.SizeChanged += (_, _) =>
         {
             var per = Math.Max(1, (int)((list.ActualWidth - 60) / 190));
@@ -256,19 +284,23 @@ public static class Pages
 
     public static async Task<UIElement> Artists()
     {
-        var artists = (await Api.Artists()).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var list = new ListBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(24, 0, 24, 24) };
         VirtualizingPanel.SetIsVirtualizing(list, true);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
         list.ItemContainerStyle = PlainItem();
-        var header = (FrameworkElement)Header("Artistes", $"{artists.Count} artistes", back: false);
-        header.Margin = new Thickness(8, 24, 0, 12);
-        list.Items.Add(header);
-        foreach (var a in artists)
+        void Fill(List<Artist> all)
         {
-            var row = Columns((T(a.Name, 15), Star), (T(a.AlbumCount > 0 ? $"{a.AlbumCount} albums" : "", 12, Dim), Auto));
-            list.Items.Add(Clickable(row, () => Main.Navigate(() => Artist(a.Id)), 6, new Thickness(10, 9, 10, 9)));
+            var artists = all.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            list.Items.Clear();
+            var header = (FrameworkElement)Header("Artistes", $"{artists.Count} artistes", back: false);
+            header.Margin = new Thickness(8, 24, 0, 12);
+            list.Items.Add(header);
+            foreach (var a in artists)
+                list.Items.Add(new LazyRow(() => Clickable(
+                    Columns((T(a.Name, 15), Star), (T(a.AlbumCount > 0 ? $"{a.AlbumCount} albums" : "", 12, Dim), Auto)),
+                    () => Main.Navigate(() => Artist(a.Id)), 6, new Thickness(10, 9, 10, 9)), 38));
         }
+        Fill(await LocalCache.Load("artists", Api.Artists, Fill));
         return list;
     }
 
@@ -332,7 +364,8 @@ public static class Pages
 
     public static async Task<UIElement> Album(string id)
     {
-        var a = await Api.Album(id);
+        UIElement? shown = null;
+        var a = await LocalCache.Load("album:" + id, () => Api.Album(id), _ => { if (shown != null) Main.ReloadIfShowing(shown); });
         var tracks = a.Song.Select(s => s.ToTrack()).ToList();
         var body = PageBody();
         body.Children.Add(BackButton());
@@ -361,7 +394,7 @@ public static class Pages
         body.Children.Add(new Border { Height = 12 });
         // An album plays in order: numbers instead of covers
         body.Children.Add(Tracks(tracks, true, a.Song.Select(s => s.Track).ToList()));
-        return Scroll(body);
+        return shown = Scroll(body);
     }
 
     public static async Task<UIElement> Artist(string id)
@@ -619,5 +652,29 @@ public static class Pages
                 () => Main.Navigate(() => a.InLibrary && a.LibraryId != null ? Album(a.LibraryId) : CatalogAlbum(a.Id)), 150))));
         }
         return Scroll(body);
+    }
+}
+
+/// <summary>A list row made only when it comes on screen (a list of thousands of albums would otherwise make every tile and load every cover).</summary>
+public class LazyRow : ContentControl
+{
+    public LazyRow(Func<UIElement> make, double height)
+    {
+        MinHeight = height;
+        Loaded += (_, _) => { Content ??= make(); };
+    }
+}
+
+public static class VisualExtensions
+{
+    public static ScrollViewer? FindVisualScroll(this DependencyObject d)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+        {
+            var c = VisualTreeHelper.GetChild(d, i);
+            if (c is ScrollViewer sv) return sv;
+            if (c.FindVisualScroll() is { } found) return found;
+        }
+        return null;
     }
 }

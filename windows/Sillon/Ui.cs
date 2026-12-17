@@ -68,18 +68,32 @@ public static class Ui
 
     public static void SetSource(Image img, string? url, int decode = 300)
     {
-        if (string.IsNullOrEmpty(url)) { img.Source = null; return; }
-        try
+        if (string.IsNullOrEmpty(url)) { img.Tag = null; img.Source = null; return; }
+        if (img.Tag as string == url && img.Source != null) return;
+        img.Tag = url;
+        if (!LocalCache.IsWeb(url))
         {
-            var bi = new BitmapImage();
-            bi.BeginInit();
-            bi.UriSource = new Uri(url);
-            bi.DecodePixelWidth = decode;
-            bi.CacheOption = BitmapCacheOption.OnLoad;
-            bi.EndInit();
-            img.Source = bi;
+            try
+            {
+                var bi = new BitmapImage();
+                bi.BeginInit();
+                bi.UriSource = new Uri(url);
+                bi.DecodePixelWidth = decode;
+                bi.CacheOption = BitmapCacheOption.OnLoad;
+                bi.EndInit();
+                img.Source = bi;
+            }
+            catch { img.Source = null; }
+            return;
         }
-        catch { img.Source = null; }
+        // covers are kept on the disk: read at once next time instead of asking the server again
+        img.Source = null;
+        _ = Load();
+        async Task Load()
+        {
+            var bi = await LocalCache.Cover(url, decode);
+            if (img.Tag as string == url) img.Source = bi;
+        }
     }
 
     /// <summary>A flat clickable area (no Windows 95 button look).</summary>

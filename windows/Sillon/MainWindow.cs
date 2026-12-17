@@ -228,9 +228,9 @@ public class MainWindow : Window
 
     public void Back() { if (history.Count > 0) Navigate(history.Pop(), push: false); }
 
-    async Task Show(Func<Task<UIElement>> build, int retries = 0)
+    async Task Show(Func<Task<UIElement>> build, int retries = 0, bool quiet = false)
     {
-        page.Content = Center(T("Chargement…", 14, Dim));
+        if (!quiet) page.Content = Center(T("Chargement…", 14, Dim));
         try
         {
             var el = await build();
@@ -253,6 +253,9 @@ public class MainWindow : Window
             page.Content = Center(box);
         }
     }
+
+    /// <summary>Shows a page again when a fresher copy came from the server, if the user is still on it.</summary>
+    public void ReloadIfShowing(UIElement e) { if (page.Content == e && currentPage != null) _ = Show(currentPage, quiet: true); }
 
     public void ReloadPage() { if (currentPage != null) _ = Show(currentPage); }
 

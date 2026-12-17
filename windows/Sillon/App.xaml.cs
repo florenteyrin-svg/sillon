@@ -30,6 +30,7 @@ public partial class App : Application
     public static void StartMain()
     {
         Player = new Player(Api, Settings);
+        LocalCache.Trim();
         var w = new MainWindow();
         var old = Current.MainWindow;
         Current.MainWindow = w;
