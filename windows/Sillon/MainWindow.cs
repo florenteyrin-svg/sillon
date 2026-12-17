@@ -228,7 +228,7 @@ public class MainWindow : Window
 
     public void Back() { if (history.Count > 0) Navigate(history.Pop(), push: false); }
 
-    async Task Show(Func<Task<UIElement>> build)
+    async Task Show(Func<Task<UIElement>> build, int retries = 0)
     {
         page.Content = Center(T("Chargement…", 14, Dim));
         try
@@ -238,7 +238,19 @@ public class MainWindow : Window
         }
         catch (Exception e)
         {
-            if (currentPage == build) page.Content = Center(T("Serveur injoignable : " + e.Message, 14, Error, wrap: true));
+            if (currentPage != build) return;
+            // 502 / 503: the server is starting again (container update) - try again by itself a few times
+            if (retries < 5 && (e.Message.Contains("502") || e.Message.Contains("503") || e is System.Net.Http.HttpRequestException))
+            {
+                page.Content = Center(T("Le serveur redémarre… nouvel essai dans 5 s", 14, Dim));
+                await Task.Delay(5000);
+                if (currentPage == build) await Show(build, retries + 1);
+                return;
+            }
+            var box = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            box.Children.Add(T("Serveur injoignable : " + e.Message, 14, Error, wrap: true));
+            box.Children.Add(Btn(T("Réessayer", 14, Accent), () => _ = Show(build), padding: 10));
+            page.Content = Center(box);
         }
     }
 

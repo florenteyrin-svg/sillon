@@ -167,7 +167,11 @@ class PlaybackService : MediaLibraryService() {
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 player.play()
             }
-            "play" -> { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
+            "play" -> scope.launch {
+                takeOverFromServer()
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
+            }
             "search" -> scope.launch {
                 val query = lastSearch ?: return@launch
                 val found = runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { api.search(query).songs } }.getOrDefault(emptyList())
@@ -231,6 +235,31 @@ class PlaybackService : MediaLibraryService() {
     }
 
     // ---- queue kept on the phone ----
+
+    /**
+     * When the phone is not playing and another device (the PC) saved where it is since the phone last did, its
+     * queue is taken over, at the same moment: plugging in Android Auto or pressing play then goes on with the PC's music.
+     * True when it was taken over.
+     */
+    private suspend fun takeOverFromServer(): Boolean {
+        if (!::player.isInitialized || player.isPlaying) return false
+        val sa = application as SillonApp
+        val q = runCatching { kotlinx.coroutines.withTimeout(4000) { kotlinx.coroutines.withContext(Dispatchers.IO) { api.playQueue() } } }
+            .getOrNull() ?: return false
+        if (q.entry.isEmpty() || q.changedBy == app.sillon.data.QUEUE_BY_PHONE) return false
+        val at = runCatching { java.time.Instant.parse(q.changed).toEpochMilli() }.getOrDefault(0L)
+        if (at <= sa.settings.queueSavedAt) return false
+        val tracks = q.entry.map { it.toQueueTrack() }
+        val idx = tracks.indexOfFirst { it.id == q.current }.coerceAtLeast(0)
+        return kotlinx.coroutines.withContext(Dispatchers.Main) {
+            if (player.isPlaying) return@withContext false
+            sa.settings.queueSavedAt = at
+            player.setMediaItems(tracks.map { it.toMediaItem(api) }, idx, q.position)
+            player.prepare()
+            saveQueue()
+            true
+        }
+    }
 
     private fun restoreQueue() {
         val saved = store.load() ?: return
@@ -665,11 +694,14 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
-        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
-            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            // Android Auto (or a car) connecting while the phone is idle: the PC's music, if it played since
+            if (controller.packageName != packageName) scope.launch { takeOverFromServer() }
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(
                     MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(CMD_ALBUM).add(CMD_ARTIST).add(CMD_SHUFFLE).add(CMD_REPEAT).add(CMD_FAVORITE).build()
                 ).build()
+        }
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
                                      customCommand: androidx.media3.session.SessionCommand, args: Bundle):
@@ -766,6 +798,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo):
             ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+            // The PC played since? Its queue is now the phone's (saved by takeOverFromServer)
+            takeOverFromServer()
             val saved = store.load() ?: SavedQueue()
             MediaSession.MediaItemsWithStartPosition(saved.tracks.map { it.toMediaItem(api) },
                 saved.index.coerceAtLeast(0), saved.positionMs)
