@@ -413,6 +413,19 @@ public sealed class Player
         try { await api.SavePlayQueue(ids, t.Id, (long)Engine.Position.TotalMilliseconds); } catch { }
     }
 
+    /// <summary>False when another device saved its music on the server after this PC last did (this PC must not overwrite it).</summary>
+    public async Task<bool> ServerQueueIsOurs()
+    {
+        try
+        {
+            var q = await api.PlayQueue();
+            if (q == null || q.Entry.Count == 0 || q.ChangedBy == ResumePoint.ByPc) return true;
+            if (!DateTimeOffset.TryParse(q.Changed, out var changed)) return true;
+            return changed.ToUnixTimeMilliseconds() <= settings.QueueSavedAt;
+        }
+        catch { return false; }
+    }
+
     /// <summary>Puts a queue in place at a moment, ready to play (taken over from another device).</summary>
     public void Prepare(IList<Track> tracks, int index, TimeSpan position)
     {

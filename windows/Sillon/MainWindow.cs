@@ -85,7 +85,8 @@ public class MainWindow : Window
             App.Settings.WindowWidth = Width; App.Settings.WindowHeight = Height;
             player.Save();
             // Off the window's thread: waiting on it here would block the save itself
-            if (player.Current != null) Task.Run(() => player.SaveToServer()).Wait(2000);
+            // ...unless another device (the phone) played after this PC: its music must stay the one to resume
+            if (player.Current != null) Task.Run(async () => { if (await player.ServerQueueIsOurs()) await player.SaveToServer(); }).Wait(2500);
             mini?.Close();
             player.Engine.ReleaseForExit(); // gives the card, Windows' volume and the other apps' sound back
         };
