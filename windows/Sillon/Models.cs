@@ -61,6 +61,10 @@ public class Song
     public string Quality { get; set; } = "";
     public bool AnimatedCover { get; set; }
     public string? Starred { get; set; }
+    public int BitDepth { get; set; }
+    public int SamplingRate { get; set; }
+    public int BitRate { get; set; }
+    public string Suffix { get; set; } = "";
 
     public Track ToTrack() => new()
     {

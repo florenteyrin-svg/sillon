@@ -28,13 +28,40 @@ public static class Ui
         return b;
     }
 
-    /// <summary>Quality by the colour of the title: gold for Hi-Res, white for CD, dimmed for MP3.</summary>
-    public static Brush QualityBrush(string? quality, Brush? normal = null) => quality switch
+    /// <summary>Titles stay in the normal colour: the quality is told by <see cref="QualityTag"/>, like on the phone.</summary>
+    public static Brush QualityBrush(string? quality, Brush? normal = null) => normal ?? Text;
+
+    /// <summary>"Hi-Res · 24/96", "Lossless · CD", "Dolby Atmos", "Standard · MP3 320"; the detail only when it is known.</summary>
+    public static string? QualityLabel(string? quality, int bitDepth = 0, int samplingRate = 0, string suffix = "", int bitRate = 0)
     {
-        "hires" or "atmos" => Gold,
-        "lossy" => Dim,
-        _ => normal ?? Text,
-    };
+        var khz = samplingRate > 0 ? (samplingRate % 1000 == 0 ? (samplingRate / 1000).ToString() : (samplingRate / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)) : null;
+        string? fmt = string.IsNullOrEmpty(suffix) ? null : suffix.Equals("m4a", StringComparison.OrdinalIgnoreCase) ? "AAC" : suffix.ToUpperInvariant();
+        return quality switch
+        {
+            "hires" => "Hi-Res" + (bitDepth > 0 && khz != null ? $" · {bitDepth}/{khz}" : ""),
+            "cd" => "Lossless" + (bitDepth is > 0 and <= 16 ? " · CD" : ""),
+            "atmos" => "Dolby Atmos",
+            "lossy" => "Standard" + (string.Join(" ", new[] { fmt, bitRate > 0 ? bitRate.ToString() : null }.Where(x => x != null)) is { Length: > 0 } d ? " · " + d : ""),
+            _ => null,
+        };
+    }
+
+    /// <summary>The discreet quality line: thin icon + small capitals, dimmed (nothing for an unknown quality).</summary>
+    public static FrameworkElement QualityTag(string? quality, string? label = null)
+    {
+        var text = label ?? QualityLabel(quality);
+        if (text == null) return new Border { Visibility = Visibility.Collapsed };
+        var glyph = quality switch { "hires" => "\uE9E9", "atmos" => "\uE7F5", "lossy" => "\uEC4F", _ => GDisc };
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Opacity = 0.8, Margin = new Thickness(0, 2, 0, 0) };
+        var i = Icon(glyph, 10, Dim);
+        i.Margin = new Thickness(0, 0, 4, 0);
+        i.VerticalAlignment = VerticalAlignment.Center;
+        sp.Children.Add(i);
+        var t = T(text.ToUpperInvariant(), 9.5, Dim, FontWeights.SemiBold);
+        t.VerticalAlignment = VerticalAlignment.Center;
+        sp.Children.Add(t);
+        return sp;
+    }
 
     public static TextBlock T(string text, double size = 14, Brush? color = null, FontWeight? weight = null, bool wrap = false) => new()
     {

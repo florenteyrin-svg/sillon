@@ -49,6 +49,7 @@ public static class Pages
         t.Margin = new Thickness(0, 6, 0, 0);
         sp.Children.Add(t);
         if (subtitle != null) sp.Children.Add(T(subtitle, 12, Dim));
+        sp.Children.Add(QualityTag(quality));
         var c = Clickable(sp, onClick, 10, new Thickness(6));
         c.Margin = new Thickness(0, 0, 8, 8);
         return c;
@@ -72,7 +73,13 @@ public static class Pages
             : Img(Api.ArtFor(t, 120), 40, 5);
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         info.Children.Add(T(t.Title, 14, playing ? Accent : QualityBrush(t.Quality), FontWeights.Medium));
-        info.Children.Add(T(t.IsCatalog ? $"{t.Artist} · Apple Music" : t.Artist, 12, Dim));
+        var sub = new StackPanel { Orientation = Orientation.Horizontal };
+        sub.Children.Add(T(t.IsCatalog ? $"{t.Artist} · Apple Music" : t.Artist, 12, Dim));
+        var tag = QualityTag(t.Quality);
+        tag.Margin = new Thickness(10, 1, 0, 0);
+        tag.VerticalAlignment = VerticalAlignment.Center;
+        sub.Children.Add(tag);
+        info.Children.Add(sub);
         var dur = T(t.Duration > 0 ? Time(t.Duration) : "", 12, Dim);
         dur.VerticalAlignment = VerticalAlignment.Center;
         dur.Margin = new Thickness(12, 0, 8, 0);
@@ -377,6 +384,10 @@ public static class Pages
         artist.Cursor = Cursors.Hand;
         artist.MouseLeftButtonUp += (_, _) => Main.Navigate(() => Artist(a.ArtistId));
         head.Children.Add(artist);
+        var first = a.Song.FirstOrDefault(s => s.Quality == a.Quality);
+        var albumTag = QualityTag(a.Quality, QualityLabel(a.Quality, first?.BitDepth ?? 0, first?.SamplingRate ?? 0, first?.Suffix ?? "", first?.BitRate ?? 0));
+        albumTag.Margin = new Thickness(0, 4, 0, 6);
+        head.Children.Add(albumTag);
         var meta = new StackPanel { Orientation = Orientation.Horizontal };
         meta.Children.Add(T(string.Join(" · ", new[] { a.Year > 0 ? a.Year.ToString() : null, $"{a.SongCount} titres", Time(a.Duration) }.Where(x => x != null)), 14, Dim));
         var fav = Main.FavoriteAlbums.Contains(a.Id);
