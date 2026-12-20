@@ -102,10 +102,16 @@ export async function writeAmdpConfig({
   return configPath
 }
 
-export function spawnAmdp({ args, cwd, onLine, signal }) {
+// Sillon: mp4decrypt (music videos) is outside PATH; only clip downloads get it, so the
+// videos inside an album are skipped by amdp instead of failing the whole album.
+const MV_TOOLS_DIR = process.env.AMDL_MV_TOOLS_DIR || '/usr/local/lib/sillon-mv'
+
+export function spawnAmdp({ args, cwd, onLine, signal, musicVideos = false }) {
+  const env = { ...process.env }
+  if (musicVideos) env.PATH = `${MV_TOOLS_DIR}:${env.PATH || ''}`
   const child = spawn('apple-music-dl', args, {
     cwd: cwd || path.dirname(AMDP_CONFIG),
-    env: { ...process.env },
+    env,
     stdio: ['ignore', 'pipe', 'pipe'],
     signal,
   })

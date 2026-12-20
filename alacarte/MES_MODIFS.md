@@ -60,3 +60,6 @@
 
 - Un album compte tous ses titres pendant qu'il tourne (pour ne jamais dépasser la limite), puis, à la fin, seulement ce qu'il a vraiment téléchargé : les titres en échec et ceux déjà dans la bibliothèque ne comptent plus.
 - Une seule fois après la mise à jour, les dernières 24 h sont recomptées depuis l'historique des jobs (meta `sillon_daily_recount`).
+- Clips dans les albums (20/12/2026) : mp4decrypt est hors du PATH (`/usr/local/lib/sillon-mv`), seul le
+  téléchargement d'un clip l'ajoute (`spawnAmdp({ musicVideos: true })`). Un album (ex. « Video Album »)
+  ignore donc ses clips (« skip MV dl ») au lieu d'échouer en entier sur « MV mux failed ».

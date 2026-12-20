@@ -366,6 +366,7 @@ async function runClip(job) {
         args: [url],
         cwd: staging,
         signal: ctl.signal,
+        musicVideos: true,
         onLine: ({ line }) => {
           lastLineAt = Date.now()
           tail.push(line)

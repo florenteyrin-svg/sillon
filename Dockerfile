@@ -95,11 +95,15 @@ RUN (apt-get update && apt-get install -y --no-install-recommends bento4) || tru
     fi; \
     rm -rf /var/lib/apt/lists/*; \
     command -v mp4decrypt
-# Clips served in the clear (no key): copied instead of failing (see the script)
+# Clips served in the clear (no key): copied instead of failing (see the script).
+# Kept out of PATH: only clip downloads see it (alacarte adds the folder), so amdp skips the
+# music videos inside albums ("mp4decrypt is not found, skip MV dl") instead of failing the album.
 COPY docker/mp4decrypt-shim.sh /tmp/mp4decrypt-shim.sh
 RUN real="$(command -v mp4decrypt)" && mv "$real" /usr/local/lib/mp4decrypt.real && \
-    install -m 755 /tmp/mp4decrypt-shim.sh "$real" && rm /tmp/mp4decrypt-shim.sh && \
-    /usr/local/lib/mp4decrypt.real 2>&1 | head -1 || true
+    mkdir -p /usr/local/lib/sillon-mv && \
+    install -m 755 /tmp/mp4decrypt-shim.sh /usr/local/lib/sillon-mv/mp4decrypt && rm /tmp/mp4decrypt-shim.sh && \
+    ! command -v mp4decrypt && \
+    (/usr/local/lib/mp4decrypt.real 2>&1 | head -1 || true)
 
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
