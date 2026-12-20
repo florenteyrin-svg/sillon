@@ -77,16 +77,21 @@ class SillonApi(private val settings: Settings) {
 
     // ---- Subsonic ----
 
-    private suspend fun subsonic(method: String, vararg params: Pair<String, Any?>): JsonObject = withContext(Dispatchers.IO) {
+    private suspend fun subsonic(method: String, vararg params: Pair<String, Any?>): JsonObject = subsonicCall(method, false, *params)
+
+    /** [post]: the parameters go in the body (a long queue in the address is refused by the proxies in front of the server). */
+    private suspend fun subsonicCall(method: String, post: Boolean, vararg params: Pair<String, Any?>): JsonObject = withContext(Dispatchers.IO) {
         val b = "$base/rest/$method".toHttpUrl().newBuilder().addQueryParameter("f", "json")
+        val form = okhttp3.FormBody.Builder()
+        fun add(k: String, v: String) { if (post) form.add(k, v) else b.addQueryParameter(k, v) }
         for ((k, v) in params) {
             when (v) {
                 null -> {}
-                is List<*> -> v.forEach { b.addQueryParameter(k, it.toString()) }
-                else -> b.addQueryParameter(k, v.toString())
+                is List<*> -> v.forEach { add(k, it.toString()) }
+                else -> add(k, v.toString())
             }
         }
-        val req = Request.Builder().url(withKey(b)).build()
+        val req = Request.Builder().url(withKey(b)).apply { if (post) post(form.build()) }.build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw ApiException("Le serveur répond ${resp.code}")
             val root = json.parseToJsonElement(resp.body!!.string()).jsonObject["subsonic-response"]?.jsonObject
@@ -158,7 +163,10 @@ class SillonApi(private val settings: Settings) {
     suspend fun playQueue(): PlayQueue? = subsonic("getPlayQueue").at("playQueue")
 
     suspend fun savePlayQueue(ids: List<String>, current: String, positionMs: Long) {
-        subsonic("savePlayQueue", "id" to ids.take(500), "current" to current, "position" to positionMs, "c" to QUEUE_BY_PHONE)
+        // At most 500 songs, taken around the one playing (so it is always in what is kept)
+        val at = ids.indexOf(current).coerceAtLeast(0)
+        val from = (at - 100).coerceAtMost(ids.size - 500).coerceAtLeast(0)
+        subsonicCall("savePlayQueue", true, "id" to ids.drop(from).take(500), "current" to current, "position" to positionMs, "c" to QUEUE_BY_PHONE)
     }
 
     // ---- Sillon API ----

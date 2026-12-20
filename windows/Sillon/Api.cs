@@ -111,9 +111,20 @@ public class Api(Settings settings)
         return q?.Deserialize<ResumePoint>(Json.Options);
     }
 
-    public Task SavePlayQueue(IEnumerable<string> ids, string current, long positionMs) =>
-        Subsonic("savePlayQueue", ids.Take(500).Select(i => ("id", (object?)i))
-            .Append(("current", current)).Append(("position", positionMs)).Append(("c", ResumePoint.ByPc)).ToArray());
+    /// <summary>Sent in the body: a long queue in the address is refused by the proxies in front of the server.
+    /// At most 500 songs, taken around the one playing (so it is always in what is kept).</summary>
+    public async Task SavePlayQueue(IList<string> ids, string current, long positionMs)
+    {
+        var at = Math.Max(0, ids.IndexOf(current));
+        var from = Math.Max(0, Math.Min(at - 100, ids.Count - 500));
+        var form = ids.Skip(from).Take(500).Select(i => new KeyValuePair<string, string>("id", i))
+            .Append(new("current", current)).Append(new("position", positionMs.ToString())).Append(new("c", ResumePoint.ByPc));
+        using var res = await Http.PostAsync(WithKey("/rest/savePlayQueue?f=json"), new FormUrlEncodedContent(form));
+        res.EnsureSuccessStatusCode();
+        var root = JsonNode.Parse(await res.Content.ReadAsStringAsync())?["subsonic-response"];
+        if (root?["status"]?.GetValue<string>() == "failed")
+            throw new ApiException(root["error"]?["message"]?.GetValue<string>() ?? "Erreur du serveur");
+    }
 
     public async Task<Lyrics> Lyrics(string id)
     {

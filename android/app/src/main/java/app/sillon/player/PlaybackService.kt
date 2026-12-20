@@ -300,8 +300,13 @@ class PlaybackService : MediaLibraryService() {
         val current = player.currentMediaItem?.mediaId ?: return
         if (current.startsWith(CATALOG_PREFIX) || current.startsWith(MIX_PREFIX) || ids.isEmpty()) return
         val pos = player.currentPosition
-        (application as SillonApp).settings.queueSavedAt = System.currentTimeMillis()
-        scope.launch(Dispatchers.IO) { runCatching { api.savePlayQueue(ids, current, pos) } }
+        val at = System.currentTimeMillis()
+        // Counted as saved only once the server has it: a failed save must not hide another device's later music
+        scope.launch(Dispatchers.IO) {
+            runCatching { api.savePlayQueue(ids, current, pos) }
+                .onSuccess { (application as SillonApp).settings.queueSavedAt = at }
+                .onFailure { android.util.Log.w("Sillon", "savePlayQueue failed: ${it.message}") }
+        }
     }
 
     /**

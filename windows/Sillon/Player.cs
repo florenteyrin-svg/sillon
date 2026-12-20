@@ -409,8 +409,9 @@ public sealed class Player
         if (t == null || t.IsCatalog) return;
         lastServerSave = DateTime.Now;
         var ids = Queue.Where(x => !x.IsCatalog).Select(x => x.Id).ToList();
-        settings.QueueSavedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        try { await api.SavePlayQueue(ids, t.Id, (long)Engine.Position.TotalMilliseconds); } catch { }
+        var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        // Counted as saved only once the server has it: a failed save must not hide another device's later music
+        try { await api.SavePlayQueue(ids, t.Id, (long)Engine.Position.TotalMilliseconds); settings.QueueSavedAt = at; } catch { }
     }
 
     /// <summary>False when another device saved its music on the server after this PC last did (this PC must not overwrite it).</summary>
