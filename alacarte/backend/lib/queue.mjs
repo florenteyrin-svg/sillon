@@ -37,6 +37,7 @@ import {
   computeFinalDir,
   detectNameByteLimit,
   libraryRootFor,
+  releaseKindOf,
   ensureDir,
   fitFileName,
   mergeMove,
@@ -177,6 +178,7 @@ async function preflightMusicTarget(settings, job) {
     job.artist,
     applyNamingConvention(stripTrailingYear(job.albumTitle || ''), convention),
     job.year,
+    job.releaseKind,
   )
   if (job.variant) {
     finalDir = applyVariantSuffix(finalDir, job.variant, job.quality)
@@ -751,6 +753,7 @@ async function createAlbumJob({ albumId, storefront, quality, expectedArtistId }
   const job = {
     id,
     kind: 'album',
+    releaseKind: releaseKindOf(meta),
     status: 'queued',
     progress: 0,
     albumId,
@@ -1083,6 +1086,7 @@ async function createSongJob({ songId, albumId, storefront, quality, followedPla
   const job = {
     id,
     kind: 'song',
+    releaseKind: releaseKindOf(meta),
     status: 'queued',
     progress: 0,
     albumId: resolvedAlbumId,
@@ -1943,6 +1947,7 @@ async function runJob(job) {
         (useLanguageNaming && job.artist) || restoreTruncatedName(firstArtist.name, job.artist),
         rawAlbumName,
         job.year,
+        job.releaseKind,
       )
       await ensureDir(finalDir)
 
@@ -1991,6 +1996,7 @@ async function runJob(job) {
         (useLanguageNaming && job.artist) || restoreTruncatedName(firstArtist.name, job.artist),
         rawAlbumName,
         job.year,
+        job.releaseKind,
       )
       if (job.variant) {
         finalDir = applyVariantSuffix(finalDir, job.variant, job.quality)
@@ -2323,6 +2329,7 @@ async function runPartialAlbumFill({
     restoreTruncatedName(firstArtistName, job.artist),
     applyNamingConvention(albumDirName.replace(/\s*\(\d{4}\)\s*$/, ''), convention),
     job.year,
+    job.releaseKind,
   )
   for (const albumPath of trackAlbumPaths) await restoreTrackFileNames(albumPath)
   if (convention === 'qobuz') {

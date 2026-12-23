@@ -63,3 +63,4 @@
 - Clips dans les albums (20/12/2026) : mp4decrypt est hors du PATH (`/usr/local/lib/sillon-mv`), seul le
   téléchargement d'un clip l'ajoute (`spawnAmdp({ musicVideos: true })`). Un album (ex. « Video Album »)
   ignore donc ses clips (« skip MV dl ») au lieu d'échouer en entier sur « MV mux failed ».
+- Rangement Albums / Compilations / Singles dans Mes FLAC et Mes MP3 (docs/spiral.md) : suivi dès qu'un de ces dossiers existe

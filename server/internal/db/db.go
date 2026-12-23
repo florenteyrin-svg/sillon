@@ -165,6 +165,24 @@ var migrations = []string{
 		value TEXT NOT NULL,
 		PRIMARY KEY (user_id, key)
 	);`,
+	// Songs that change place or format keep their id (moved.go)
+	`CREATE TABLE gone_tracks (
+		id TEXT PRIMARY KEY,
+		path TEXT NOT NULL,
+		size INTEGER NOT NULL,
+		title TEXT NOT NULL,
+		artist TEXT NOT NULL,
+		album TEXT NOT NULL,
+		disc_no INTEGER NOT NULL,
+		track_no INTEGER NOT NULL,
+		duration REAL NOT NULL,
+		created_at INTEGER NOT NULL,
+		gone_at INTEGER NOT NULL
+	);
+	CREATE TABLE moved_tracks (
+		path TEXT PRIMARY KEY,
+		id TEXT NOT NULL UNIQUE
+	);`,
 }
 
 func (d *DB) migrate() error {

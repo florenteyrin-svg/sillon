@@ -123,6 +123,9 @@ func (d *DB) UpsertTracks(tracks []*Track) error {
 	}
 	defer stmt.Close()
 	for _, t := range tracks {
+		if err := keepID(tx, t); err != nil {
+			return err
+		}
 		if t.CreatedAt == 0 {
 			t.CreatedAt = time.Now().Unix()
 		}
@@ -147,8 +150,14 @@ func (d *DB) DeletePaths(paths []string, prefix bool) (int64, error) {
 	for _, p := range paths {
 		var res sql.Result
 		if prefix {
+			if _, err := tx.Exec(rememberGone+`path = ? OR substr(path, 1, ?) = ?`, p, len(p)+1, p+"/"); err != nil {
+				return 0, err
+			}
 			res, err = tx.Exec(`DELETE FROM tracks WHERE path = ? OR substr(path, 1, ?) = ?`, p, len(p)+1, p+"/")
 		} else {
+			if _, err := tx.Exec(rememberGone+`path = ?`, p); err != nil {
+				return 0, err
+			}
 			res, err = tx.Exec(`DELETE FROM tracks WHERE path = ?`, p)
 		}
 		if err != nil {

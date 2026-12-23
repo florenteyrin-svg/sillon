@@ -77,6 +77,19 @@ func (s *Scanner) ignored(full string) bool {
 	}
 }
 
+// MovesFile is the list of moves and conversions left by the program that sorts the folders (Spiral).
+const MovesFile = ".sillon/deplacements.jsonl"
+
+// followMoves lets the songs that only changed place or format keep their id (favourites, playlists, plays).
+func (s *Scanner) followMoves() {
+	n, err := s.db.FollowMoves(func() map[string]string { return db.ReadMoves(filepath.Join(s.root, MovesFile)) })
+	if err != nil {
+		log.Printf("moves: %v", err)
+	} else if n > 0 {
+		log.Printf("moves: %d songs followed to their new place", n)
+	}
+}
+
 func isAudio(name string) bool {
 	if strings.HasPrefix(filepath.Base(name), ".") { // macOS "._" files and hidden temp files
 		return false
@@ -204,6 +217,7 @@ func (s *Scanner) Scan() error {
 		}
 	}
 	if changed > 0 || len(gone) > 0 {
+		s.followMoves()
 		if err := s.db.RefreshAggregates(); err != nil {
 			return err
 		}
@@ -295,10 +309,12 @@ func (s *Scanner) UpdatePaths(fulls []string) {
 		log.Printf("watch: %v", err)
 		return
 	}
+	s.followMoves()
 	if err := s.db.RefreshAggregates(); err != nil {
 		log.Printf("watch: %v", err)
 	}
 	if len(added) > 0 {
+		s.db.ReadIDs(added) // a song that only moved took its old id back
 		ids := make([]string, 0, len(added))
 		albums := map[string]bool{}
 		for _, t := range added {

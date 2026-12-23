@@ -4,7 +4,7 @@ import path from 'node:path'
 import { normalizeIsrc, normalizeUpc, readAudioIdentityTags } from './audioTags.mjs'
 import { getDb, getMeta, setMeta } from './db.mjs'
 import { groupOf, parseVariantSuffix } from './qualityGroups.mjs'
-import { DISCOVERY_FOLDER, PLAYLISTS_FOLDER, readVersionMarker } from './folderLayout.mjs'
+import { DISCOVERY_FOLDER, PLAYLISTS_FOLDER, kindFoldersIn, readVersionMarker } from './folderLayout.mjs'
 import {
   isAlbumKeyVariantMatch,
   makeAlbumMatchKey,
@@ -129,8 +129,19 @@ async function walkLibrary(mode) {
   await scanPlaylistsDir(ctx, acc)
 
   const seenArtistDirs = new Set()
-  const artistEntries = await readDirSafe(getMusicRoot())
-  for (const artistEntry of artistEntries) {
+  // Mes FLAC and Mes MP3 may be sorted into Albums / Compilations / Singles: each of these is walked like its parent
+  const artistEntries = []
+  const kindPaths = new Set()
+  for (const entry of await readDirSafe(getMusicRoot())) {
+    artistEntries.push({ entry, dir: path.join(getMusicRoot(), entry.name) })
+    if (!entry.isDirectory()) continue
+    for (const k of await kindFoldersIn(path.join(getMusicRoot(), entry.name))) {
+      const dir = path.join(getMusicRoot(), entry.name, k.name)
+      kindPaths.add(dir)
+      artistEntries.push({ entry, dir })
+    }
+  }
+  for (const { entry: artistEntry, dir: artistPath } of artistEntries) {
     if (!artistEntry.isDirectory()) continue
     if (artistEntry.name.startsWith('.')) continue
     if (artistEntry.name === 'Playlists' || artistEntry.name === PLAYLISTS_FOLDER) continue
@@ -139,7 +150,6 @@ async function walkLibrary(mode) {
     if (artistEntry.name === DISCOVERY_FOLDER) continue
 
     const artistName = artistEntry.name
-    const artistPath = path.join(getMusicRoot(), artistName)
     seenArtistDirs.add(artistPath)
     const artistStat = await statSafe(artistPath)
     const cachedArtist = useCache ? getDirRow(db, artistPath) : null
@@ -178,6 +188,7 @@ async function walkLibrary(mode) {
       if (!child.isDirectory()) continue
       if (child.name.startsWith('.')) continue
       const childPath = path.join(artistPath, child.name)
+      if (kindPaths.has(childPath)) continue
       const kind = child.name.toLowerCase() === 'singles' ? 'singles' : 'album'
       seenChildPaths.add(childPath)
       await scanAudioDir(childPath, kind, artistName, ctx, acc)

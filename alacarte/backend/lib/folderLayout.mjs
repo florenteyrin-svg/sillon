@@ -51,10 +51,39 @@ export async function resolveArtistDir(musicRoot, desiredArtist) {
   return desired
 }
 
-export async function computeFinalDir(musicRoot, artist, album, _year) {
-  // Dossier unique "Artiste - Album" directement à la racine de la musique
+// Rangement par genre de sortie, dans Mes FLAC et Mes MP3 (fait par Spiral). Les telechargements le suivent
+// des qu'un de ces dossiers existe ; avant, tout reste directement dans Mes FLAC / Mes MP3.
+export const KIND_FOLDERS = { album: 'Albums', compilation: 'Compilations', single: 'Singles' }
+const SORTED_ROOTS = new Set([QUALITY_FOLDERS.flac, QUALITY_FOLDERS.aac])
+
+export function releaseKindOf(meta) {
+  if (meta?.isCompilation) return 'compilation'
+  if (meta?.isSingle || / - (EP|Single)$/i.test(meta?.name || '')) return 'single'
+  return 'album'
+}
+
+/** The "Albums", "Compilations" and "Singles" folders there are in dir (Mes FLAC or Mes MP3), as they are written. */
+export async function kindFoldersIn(dir) {
+  if (!SORTED_ROOTS.has(path.basename(dir))) return []
+  const wanted = Object.entries(KIND_FOLDERS)
+  const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])
+  return entries.filter((e) => e.isDirectory()).flatMap((e) => {
+    const hit = wanted.find(([, name]) => name.toLowerCase() === e.name.toLowerCase())
+    return hit ? [{ kind: hit[0], name: e.name }] : []
+  })
+}
+
+export async function computeFinalDir(musicRoot, artist, album, _year, kind = 'album') {
+  // Un dossier "Artiste - Album"
   const folder = sanitizeSegment(`${artist} - ${album}`)
-  return path.join(musicRoot, folder)
+  const kinds = await kindFoldersIn(musicRoot)
+  if (!kinds.length) return path.join(musicRoot, folder)
+  // Un album deja la garde sa place : c'est peut-etre l'utilisateur qui l'a choisie
+  for (const dir of [...kinds.map((k) => path.join(musicRoot, k.name)), musicRoot]) {
+    if (fs.existsSync(path.join(dir, folder))) return path.join(dir, folder)
+  }
+  const name = kinds.find((k) => k.kind === kind)?.name || KIND_FOLDERS[kind] || KIND_FOLDERS.album
+  return path.join(musicRoot, name, folder)
 }
 
 export async function ensureDir(p) {

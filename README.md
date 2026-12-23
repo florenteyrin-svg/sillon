@@ -165,6 +165,7 @@ log_format sillon_sans_cle '$remote_addr [$time_local] "$request_method $uri" $s
 ## Pour les curieux
 
 - [docs/architecture.md](docs/architecture.md) : comment c'est construit, l'API, la suite.
+- [docs/spiral.md](docs/spiral.md) : ranger les dossiers avec Spiral sans perdre favoris, playlists et écoutes.
 - Le serveur est écrit en Go (`server/`), une base SQLite dans le dossier de données.
 
 ## Feuille de route
