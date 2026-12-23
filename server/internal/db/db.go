@@ -158,6 +158,13 @@ var migrations = []string{
 	`DELETE FROM tracks WHERE quality = 'atmos'; DELETE FROM albums WHERE quality = 'atmos';`,
 	// Plays counted by Jellyfin, kept apart so importing again replaces them instead of adding them twice
 	`ALTER TABLE plays ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;`,
+	// Small settings shared by a user's apps (the theme)
+	`CREATE TABLE user_prefs (
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		key TEXT NOT NULL,
+		value TEXT NOT NULL,
+		PRIMARY KEY (user_id, key)
+	);`,
 }
 
 func (d *DB) migrate() error {

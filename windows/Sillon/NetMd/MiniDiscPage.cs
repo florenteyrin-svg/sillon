@@ -51,8 +51,7 @@ public static class MiniDiscPage
     public static Task<UIElement> Build()
     {
         var body = new StackPanel { Margin = new Thickness(32, 24, 32, 32) };
-        body.Children.Add(T("Graver", 30, Text, FontWeights.Bold));
-        body.Children.Add(T("Tes compiles sur un MiniDisc (NetMD, par USB) ou sur un CD audio.", 14, Dim));
+        body.Children.Add(Banner("Graver", "Tes compiles sur un MiniDisc (NetMD, par USB) ou sur un CD audio."));
         var targets = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
         foreach (var (key, label) in new[] { ("md", "MiniDisc"), ("cd", "CD audio") })
         {
@@ -114,7 +113,7 @@ public static class MiniDiscPage
 
     static TextBlock Section(string text)
     {
-        var t = T(text, 20, Text, FontWeights.Bold);
+        var t = H(text, 20);
         t.Margin = new Thickness(0, 22, 0, 10);
         return t;
     }

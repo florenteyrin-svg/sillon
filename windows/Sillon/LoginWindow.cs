@@ -36,7 +36,7 @@ public class LoginWindow : Window
         go.HorizontalAlignment = HorizontalAlignment.Stretch;
 
         var sp = new StackPanel { Margin = new Thickness(36) };
-        sp.Children.Add(T("Sillon", 32, Text, FontWeights.Bold));
+        sp.Children.Add(H("Sillon", 32));
         sp.Children.Add(new TextBlock { Text = "Connecte-toi à ton serveur", Foreground = Dim, FontSize = 14, Margin = new Thickness(0, 4, 0, 24) });
         sp.Children.Add(Labeled("Adresse du serveur (ton domaine, ou http://IP-DU-SERVEUR:4747)", server));
         sp.Children.Add(Labeled("Utilisateur", user));

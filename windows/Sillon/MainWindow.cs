@@ -15,8 +15,8 @@ namespace Sillon;
 public class MainWindow : Window
 {
     readonly Player player = App.Player;
-    readonly ContentControl page = new();
-    readonly Border right = new() { Width = 360, Background = Side, Visibility = Visibility.Collapsed };
+    ContentControl page = new();
+    Border right = new();
     readonly Stack<Func<Task<UIElement>>> history = new();
     Func<Task<UIElement>>? currentPage;
     string panel = "";
@@ -25,17 +25,14 @@ public class MainWindow : Window
     DeviceLink? devices;
     MiniPlayer? mini;
 
-    // player bar parts
-    readonly Image barArt = Img(null, 56, 6);
-    readonly TextBlock barTitle = T("", 14, Text, FontWeights.SemiBold);
-    readonly TextBlock barArtist = T("", 13, Dim);
-    readonly TextBlock barOutput = T("", 11, Dim);
-    readonly TextBlock playGlyph = Icon(GPlay, 22, Brushes.Black);
-    readonly TextBlock shuffleGlyph = Icon(GShuffle, 15);
-    readonly TextBlock repeatGlyph = Icon(GRepeat, 15);
-    readonly TextBlock heartGlyph = Icon(GHeart, 16);
-    readonly Slider seek = new() { Minimum = 0, Maximum = 1, Width = double.NaN, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock elapsed = T("0:00", 11, Dim), remaining = T("0:00", 11, Dim);
+    // player bar parts, made again with each theme
+    Image barArt = null!;
+    TextBlock barTitle = null!, barArtist = null!, barOutput = null!, playGlyph = null!, shuffleGlyph = null!, repeatGlyph = null!, heartGlyph = null!, elapsed = null!, remaining = null!;
+    Slider seek = null!;
+    FullPlayer? full;
+    Grid root = null!;
+    readonly List<(Border row, TextBlock icon, TextBlock text)> menu = new();
+    int menuOn;
     bool dragging;
     readonly ThumbButtonInfo thumbPlay = new();
 
@@ -44,19 +41,10 @@ public class MainWindow : Window
         Title = "Sillon";
         Width = App.Settings.WindowWidth; Height = App.Settings.WindowHeight;
         MinWidth = 900; MinHeight = 600;
-        Background = Bg;
         Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/sillon.ico"));
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        var root = new Grid();
-        root.RowDefinitions.Add(new RowDefinition { Height = Star });
-        root.RowDefinitions.Add(new RowDefinition { Height = Px(84) });
-        var middle = Columns((Sidebar(), Px(230)), (page, Star), (right, Auto));
-        root.Children.Add(middle);
-        var bar = PlayerBar();
-        Grid.SetRow(bar, 1);
-        root.Children.Add(bar);
-        Content = root;
+        BuildWindow();
 
         TaskbarItemInfo = new TaskbarItemInfo();
         TaskbarItemInfo.ThumbButtonInfos.Add(Thumb(GPrev, "Précédent", player.Previous));
@@ -75,14 +63,21 @@ public class MainWindow : Window
             Refresh();
             devices = new DeviceLink(App.Api, App.Settings, player, this);
             devices.Start();
+            _ = LookSync.Run();
+            // A theme picked on the phone while this window stays open
+            var themes = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            themes.Tick += (_, _) => { if (WindowState != WindowState.Minimized) _ = LookSync.Run(); };
+            themes.Start();
+            Closed += (_, _) => themes.Stop();
             await LoadFavorites();
             await TakeOverFromOtherDevice();
         };
         // Back to the window after a while (the phone may have played meanwhile)
+        Activated += (_, _) => { if ((DateTime.Now - lastLookCheck).TotalSeconds > 20) { lastLookCheck = DateTime.Now; _ = LookSync.Run(); } };
         Activated += async (_, _) => { if ((DateTime.Now - lastResumeCheck).TotalMinutes > 1) await TakeOverFromOtherDevice(); };
         Closing += (_, _) =>
         {
-            App.Settings.WindowWidth = Width; App.Settings.WindowHeight = Height;
+            if (WindowState == WindowState.Normal && WindowStyle != WindowStyle.None) { App.Settings.WindowWidth = Width; App.Settings.WindowHeight = Height; }
             player.Save();
             // Off the window's thread: waiting on it here would block the save itself
             // ...unless another device (the phone) played after this PC: its music must stay the one to resume
@@ -93,7 +88,98 @@ public class MainWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Space && Keyboard.FocusedElement is not TextBox) { player.Toggle(); e.Handled = true; }
+            else if (e.Key == Key.F11) { ToggleFullScreen(); e.Handled = true; }
+            else if (e.Key == Key.Escape && (WindowStyle == WindowStyle.None || full != null))
+            {
+                if (WindowStyle == WindowStyle.None) ToggleFullScreen(); else CloseFull();
+                e.Handled = true;
+            }
         };
+    }
+
+    DateTime lastLookCheck = DateTime.Now;
+
+    void BuildWindow()
+    {
+        Background = Bg;
+        Foreground = Text;
+        page = new ContentControl();
+        right = new Border { Width = 360, Visibility = Visibility.Collapsed, Background = Look.Current.IsClassic ? Look.Current.Nav : Bg,
+            BorderBrush = Look.Current.Line, BorderThickness = new Thickness(Look.Current.IsClassic ? 0 : 1, 0, 0, 0) };
+        barArt = Img(null, 56, 6);
+        if (!Look.Current.IsClassic) { var r = Math.Min(Look.Current.Radius * 0.6, 28); barArt.Clip = new RectangleGeometry(new Rect(0, 0, 56, 56), r, r); }
+        barTitle = T("", 14, Text, FontWeights.SemiBold); barArtist = T("", 13, Dim); barOutput = T("", 11, Dim);
+        playGlyph = Icon(GPlay, 22, Look.Current.IsClassic ? Brushes.Black : OnAccent);
+        shuffleGlyph = Icon(GShuffle, 15); repeatGlyph = Icon(GRepeat, 15); heartGlyph = Icon(GHeart, 16);
+        elapsed = T("0:00", 11, Dim); remaining = T("0:00", 11, Dim);
+        seek = new Slider { Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center };
+        dragging = false;
+
+        root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = Star });
+        root.RowDefinitions.Add(new RowDefinition { Height = Px(84) });
+        root.Children.Add(Columns((Sidebar(), Px(230)), (page, Star), (right, Auto)));
+        var bar = PlayerBar();
+        Grid.SetRow(bar, 1);
+        root.Children.Add(bar);
+        Content = root;
+    }
+
+    /// <summary>Another theme: everything is built again, on the same page, with the same panel and player open.</summary>
+    public void Rebuild()
+    {
+        var wasFull = full != null;
+        var open = panel;
+        full = null;
+        BuildWindow();
+        panel = "";
+        if (open != "") TogglePanel(open);
+        if (currentPage != null) _ = Show(currentPage, quiet: true);
+        if (wasFull) OpenFull();
+        if (mini != null)
+        {
+            var at = (mini.Left, mini.Top);
+            mini.Close();
+            mini = NewMini();
+            (mini.Left, mini.Top) = at;
+            mini.Show();
+        }
+        Refresh();
+    }
+
+    // ---- the big player ----
+
+    public void OpenFull()
+    {
+        if (full != null || player.Current == null) return;
+        full = new FullPlayer(player, this);
+        Grid.SetRowSpan(full, 2);
+        root.Children.Add(full);
+        full.Focus(); // the keyboard no longer acts on the bar behind
+    }
+
+    public void CloseFull()
+    {
+        if (full == null) return;
+        root.Children.Remove(full);
+        full = null;
+        if (WindowStyle == WindowStyle.None) ToggleFullScreen();
+    }
+
+    public void ToggleFullScreen()
+    {
+        if (WindowStyle == WindowStyle.None) { WindowStyle = WindowStyle.SingleBorderWindow; WindowState = before; }
+        else { before = WindowState; WindowState = WindowState.Normal; WindowStyle = WindowStyle.None; WindowState = WindowState.Maximized; OpenFull(); }
+    }
+    WindowState before = WindowState.Normal;
+
+    public void OpenPanel(string which) { if (panel != which) TogglePanel(which); }
+
+    public void HeartCurrent()
+    {
+        var t = player.Current;
+        if (t == null) return;
+        if (t.IsCatalog) _ = FavoriteCatalog(t); else _ = ToggleFavorite(t.Id, false);
     }
 
     DateTime lastResumeCheck = DateTime.MinValue;
@@ -271,13 +357,13 @@ public class MainWindow : Window
         var sp = new StackPanel { Margin = new Thickness(14, 18, 14, 14) };
         var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 16) };
         title.Children.Add(new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/sillon.ico")), Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0) });
-        title.Children.Add(T("Sillon", 22, Text, FontWeights.Bold));
+        title.Children.Add(Look.Current.IsClassic ? T("Sillon", 22, Text, FontWeights.Bold) : H("Sillon", 28, Look.Current.NavOn));
         sp.Children.Add(title);
 
         var search = Input("Rechercher");
         search.Margin = new Thickness(0, 0, 0, 14);
         search.KeyDown += (_, e) => { if (e.Key == Key.Enter && search.Text.Trim().Length > 0) Navigate(() => Pages.Search(search.Text.Trim())); };
-        var hint = T("Rechercher (Entrée)", 11, Dim);
+        var hint = T("Rechercher (Entrée)", 11, Look.Current.IsClassic ? Dim : Look.Current.NavText);
         hint.Margin = new Thickness(4, 0, 0, 2);
         sp.Children.Add(hint);
         sp.Children.Add(search);
@@ -285,17 +371,26 @@ public class MainWindow : Window
         void Item(string glyph, string text, Func<Task<UIElement>> p)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var i = Icon(glyph, 15, Accent); i.Width = 22; i.Margin = new Thickness(0, 0, 10, 0);
+            var i = Icon(glyph, 15, Look.Current.IsClassic ? Accent : Look.Current.NavText); i.Width = 22; i.Margin = new Thickness(0, 0, 10, 0);
+            var t = T(text, 14, Look.Current.NavText);
             row.Children.Add(i);
-            row.Children.Add(T(text, 14));
-            sp.Children.Add(Clickable(row, () => { history.Clear(); Navigate(p, push: false); }, 8, new Thickness(10, 8, 10, 8)));
+            row.Children.Add(t);
+            var at = menu.Count;
+            var line = new Border { Child = row, CornerRadius = new CornerRadius(Math.Min(Look.Current.Radius, 10)), Padding = new Thickness(10, 8, 10, 8), Cursor = Cursors.Hand, Background = Brushes.Transparent };
+            line.MouseEnter += (_, _) => line.Background = Look.Current.NavHover;
+            line.MouseLeave += (_, _) => line.Background = at == menuOn && !Look.Current.IsClassic ? Look.Current.NavHover : Brushes.Transparent;
+            line.MouseLeftButtonUp += (_, _) => { menuOn = at; MarkMenu(); history.Clear(); Navigate(p, push: false); };
+            menu.Add((line, i, t));
+            sp.Children.Add(line);
         }
         void Section(string text)
         {
-            var t = T(text, 12, Dim, FontWeights.SemiBold);
+            var t = T(text, 12, Look.Current.IsClassic ? Dim : Look.Current.NavText, FontWeights.SemiBold);
+            if (!Look.Current.IsClassic) t.Opacity = 0.75;
             t.Margin = new Thickness(10, 16, 0, 4);
             sp.Children.Add(t);
         }
+        menu.Clear();
         Item(GHome, "Écouter", Pages.Home);
         Section("BIBLIOTHÈQUE");
         Item(GPlaylist, "Playlists", Pages.Playlists);
@@ -304,6 +399,7 @@ public class MainWindow : Window
         Item(GSongs, "Titres", Pages.Songs);
         Item(GHeart, "Favoris", () => Pages.Playlist("pl-favoris"));
         Item(GStar, "Albums préférés", Pages.FavoriteAlbums);
+        Item("\uE714", "Clips", ClipsPage.Build);
         Section("APPLE MUSIC");
         Item(GHome, "Découvrir", Pages.Discover);
         Item(GServer, "Téléchargements et compte", AlacartePage.Build);
@@ -311,15 +407,27 @@ public class MainWindow : Window
         Item(GDisc, "MiniDisc et CD", NetMd.MiniDiscPage.Build);
         Section("");
         Item(GSettings, "Réglages", SettingsPage.Build);
-        var scroll = Scroll(sp);
-        return new Border { Background = Side, Child = scroll };
+        MarkMenu();
+        return new Border { Background = Look.Current.Nav, Child = Scroll(sp) };
+    }
+
+    /// <summary>The page opened from the menu, in the theme's colour (the classic look keeps its menu plain).</summary>
+    void MarkMenu()
+    {
+        if (Look.Current.IsClassic) return;
+        for (var i = 0; i < menu.Count; i++)
+        {
+            menu[i].icon.Foreground = menu[i].text.Foreground = i == menuOn ? Look.Current.NavOn : Look.Current.NavText;
+            menu[i].row.Background = i == menuOn ? Look.Current.NavHover : Brushes.Transparent;
+        }
     }
 
     UIElement PlayerBar()
     {
         // left: cover, title (album), artist, output format
         barArt.Cursor = Cursors.Hand;
-        barArt.MouseLeftButtonUp += (_, _) => ShowAlbumOfCurrent();
+        barArt.ToolTip = "Ouvrir le grand lecteur";
+        barArt.MouseLeftButtonUp += (_, _) => OpenFull();
         barTitle.Cursor = Cursors.Hand;
         barTitle.MouseLeftButtonUp += (_, _) => ShowAlbumOfCurrent();
         barArtist.Cursor = Cursors.Hand;
@@ -339,18 +447,13 @@ public class MainWindow : Window
                 ? "Bit-perfect : la musique arrive intacte, les autres sons attendent la pause"
                 : "Partagé : la musique passe par le mixeur de Windows, avec les autres sons");
         };
-        var heart = Btn(heartGlyph, () =>
-        {
-            var t = player.Current;
-            if (t == null) return;
-            if (t.IsCatalog) _ = FavoriteCatalog(t); else _ = ToggleFavorite(t.Id, false);
-        }, "Favori");
+        var heart = Btn(heartGlyph, HeartCurrent, "Favori");
         var left = Columns((barArt, Auto), (info, Star), (heart, Auto));
         left.Margin = new Thickness(14, 0, 0, 0);
         left.VerticalAlignment = VerticalAlignment.Center;
 
         // middle: controls and progress
-        var playBtn = Btn(playGlyph, player.Toggle, "Lecture / pause (Espace)", 10, Brushes.White, 22);
+        var playBtn = Btn(playGlyph, player.Toggle, "Lecture / pause (Espace)", 10, Look.Current.IsClassic ? Brushes.White : Accent, 22);
         playBtn.Width = 44; playBtn.Height = 44;
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         controls.Children.Add(Btn(shuffleGlyph, player.ToggleShuffle, "Aléatoire"));
@@ -382,20 +485,21 @@ public class MainWindow : Window
         tools.Children.Add(Icon(GVolume, 15, Dim));
         volume.Margin = new Thickness(6, 0, 6, 0);
         tools.Children.Add(volume);
+        tools.Children.Add(IconBtn(GExpand, OpenFull, "Grand lecteur", 14));
         tools.Children.Add(IconBtn(GMini, ToggleMini, "Mini-lecteur"));
 
         var g = Columns((left, new GridLength(3, GridUnitType.Star)), (middle, new GridLength(4, GridUnitType.Star)), (tools, new GridLength(3, GridUnitType.Star)));
-        return new Border { Background = Hex("#1C1C22"), BorderBrush = Hex("#2A2A33"), BorderThickness = new Thickness(0, 1, 0, 0), Child = g };
+        return new Border { Background = Look.Current.IsClassic ? Hex("#1C1C22") : Card, BorderBrush = Look.Current.Line, BorderThickness = new Thickness(0, 1, 0, 0), Child = g };
     }
 
-    void ShowAlbumOfCurrent()
+    public void ShowAlbumOfCurrent()
     {
         var t = player.Current;
         if (t == null || string.IsNullOrEmpty(t.AlbumId)) return;
         Navigate(t.IsCatalog ? () => Pages.CatalogAlbum(t.AlbumId) : () => Pages.Album(t.AlbumId));
     }
 
-    void ShowArtistOfCurrent()
+    public void ShowArtistOfCurrent()
     {
         var t = player.Current;
         if (t == null || t.IsCatalog) { ShowAlbumOfCurrent(); return; }
@@ -423,10 +527,12 @@ public class MainWindow : Window
     void ToggleMini()
     {
         if (mini != null) { mini.Close(); mini = null; WindowState = WindowState.Normal; Activate(); return; }
-        mini = new MiniPlayer(player, () => { mini = null; Show(); WindowState = WindowState.Normal; Activate(); });
+        mini = NewMini();
         mini.Show();
         WindowState = WindowState.Minimized;
     }
+
+    MiniPlayer NewMini() => new(player, () => { mini = null; Show(); WindowState = WindowState.Normal; Activate(); });
 
     void Refresh()
     {
@@ -450,6 +556,7 @@ public class MainWindow : Window
         Title = t == null ? "Sillon" : $"{t.Title} · {t.Artist} — Sillon";
         RefreshPosition();
         mini?.Refresh();
+        full?.Refresh();
         devices?.Report();
     }
 
@@ -469,6 +576,7 @@ public class MainWindow : Window
         TaskbarItemInfo.ProgressValue = dur > 0 ? pos / dur : 0;
         if (panel == "lyrics" && right.Child is LyricsPanel lp) lp.Update();
         mini?.RefreshPosition();
+        full?.RefreshPosition();
     }
 
     readonly System.Windows.Threading.DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -478,7 +586,7 @@ public class MainWindow : Window
     public void Toast(string text)
     {
         toast ??= new System.Windows.Controls.Primitives.Popup { Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, AllowsTransparency = true };
-        toast.Child = new Border { Background = Hex("#2E2E38"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 16, 10), Child = T(text, 13, Text, wrap: true), MaxWidth = 500 };
+        toast.Child = new Border { Background = Look.Current.IsClassic ? Hex("#2E2E38") : Card, BorderBrush = Look.Current.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 16, 10), Child = T(text, 13, Text, wrap: true), MaxWidth = 500 };
         toast.PlacementTarget = this;
         toast.Placement = System.Windows.Controls.Primitives.PlacementMode.Relative;
         toast.HorizontalOffset = 260;

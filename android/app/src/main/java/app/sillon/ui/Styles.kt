@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import app.sillon.R
 import app.sillon.data.Settings
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /** The band behind the big title of the main screens. */
 class HeaderSpec(
@@ -143,7 +144,30 @@ val LocalStyle = compositionLocalOf { Themes.Classic }
 object Themes {
     val id = mutableStateOf("classic")
     fun load(settings: Settings) { id.value = settings.appTheme }
-    fun set(settings: Settings, v: String) { settings.appTheme = v; id.value = v }
+    /** Picked by the user: shown at once, then sent to the PC and the Apple TV through the server. */
+    fun set(ctx: AppContext, v: String) {
+        val settings = ctx.app.settings
+        settings.appTheme = v; id.value = v
+        settings.put("themeToSend", "1")
+        ctx.scope.launch { sync(ctx) }
+    }
+
+    /** The same theme on every device: sends the one picked here, or takes the one picked elsewhere. */
+    suspend fun sync(ctx: AppContext) {
+        val settings = ctx.app.settings
+        runCatching {
+            if (settings.get("themeToSend", "") == "1") {
+                val v = settings.appTheme
+                ctx.api.setLook(v)
+                if (settings.appTheme == v) settings.put("themeToSend", "")
+                return@runCatching
+            }
+            val v = ctx.api.look()
+            if (settings.get("themeToSend", "") == "1") return@runCatching // picked here meanwhile
+            if (v.isEmpty()) { if (settings.appTheme != "classic") ctx.api.setLook(settings.appTheme) }
+            else if (v != settings.appTheme && all.any { it.id == v }) { settings.appTheme = v; id.value = v }
+        }.onFailure { android.util.Log.w("Sillon", "theme sync: ${it.message}") }
+    }
     fun byId(v: String) = all.firstOrNull { it.id == v } ?: Classic
 
     private fun scheme(dark: Boolean, bg: Long, text: Long, dim: Long, card: Long, line: Long, accent: Long, onAccent: Color = Color.White): ColorScheme {
@@ -485,7 +509,7 @@ fun PriceTag(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ThemePickerDialog(settings: Settings, onDismiss: () -> Unit) {
+fun ThemePickerDialog(ctx: AppContext, onDismiss: () -> Unit) {
     val current by Themes.id
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -495,7 +519,7 @@ fun ThemePickerDialog(settings: Settings, onDismiss: () -> Unit) {
             LazyColumn(Modifier.heightIn(max = 520.dp)) {
                 items(Themes.all, key = { it.id }) { s ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { Themes.set(settings, s.id) }
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { Themes.set(ctx, s.id) }
                             .padding(vertical = 8.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

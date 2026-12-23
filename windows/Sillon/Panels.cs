@@ -11,13 +11,15 @@ public class LyricsPanel : ContentControl
     readonly Player player;
     readonly StackPanel lines = new() { Margin = new Thickness(20, 20, 20, 120) };
     readonly ScrollViewer scroll;
+    readonly Brush ink;
     Lyrics? lyrics;
     string? songId;
     int current = -2;
 
-    public LyricsPanel(Player player)
+    public LyricsPanel(Player player, Brush? ink = null)
     {
         this.player = player;
+        this.ink = ink ?? Text;
         scroll = Scroll(lines);
         Content = scroll;
         Update();
@@ -33,13 +35,13 @@ public class LyricsPanel : ContentControl
             current = -2;
             lines.Children.Clear();
             if (t == null) return;
-            if (t.IsCatalog) { lines.Children.Add(T("Paroles disponibles une fois le titre dans ta bibliothèque", 15, Dim, wrap: true)); return; }
+            if (t.IsCatalog) { lines.Children.Add(T("Paroles disponibles une fois le titre dans ta bibliothèque", 15, ink, wrap: true)); return; }
             try { lyrics = await App.Api.Lyrics(t.Id); } catch { lyrics = new Lyrics(); }
             if (songId != t.Id) return;
-            if (lyrics.Line.Count == 0) { lines.Children.Add(T("Pas de paroles pour ce titre", 15, Dim)); return; }
+            if (lyrics.Line.Count == 0) { lines.Children.Add(T("Pas de paroles pour ce titre", 15, ink)); return; }
             foreach (var l in lyrics.Line)
             {
-                var tb = T(string.IsNullOrEmpty(l.Value) ? "♪" : l.Value, lyrics.Synced ? 22 : 16, Text, FontWeights.Bold, wrap: true);
+                var tb = T(string.IsNullOrEmpty(l.Value) ? "♪" : l.Value, lyrics.Synced ? 22 : 16, ink, FontWeights.Bold, wrap: true);
                 tb.Margin = new Thickness(0, lyrics.Synced ? 8 : 3, 0, lyrics.Synced ? 8 : 3);
                 if (lyrics.Synced && l.Start != null)
                 {
@@ -79,7 +81,7 @@ public class QueuePanel : ContentControl
         void Fill()
         {
             sp.Children.Clear();
-            sp.Children.Add(T("À suivre", 20, Text, FontWeights.Bold));
+            sp.Children.Add(H("À suivre", 20));
             for (var i = Math.Max(player.Index, 0); i < player.Queue.Count && i < player.Index + 200; i++)
             {
                 var idx = i;
@@ -117,7 +119,7 @@ public class DevicesPanel : ContentControl
         this.player = player;
         this.main = main;
         var sp = new StackPanel { Margin = new Thickness(14) };
-        sp.Children.Add(T("Appareils", 20, Text, FontWeights.Bold));
+        sp.Children.Add(H("Appareils", 20));
         sp.Children.Add(sillon);
         var maTitle = T("Music Assistant", 16, Text, FontWeights.SemiBold);
         maTitle.Margin = new Thickness(0, 18, 0, 6);

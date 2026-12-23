@@ -52,6 +52,8 @@ public class Api(Settings settings)
     public string? CoverUrl(string id, int size = 600) => string.IsNullOrEmpty(id) ? null : WithKey("/rest/getCoverArt", ("id", id), ("size", size.ToString()));
     public string ArtistImageUrl(string id) => WithKey("/api/artist-image/" + id);
     public string ServerUrl(string path) => WithKey(path);
+    public string ClipThumbUrl(string id) => WithKey("/api/clips/thumb", ("id", id));
+    public string ClipVideoUrl(string id) => WithKey("/api/clips/video", ("id", id));
 
     public static string? AppleArtwork(string? template, int size = 600) =>
         template?.Replace("{w}", size.ToString()).Replace("{h}", size.ToString()).Replace("{f}", "jpg");
@@ -155,6 +157,10 @@ public class Api(Settings settings)
     public async Task<T> Call<T>(HttpMethod method, string path, object? body = null, TimeSpan? timeout = null) where T : new() =>
         JsonSerializer.Deserialize<T>(await Call(method, path, body, timeout), Json.Options) ?? new T();
 
+    public Task<ClipList> Clips() => Call<ClipList>(HttpMethod.Get, "/api/clips");
+    /// <summary>The theme shared by all the user's devices; "" when none was picked yet.</summary>
+    public async Task<string> Look() => JsonNode.Parse(await Call(HttpMethod.Get, "/api/look"))?["theme"]?.GetValue<string>() ?? "";
+    public Task SetLook(string theme) => Call(HttpMethod.Put, "/api/look", new { theme });
     public Task<List<RecentItem>> Recent(int limit = 30) => Call<List<RecentItem>>(HttpMethod.Get, $"/api/recent?limit={limit}");
     public Task<CatalogSearch> CatalogSearch(string q) => Call<CatalogSearch>(HttpMethod.Get, "/api/catalog/search?limit=20&q=" + Uri.EscapeDataString(q));
 
