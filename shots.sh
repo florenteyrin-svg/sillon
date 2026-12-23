@@ -13,7 +13,7 @@ shot(){ # theme screen wait
 mkdir -p data/artists; i=0; for id in $(curl -s "localhost:4799/rest/getArtists?f=json&c=x&v=1.16.1&apiKey=$KEY" | python3 -c 'import json,sys
 for x in json.load(sys.stdin)["subsonic-response"]["artists"]["index"]:
   for a in x["artist"]: print(a["id"])'); do cp "$(ls -d "$PWD/lib/Mes FLAC/Albums/"*/cover.jpg | sed -n $((i%5+1))p)" data/artists/$id.jpg; i=$((i+1)); done
-shot salon home 20; shot salon search 9; shot jukebox search 9; shot pochette search 9; shot jazz artist; shot velours artist; shot classic spectre 14; shot cassette album; shot jazz themes; shot jukebox play-x 9
+shot classic spectre 30; shot salon spectre 9; shot scandinave search 9; shot synthwave artist; shot velours album
 xcrun simctl spawn $T defaults write app.sillon.tv playerLyrics -bool true; shot classic play-paroles 12
 xcrun simctl spawn $T log show --last 10m --predicate 'process == "Sillon"' 2>/dev/null | grep -iE "fatal|crash|font" | head
 for f in ~/Library/Logs/DiagnosticReports/Sillon*; do [ -f "$f" ] && cp "$f" shots/; done
