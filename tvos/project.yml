@@ -23,3 +23,13 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
+  SillonUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [UITests]
+    dependencies: [{ target: Sillon }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: app.sillon.tv.uitests, SWIFT_VERSION: "5.0", TEST_TARGET_NAME: Sillon } }
+schemes:
+  Trial:
+    build: { targets: { Sillon: all, SillonUITests: [test] } }
+    test: { targets: [SillonUITests], environmentVariables: { KEY: "$(KEY)" } }
