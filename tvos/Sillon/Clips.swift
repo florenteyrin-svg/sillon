@@ -15,19 +15,22 @@ struct ClipsView: View {
     @Environment(\.look) private var look
     @State private var playing: ClipPick?
 
+    /// Grouped and sorted once, not each time the page is drawn.
+    private struct Groups { let count: Int; let list: [Group] }
     private struct Group: Identifiable { let id: String; let clips: [Clip] }
 
     var body: some View {
-        Loader(load: { try await api.clips() }) { clips in
+        Loader(load: { groups(try await api.clips()) }) { groups in
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Banner("Clips", subtitle: "\(clips.count) clip\(clips.count > 1 ? "s" : "")")
-                    if clips.isEmpty {
+                // lazy: with hundreds of clips, only the artists on screen are made
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    Banner("Clips", subtitle: "\(groups.count) clip\(groups.count > 1 ? "s" : "")")
+                    if groups.list.isEmpty {
                         Text("Aucun clip pour l'instant.\nCeux que tu télécharges avec À la carte apparaissent ici.")
                             .multilineTextAlignment(.center).foregroundStyle(look.dim)
                             .frame(maxWidth: .infinity).padding(.top, 120)
                     }
-                    ForEach(groups(clips)) { g in
+                    ForEach(groups.list) { g in
                         Shelf(title: g.id, items: g.clips) { c in
                             Button { playing = ClipPick(clips: g.clips, start: c) } label: { ClipTile(clip: c) }
                                 .buttonStyle(.borderless)
@@ -43,10 +46,10 @@ struct ClipsView: View {
         }
     }
 
-    private func groups(_ clips: [Clip]) -> [Group] {
-        Dictionary(grouping: clips, by: \.artist)
+    private func groups(_ clips: [Clip]) -> Groups {
+        Groups(count: clips.count, list: Dictionary(grouping: clips, by: \.artist)
             .map { Group(id: $0.key, clips: $0.value.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) }
-            .sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+            .sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending })
     }
 }
 
@@ -63,7 +66,7 @@ private struct ClipTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AsyncImage(url: api.url("/api/clips/thumb", [("id", clip.id)])) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: {
+            Picture(url: api.url("/api/clips/thumb", [("id", clip.id)]), size: 416) {
                 ZStack { look.card; Image(systemName: "film").font(.system(size: 60)).foregroundStyle(look.dim) }
             }
             .frame(width: 416, height: 234)

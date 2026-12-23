@@ -14,14 +14,10 @@ struct CoverImage: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-            if case .success(let img) = phase {
-                img.resizable().aspectRatio(contentMode: .fill)
-            } else {
-                ZStack {
-                    look.card
-                    Image(systemName: form == .round ? "person.fill" : "music.note").font(.system(size: size / 4)).foregroundStyle(look.dim)
-                }
+        Picture(url: url, size: size) {
+            ZStack {
+                look.card
+                Image(systemName: form == .round ? "person.fill" : "music.note").font(.system(size: size / 4)).foregroundStyle(look.dim)
             }
         }
         .frame(width: size, height: size)
