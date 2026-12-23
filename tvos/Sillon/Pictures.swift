@@ -1,3 +1,4 @@
+import CoreImage
 import ImageIO
 import SwiftUI
 import UIKit
@@ -7,6 +8,9 @@ import UIKit
 @MainActor
 final class Pictures {
     static let shared = Pictures()
+
+    /// round: cut in a circle, once and for all; blurred: the soft background of the player.
+    enum Form: String { case whole, round, blurred }
 
     private let memory: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
@@ -21,21 +25,21 @@ final class Pictures {
         return URLSession(configuration: c)
     }()
 
-    private func key(_ url: URL, _ pixels: Int) -> NSString { "\(pixels) \(url.absoluteString)" as NSString }
+    private func key(_ url: URL, _ pixels: Int, _ form: Form) -> NSString { "\(form.rawValue) \(pixels) \(url.absoluteString)" as NSString }
 
-    func ready(_ url: URL?, pixels: Int) -> UIImage? {
-        url.flatMap { memory.object(forKey: key($0, pixels)) }
+    func ready(_ url: URL?, pixels: Int, as form: Form = .whole) -> UIImage? {
+        url.flatMap { memory.object(forKey: key($0, pixels, form)) }
     }
 
-    func load(_ url: URL, pixels: Int) async -> UIImage? {
-        if let image = ready(url, pixels: pixels) { return image }
+    func load(_ url: URL, pixels: Int, as form: Form = .whole) async -> UIImage? {
+        if let image = ready(url, pixels: pixels, as: form) { return image }
         guard let (data, res) = try? await session.data(from: url), (res as? HTTPURLResponse)?.statusCode ?? 200 == 200,
-              !Task.isCancelled, let image = await Pictures.decode(data, pixels: pixels) else { return nil }
-        memory.setObject(image, forKey: key(url, pixels), cost: (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0))
+              !Task.isCancelled, let image = await Pictures.decode(data, pixels: pixels, form) else { return nil }
+        memory.setObject(image, forKey: key(url, pixels, form), cost: (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0))
         return image
     }
 
-    private nonisolated static func decode(_ data: Data, pixels: Int) async -> UIImage? {
+    private nonisolated static func decode(_ data: Data, pixels: Int, _ form: Form) async -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -43,7 +47,48 @@ final class Pictures {
                   kCGImageSourceShouldCacheImmediately: true,
                   kCGImageSourceThumbnailMaxPixelSize: pixels,
               ] as CFDictionary) else { return nil }
-        return UIImage(cgImage: image)
+        switch form {
+        case .whole: return UIImage(cgImage: image)
+        case .round: return round(image)
+        case .blurred: return blurred(image)
+        }
+    }
+
+    private nonisolated static func round(_ image: CGImage) -> UIImage? {
+        let side = min(image.width, image.height), w = CGFloat(image.width), h = CGFloat(image.height), s = CGFloat(side)
+        guard let c = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        c.addEllipse(in: CGRect(x: 0, y: 0, width: s, height: s))
+        c.clip()
+        c.draw(image, in: CGRect(x: (s - w) / 2, y: (s - h) / 2, width: w, height: h))
+        return c.makeImage().map { UIImage(cgImage: $0) }
+    }
+
+    private nonisolated static let filters = CIContext()
+
+    private nonisolated static func blurred(_ image: CGImage) -> UIImage? {
+        let i = CIImage(cgImage: image)
+        let soft = i.clampedToExtent().applyingGaussianBlur(sigma: Double(image.width) * 90 / 1920)
+        return filters.createCGImage(soft, from: i.extent).map { UIImage(cgImage: $0) }
+    }
+}
+
+/// The colours of the cover behind the player. The blur is made once, on a small picture: a live one over the whole
+/// screen is worked out again at each frame while something moves in front of it.
+struct SoftCover: View {
+    let url: URL?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.black
+            .overlay { if let image { Image(uiImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill) } }
+            .clipped()
+            .overlay(Color.black.opacity(0.5))
+            .task(id: url) {
+                guard let url else { image = nil; return }
+                let new = await Pictures.shared.load(url, pixels: 240, as: .blurred)
+                if !Task.isCancelled { image = new }
+            }
     }
 }
 

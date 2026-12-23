@@ -16,10 +16,13 @@ struct LyricsView: View {
     @State private var synced = false
     @FocusState private var focused: Int?
 
-    private var now: Int? {
-        guard synced, let lines else { return nil }
-        let ms = player.position * 1000 + 300
-        return lines.lastIndex { ($0.start ?? .infinity) <= ms }
+    /// The line being sung
+    @State private var sung: Int?
+
+    private func follow(_ position: Double) {
+        let ms = position * 1000 + 300
+        let now = synced ? lines?.lastIndex { ($0.start ?? .infinity) <= ms } : nil
+        if now != sung { sung = now }
     }
 
     var body: some View {
@@ -41,12 +44,13 @@ struct LyricsView: View {
             if Task.isCancelled { return }
             synced = l?.synced ?? false
             lines = l?.line ?? []
+            follow(player.position)
         }
+        .onReceive(player.head.$position) { follow($0) }
     }
 
     private func list(_ lines: [Lyrics.Line]) -> some View {
-        let sung = now
-        return ScrollViewReader { reader in
+        ScrollViewReader { reader in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(lines.indices, id: \.self) { i in
