@@ -16,7 +16,7 @@
                                 <Thumb>
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Border CornerRadius="4" Background="#44FFFFFF" Margin="1"/>
+                                            <Border CornerRadius="4" Background="{DynamicResource ThumbB}" Margin="1"/>
                                         </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>
@@ -45,13 +45,13 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
                         <Grid Height="16" Background="Transparent">
-                            <Border Height="4" CornerRadius="2" Background="#33FFFFFF" VerticalAlignment="Center"/>
+                            <Border Height="4" CornerRadius="2" Background="{DynamicResource TrackB}" VerticalAlignment="Center"/>
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" CornerRadius="2" Background="#F2F2F5" VerticalAlignment="Center"/>
+                                                <Border Height="4" CornerRadius="2" Background="{DynamicResource FillB}" VerticalAlignment="Center"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
@@ -69,7 +69,7 @@
                                     <Thumb>
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Ellipse Width="12" Height="12" Fill="#F2F2F5"/>
+                                                <Ellipse Width="12" Height="12" Fill="{DynamicResource FillB}"/>
                                             </ControlTemplate>
                                         </Thumb.Template>
                                     </Thumb>
@@ -83,22 +83,22 @@
         </Style>
 
         <Style TargetType="ContextMenu">
-            <Setter Property="Background" Value="#24242C"/>
-            <Setter Property="Foreground" Value="#F2F2F5"/>
-            <Setter Property="BorderBrush" Value="#33333C"/>
+            <Setter Property="Background" Value="{DynamicResource MenuB}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextB}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineB}"/>
         </Style>
         <Style TargetType="MenuItem">
-            <Setter Property="Foreground" Value="#F2F2F5"/>
-            <Setter Property="Background" Value="#24242C"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextB}"/>
+            <Setter Property="Background" Value="{DynamicResource MenuB}"/>
             <Setter Property="Padding" Value="8,6"/>
         </Style>
         <Style TargetType="ToolTip">
-            <Setter Property="Background" Value="#24242C"/>
-            <Setter Property="Foreground" Value="#F2F2F5"/>
-            <Setter Property="BorderBrush" Value="#33333C"/>
+            <Setter Property="Background" Value="{DynamicResource MenuB}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextB}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineB}"/>
         </Style>
         <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="#F2F2F5"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextB}"/>
         </Style>
         <Style TargetType="ComboBox">
             <Setter Property="Padding" Value="8,6"/>

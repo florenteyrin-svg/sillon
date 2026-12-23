@@ -13,6 +13,7 @@ public partial class App : Application
         base.OnStartup(e);
         Settings = Settings.Load();
         Api = new Api(Settings);
+        Look.Apply(Settings.Theme);
         DispatcherUnhandledException += (_, ex) =>
         {
             MessageBox.Show(ex.Exception.Message, "Sillon", MessageBoxButton.OK, MessageBoxImage.Warning);

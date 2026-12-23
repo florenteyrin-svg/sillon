@@ -23,8 +23,7 @@ public static class AlacartePage
     public static Task<UIElement> Build()
     {
         var body = new StackPanel { Margin = new Thickness(32, 24, 32, 32) };
-        body.Children.Add(T("Apple Music", 30, Text, FontWeights.Bold));
-        body.Children.Add(T("Téléchargements, compte Apple, maintenance", 14, Dim));
+        body.Children.Add(Banner("Apple Music", "Téléchargements, compte Apple, maintenance"));
         var error = T("", 13, Error, wrap: true);
         body.Children.Add(error);
         // Defined further down, once every part of the page exists
@@ -33,7 +32,7 @@ public static class AlacartePage
         Task Act(HttpMethod m, string path, object? b = null, string? done = null) => act(m, path, b, done);
 
         var queueHead = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 20, 0, 8) };
-        queueHead.Children.Add(T("Téléchargements", 20, Text, FontWeights.Bold));
+        queueHead.Children.Add(H("Téléchargements", 20));
         var pause = Btn(T("Mettre en pause", 13, Accent, FontWeights.SemiBold), () => { }, null, 6);
         pause.Margin = new Thickness(16, 0, 0, 0);
         queueHead.Children.Add(pause);
@@ -62,7 +61,7 @@ public static class AlacartePage
         dailyLine.Margin = new Thickness(0, 0, 0, 4);
         dailyLine.Visibility = Visibility.Collapsed;
         var dailyBar = new ProgressBar { Height = 4, Maximum = 1, Width = 320, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10),
-            Foreground = Accent, Background = Hex("#33FFFFFF"), BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
+            Foreground = Accent, Background = Look.Current.Track, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
         var blockLine = T("", 13, Accent, wrap: true);
         blockLine.Margin = new Thickness(0, 0, 0, 6);
         blockLine.Visibility = Visibility.Collapsed;
@@ -131,7 +130,7 @@ public static class AlacartePage
         foreach (var (key, label) in Maintenance)
         {
             var line = T("…", 12, Dim, wrap: true);
-            var bar = new ProgressBar { Height = 4, Maximum = 1, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed, Foreground = Accent, Background = Hex("#33FFFFFF"), BorderThickness = new Thickness(0) };
+            var bar = new ProgressBar { Height = 4, Maximum = 1, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed, Foreground = Accent, Background = Look.Current.Track, BorderThickness = new Thickness(0) };
             var running = false;
             var btn = Pill("Lancer", () => { });
             btn.Click += async (_, _) => await Act(HttpMethod.Post, running ? $"settings/{key}/stop" : $"settings/{key}", null, running ? null : label + " : lancé");
@@ -200,7 +199,7 @@ public static class AlacartePage
                     quality.Children.Clear();
                     foreach (var (v, l) in new[] { ("flac", "FLAC"), ("alac", "ALAC"), ("aac", "AAC") })
                     {
-                        var b = Btn(T(l, 13, v == qv ? System.Windows.Media.Brushes.White : Ui.Text, FontWeights.SemiBold), async () => await Act(HttpMethod.Put, "settings", new { quality = v }), null, 0, v == qv ? Accent : Card, 14);
+                        var b = Btn(T(l, 13, v == qv ? OnAccent : Ui.Text, FontWeights.SemiBold), async () => await Act(HttpMethod.Put, "settings", new { quality = v }), null, 0, v == qv ? Accent : Card, 14);
                         b.Padding = new Thickness(14, 6, 14, 6);
                         b.Margin = new Thickness(0, 6, 8, 0);
                         quality.Children.Add(b);
@@ -252,7 +251,7 @@ public static class AlacartePage
         return Task.FromResult<UIElement>(scroll);
     }
 
-    static TextBlock Title(string text) { var t = T(text, 20, Text, FontWeights.Bold); t.Margin = new Thickness(0, 24, 0, 8); return t; }
+    static TextBlock Title(string text) { var t = H(text, 20); t.Margin = new Thickness(0, 24, 0, 8); return t; }
 
     static Border Box(UIElement child) => new() { Background = Card, CornerRadius = new CornerRadius(14), Padding = new Thickness(16), Margin = new Thickness(0, 0, 0, 8), Child = child };
 
@@ -281,7 +280,7 @@ public static class AlacartePage
             _ => j.Artist + " · terminé",
         }, 12, j.Status == "failed" ? Error : Dim));
         if (j.Status == "running")
-            info.Children.Add(new ProgressBar { Height = 4, Maximum = 100, Value = j.Progress, Margin = new Thickness(0, 6, 0, 0), Foreground = Accent, Background = Hex("#33FFFFFF"), BorderThickness = new Thickness(0) });
+            info.Children.Add(new ProgressBar { Height = 4, Maximum = 100, Value = j.Progress, Margin = new Thickness(0, 6, 0, 0), Foreground = Accent, Background = Look.Current.Track, BorderThickness = new Thickness(0) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (j.Status == "failed")
             actions.Children.Add(IconBtn(GRefresh, async () =>

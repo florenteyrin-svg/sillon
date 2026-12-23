@@ -19,16 +19,28 @@ public static class Pages
 
     static UIElement Header(string title, string? subtitle = null, bool back = true)
     {
-        var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
-        if (back) sp.Children.Add(BackButton());
-        sp.Children.Add(T(title, 30, Text, FontWeights.Bold));
-        if (subtitle != null) sp.Children.Add(T(subtitle, 14, Dim));
-        return sp;
+        return Banner(title, subtitle, back ? BackButton(Look.Current.IsClassic ? null : Look.Current.HeaderInk) : null);
     }
 
-    static UIElement BackButton()
+    /// <summary>The same title as the first line of a long list (which has no margins of its own).</summary>
+    public static UIElement ListHeader(string title, string? subtitle = null, bool back = false) =>
+        Banner(title, subtitle, back ? BackButton(Look.Current.IsClassic ? null : Look.Current.HeaderInk) : null, fill: false);
+
+    /// <summary>A list whose rows are only made when they come on screen.</summary>
+    public static ListBox VirtualList()
     {
-        var b = IconBtn(GBack, Main.Back, "Retour", 16, Accent);
+        var list = new ListBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0, 0, 0, 24) };
+        VirtualizingPanel.SetIsVirtualizing(list, true);
+        VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+        ScrollViewer.SetCanContentScroll(list, true);
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        list.ItemContainerStyle = PlainItem();
+        return list;
+    }
+
+    static FrameworkElement BackButton(Brush? color = null)
+    {
+        var b = IconBtn(GBack, Main.Back, "Retour", 16, color ?? Accent);
         b.HorizontalAlignment = HorizontalAlignment.Left;
         b.Margin = new Thickness(-8, 0, 0, 6);
         return b;
@@ -36,7 +48,7 @@ public static class Pages
 
     static TextBlock Section(string text)
     {
-        var t = T(text, 20, Text, FontWeights.Bold);
+        var t = H(text, 20);
         t.Margin = new Thickness(0, 22, 0, 10);
         return t;
     }
@@ -44,7 +56,7 @@ public static class Pages
     public static FrameworkElement AlbumTile(string title, string? subtitle, string? art, string? quality, Action onClick, double size = 170)
     {
         var sp = new StackPanel { Width = size };
-        sp.Children.Add(Img(art, size, 8));
+        sp.Children.Add(Cover(art, size, 8));
         var t = T(title, 13, QualityBrush(quality), FontWeights.SemiBold);
         t.Margin = new Thickness(0, 6, 0, 0);
         sp.Children.Add(t);
@@ -144,8 +156,7 @@ public static class Pages
     public static async Task<UIElement> Home()
     {
         var body = PageBody();
-        body.Children.Add(T(DateTime.Now.ToString("dddd d MMMM", new System.Globalization.CultureInfo("fr-FR")).ToUpper(), 12, Dim));
-        body.Children.Add(T("Écouter", 34, Text, FontWeights.Bold));
+        body.Children.Add(Banner("Écouter", null, T(DateTime.Now.ToString("dddd d MMMM", new System.Globalization.CultureInfo("fr-FR")).ToUpper(), 12, Look.Current.HeaderSub)));
 
         var recentTask = Api.Recent(30);
         var topTask = Safe(() => Api.Playlist("pl-plus-ecoutes"));
@@ -235,23 +246,13 @@ public static class Pages
     /// <summary>Albums by rows of tiles in a virtualized list, so thousands of albums scroll smoothly.</summary>
     static UIElement AlbumGrid(string title, List<Album> albums, bool back, out Action<List<Album>> update, string? empty = null)
     {
-        var list = new ListBox
-        {
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(24, 0, 24, 24),
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-        };
-        VirtualizingPanel.SetIsVirtualizing(list, true);
-        VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
-        ScrollViewer.SetCanContentScroll(list, true);
-        list.ItemContainerStyle = PlainItem();
+        var list = VirtualList();
         var lastPer = 0;
         void Fill()
         {
-            var header = Header(title, $"{albums.Count} albums", back);
-            ((FrameworkElement)header).Margin = new Thickness(8, 24, 0, 12);
             list.Items.Clear();
-            list.Items.Add(header);
-            if (albums.Count == 0 && empty != null) list.Items.Add(T(empty, 14, Dim));
+            list.Items.Add(ListHeader(title, $"{albums.Count} albums", back));
+            if (albums.Count == 0 && empty != null) list.Items.Add(new Border { Padding = new Thickness(32, 0, 32, 0), Child = T(empty, 14, Dim) });
             var per = Math.Max(1, (int)((list.ActualWidth - 60) / 190));
             for (var i = 0; i < albums.Count; i += per)
             {
@@ -259,7 +260,7 @@ public static class Pages
                 var chunk = albums.GetRange(i, Math.Min(per, albums.Count - i));
                 list.Items.Add(new LazyRow(() =>
                 {
-                    var row = new StackPanel { Orientation = Orientation.Horizontal };
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(26, 0, 0, 0) };
                     foreach (var a in chunk)
                         row.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id))));
                     return row;
@@ -293,21 +294,16 @@ public static class Pages
 
     public static async Task<UIElement> Artists()
     {
-        var list = new ListBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(24, 0, 24, 24) };
-        VirtualizingPanel.SetIsVirtualizing(list, true);
-        VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
-        list.ItemContainerStyle = PlainItem();
+        var list = VirtualList();
         void Fill(List<Artist> all)
         {
             var artists = all.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             list.Items.Clear();
-            var header = (FrameworkElement)Header("Artistes", $"{artists.Count} artistes", back: false);
-            header.Margin = new Thickness(8, 24, 0, 12);
-            list.Items.Add(header);
+            list.Items.Add(ListHeader("Artistes", $"{artists.Count} artistes"));
             foreach (var a in artists)
                 list.Items.Add(new LazyRow(() => Clickable(
                     Columns((T(a.Name, 15), Star), (T(a.AlbumCount > 0 ? $"{a.AlbumCount} albums" : "", 12, Dim), Auto)),
-                    () => Main.Navigate(() => Artist(a.Id)), 6, new Thickness(10, 9, 10, 9)), 38));
+                    () => Main.Navigate(() => Artist(a.Id)), 6, new Thickness(10, 9, 10, 9)), 38) { Margin = new Thickness(24, 0, 24, 0) });
         }
         Fill(await LocalCache.Load("artists", Api.Artists, Fill));
         return list;
@@ -362,10 +358,10 @@ public static class Pages
         body.Children.Add(BackButton());
         var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
         head.Children.Add(T(p.Smart ? "PLAYLIST INTELLIGENTE" : "PLAYLIST", 12, Dim, FontWeights.SemiBold));
-        head.Children.Add(T(p.Name, 30, Text, FontWeights.Bold));
+        head.Children.Add(H(p.Name, 30));
         head.Children.Add(T($"{tracks.Count} titres · {Time(p.Duration)}", 14, Dim));
         head.Children.Add(PlayButtons(tracks, p.Name));
-        body.Children.Add(Columns((Img(Api.CoverUrl(p.Id, 500), 200, 10), Auto), (head, Star)));
+        body.Children.Add(Columns((Cover(Api.CoverUrl(p.Id, 500), 200, 10), Auto), (head, Star)));
         body.Children.Add(new Border { Height = 12 });
         body.Children.Add(Tracks(tracks));
         return Scroll(body);
@@ -379,7 +375,7 @@ public static class Pages
         var body = PageBody();
         body.Children.Add(BackButton());
         var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
-        head.Children.Add(T(a.Name, 30, QualityBrush(a.Quality), FontWeights.Bold, wrap: true));
+        head.Children.Add(H(a.Name, 30, wrap: true));
         var artist = T(a.Artist, 18, Accent, FontWeights.SemiBold);
         artist.Cursor = Cursors.Hand;
         artist.MouseLeftButtonUp += (_, _) => Main.Navigate(() => Artist(a.ArtistId));
@@ -403,7 +399,7 @@ public static class Pages
         meta.Children.Add(heartBtn);
         head.Children.Add(meta);
         head.Children.Add(PlayButtons(tracks, a.Name));
-        body.Children.Add(Columns((Img(Api.CoverUrl(a.Id, 600), 220, 10), Auto), (head, Star)));
+        body.Children.Add(Columns((Cover(Api.CoverUrl(a.Id, 600), 220, 10), Auto), (head, Star)));
         body.Children.Add(new Border { Height = 12 });
         // An album plays in order: numbers instead of covers
         body.Children.Add(Tracks(tracks, true, a.Song.Select(s => s.Track).ToList()));
@@ -427,7 +423,7 @@ public static class Pages
             }, 90),
         });
         var name = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 0, 0, 14) };
-        name.Children.Add(T(a.Name, 40, Text, FontWeights.Bold));
+        name.Children.Add(H(a.Name, 40));
         name.Children.Add(T($"{a.Album.Count} albums", 14, Dim));
         top.Children.Add(name);
         var back = BackButton();
@@ -522,7 +518,7 @@ public static class Pages
         body.Children.Add(BackButton());
         var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
         head.Children.Add(T("APPLE MUSIC", 12, Dim, FontWeights.SemiBold));
-        head.Children.Add(T(a.Name, 30, Text, FontWeights.Bold, wrap: true));
+        head.Children.Add(H(a.Name, 30, wrap: true));
         var artistName = T(a.ArtistName, 18, Accent, FontWeights.SemiBold);
         head.Children.Add(a.ArtistId != null ? Clickable(artistName, () => Main.Navigate(() => CatalogArtist(a.ArtistId)), 6, new Thickness(0)) : artistName);
         head.Children.Add(T(string.Join(" · ", new[] { a.Year, $"{tracks.Count} titres" }.Where(x => !string.IsNullOrEmpty(x))), 14, Dim));
@@ -622,7 +618,7 @@ public static class Pages
         body.Children.Add(BackButton());
         var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
         head.Children.Add(T("PLAYLIST APPLE MUSIC", 12, Dim, FontWeights.SemiBold));
-        head.Children.Add(T(p.Name, 30, Text, FontWeights.Bold, wrap: true));
+        head.Children.Add(H(p.Name, 30, wrap: true));
         head.Children.Add(T(p.CuratorName, 18, Accent, FontWeights.SemiBold));
         head.Children.Add(T($"{tracks.Count} titres", 14, Dim));
         if (p.Description.Length > 0) head.Children.Add(T(p.Description, 13, Dim, wrap: true));
@@ -647,7 +643,7 @@ public static class Pages
         body.Children.Add(BackButton());
         var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
         head.Children.Add(T("ARTISTE · APPLE MUSIC", 12, Dim, FontWeights.SemiBold));
-        head.Children.Add(T(p.Artist?.Name ?? "", 34, Text, FontWeights.Bold, wrap: true));
+        head.Children.Add(H(p.Artist?.Name ?? "", 34, wrap: true));
         var top = await topTask ?? new List<CatalogSong>();
         _ = Safe(async () => { await Api.CatalogPrepare(top); return ""; });
         if (top.Count > 0) head.Children.Add(PlayButtons(top.Select(x => x.ToTrack()).ToList()));

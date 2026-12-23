@@ -165,6 +165,40 @@ final class Api: ObservableObject {
         _ = try? await subsonic("scrobble", [("id", id), ("submission", "true")])
     }
 
+    // ---- theme shared with the phone and the PC, clips ----
+
+    private func check(_ res: URLResponse) throws {
+        let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 404 { throw ApiError(message: "Le serveur Sillon n'est pas à jour") }
+        if code != 200 { throw ApiError(message: "Le serveur répond \(code)") }
+    }
+
+    /// "" when no theme was picked yet
+    func look() async throws -> String {
+        struct Answer: Decodable { let theme: String }
+        var req = URLRequest(url: url("/api/look"))
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, res) = try await session.data(for: req)
+        try check(res)
+        return try JSONDecoder().decode(Answer.self, from: data).theme
+    }
+
+    func setLook(_ theme: String) async throws {
+        var req = URLRequest(url: url("/api/look"))
+        req.httpMethod = "PUT"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(["theme": theme])
+        let (_, res) = try await session.data(for: req)
+        try check(res)
+    }
+
+    func clips() async throws -> [Clip] {
+        struct List: Decodable { let clips: [Clip]? }
+        let (data, res) = try await session.data(from: url("/api/clips"))
+        try check(res)
+        return try JSONDecoder().decode(List.self, from: data).clips ?? []
+    }
+
     // ---- Dolby Atmos ----
 
     /// Why the Atmos list is empty (server not updated, still reading the folder...).

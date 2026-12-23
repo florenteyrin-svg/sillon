@@ -129,7 +129,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
     // Each time the app comes back to the screen: take over where another device stopped
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
-        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_START) ctx.checkResume() }
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_START) { ctx.checkResume(); scope.launch { Themes.sync(ctx) } } }
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }

@@ -70,8 +70,25 @@ final class Player: ObservableObject {
         reloadNext()
     }
 
+    /// A clip is on screen: the remote's keys are for it, not for the music.
+    private var clipOpen = false
+
+    /// Pauses the music for a clip; says whether it was playing.
+    func beginClip() -> Bool {
+        let was = player.timeControlStatus != .paused
+        clipOpen = true
+        player.pause()
+        return was
+    }
+
+    func endClip(resume: Bool) {
+        clipOpen = false
+        if resume { player.play() }
+        updateNowPlaying()
+    }
+
     func toggle() {
-        guard current != nil else { return }
+        guard current != nil, !clipOpen else { return }
         if player.timeControlStatus == .paused {
             if player.currentItem == nil { start(at: index) } else { player.play() }
         } else {
@@ -238,11 +255,11 @@ final class Player: ObservableObject {
 
     private func setUpRemote() {
         let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.player.play() }; return .success }
+        c.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { if self?.clipOpen == false { self?.player.play() } }; return .success }
         c.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.player.pause() }; return .success }
         c.togglePlayPauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.toggle() }; return .success }
-        c.nextTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.next() }; return .success }
-        c.previousTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.previous() }; return .success }
+        c.nextTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { if self?.clipOpen == false { self?.next() } }; return .success }
+        c.previousTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { if self?.clipOpen == false { self?.previous() } }; return .success }
         c.changePlaybackPositionCommand.addTarget { [weak self] e in
             guard let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             MainActor.assumeIsolated { self?.seek(to: e.positionTime) }

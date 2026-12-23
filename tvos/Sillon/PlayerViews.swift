@@ -3,9 +3,11 @@ import SwiftUI
 
 struct AtmosView: View {
     @EnvironmentObject var api: Api
+    @Environment(\.look) private var look
 
     var body: some View {
         ScrollView {
+            Banner("Dolby Atmos")
             if api.atmosAlbums.isEmpty {
                 VStack(spacing: 20) {
                     Image(systemName: "hifispeaker.2").font(.system(size: 80)).foregroundStyle(.secondary)
@@ -17,12 +19,14 @@ struct AtmosView: View {
                     }
                     if api.atmosIndexing { ProgressView().padding(.top, 10) }
                 }
-                .padding(.top, 200)
+                .padding(.top, 60)
+                .foregroundStyle(look.text, look.dim)
                 .frame(maxWidth: .infinity)
             } else {
                 TileGrid(items: api.atmosAlbums) { AtmosTile(album: $0) }
             }
         }
+        .scrollClipDisabled()
         .task {
             await api.loadAtmos()
             // While the server reads the folder, the list fills in by itself
@@ -53,6 +57,7 @@ struct AtmosAlbumView: View {
                             PlayButtons(tracks: tracks)
                             if let lib = album.libraryId {
                                 NavigationLink(value: Route.album(lib)) { Label("Version Lossless", systemImage: "opticaldisc") }
+                                    .buttonStyle(PillStyle())
                             }
                         }
                     }
@@ -73,75 +78,101 @@ struct AtmosAlbumView: View {
     }
 }
 
+/// The player: the cover, or the object of the song's quality, over the colours of the cover.
 struct NowPlayingView: View {
     @EnvironmentObject var player: Player
-    @EnvironmentObject var api: Api
+    @Environment(\.look) private var look
+    @AppStorage("playerSkin") private var skin = "objet"
 
     var body: some View {
         if let t = player.current {
-            HStack(alignment: .center, spacing: 80) {
-                VStack(spacing: 40) {
-                    CoverImage(url: t.cover.map { replaceSize($0, 1000) }, size: 620)
-                        .shadow(radius: 30)
-                    VStack(spacing: 10) {
-                        ProgressView(value: min(player.position, max(player.duration, 1)), total: max(player.duration, 1))
-                            .tint(t.atmos ? Theme.atmosBlue : Theme.accent)
-                        HStack {
-                            Text(player.position.clock)
-                            Spacer()
-                            Text("-" + max(player.duration - player.position, 0).clock)
-                        }
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                    .frame(width: 620)
-                    HStack(spacing: 50) {
-                        Button { player.previous() } label: { Image(systemName: "backward.fill") }
-                        Button { player.toggle() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill") }
-                        Button { player.next() } label: { Image(systemName: "forward.fill") }
-                    }
-                    .font(.title2)
-                }
-                .focusSection()
-
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(t.title).font(.title2.bold()).lineLimit(2)
-                    Text(t.artist).font(.title3).foregroundStyle(Theme.accent).lineLimit(1)
-                    Text(t.album).foregroundStyle(.secondary).lineLimit(1)
-                    HStack(spacing: 16) {
-                        Badge(quality: t.quality)
-                        OutputInfo(atmos: t.atmos)
-                    }
-                    .padding(.top, 6)
-                    Text("À suivre").font(.headline).padding(.top, 30)
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(Array(player.queue.enumerated()).dropFirst(player.index + 1).prefix(50), id: \.element.id) { i, q in
-                                TrackRow(number: "", title: q.title, subtitle: q.artist, duration: q.duration) { player.jump(to: i) }
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .focusSection()
-            }
-            .padding(80)
-            .background {
-                AsyncImage(url: t.cover) { img in img.resizable().aspectRatio(contentMode: .fill) } placeholder: { Color.black }
-                    .blur(radius: 80).opacity(0.45).ignoresSafeArea()
-            }
+            full(t)
+                .environment(\.look, look.onCover)
+                .environment(\.colorScheme, .dark)
         } else {
             VStack(spacing: 20) {
-                Image(systemName: "music.note").font(.system(size: 80)).foregroundStyle(.secondary)
-                Text("Rien en lecture").font(.title3)
+                Image(systemName: "music.note").font(.system(size: 80)).foregroundStyle(.white.opacity(0.6))
+                Text("Rien en lecture").font(.title3).foregroundStyle(.white)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black.ignoresSafeArea())
         }
     }
 
-    private func replaceSize(_ u: URL, _ size: Int) -> URL {
-        guard var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return u }
-        c.queryItems = c.queryItems?.map { $0.name == "size" ? URLQueryItem(name: "size", value: String(size)) : $0 }
-        return c.url ?? u
+    private func full(_ t: Track) -> some View {
+        let total = max(player.duration, 1)
+        let progress = min(max(player.position / total, 0), 1)
+        return HStack(alignment: .center, spacing: 70) {
+            VStack(spacing: 34) {
+                if skin == "objet" {
+                    SpinObject(track: big(t), progress: progress, playing: player.isPlaying)
+                } else {
+                    CoverImage(url: big(t).cover, size: 600).shadow(color: .black.opacity(0.5), radius: 30, y: 12)
+                        .frame(width: 660)
+                }
+                VStack(spacing: 10) {
+                    Capsule().fill(.white.opacity(0.25)).frame(width: 640, height: 8)
+                        .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: max(8, 640 * progress)) }
+                    HStack {
+                        Text(player.position.clock)
+                        Spacer()
+                        Text("-" + max(player.duration - player.position, 0).clock)
+                    }
+                    .font(.caption).foregroundStyle(.white.opacity(0.72)).monospacedDigit()
+                }
+                .frame(width: 640)
+                HStack(spacing: 24) {
+                    Button { player.previous() } label: { Image(systemName: "backward.fill") }
+                    Button { player.toggle() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill") }
+                    Button { player.next() } label: { Image(systemName: "forward.fill") }
+                    Button { skin = skin == "objet" ? "original" : "objet" } label: {
+                        Text(skin == "objet" ? "Voir la pochette" : "Voir l'objet").font(.callout)
+                    }
+                }
+                .buttonStyle(PillStyle())
+            }
+            .focusSection()
+
+            VStack(alignment: .leading, spacing: 14) {
+                Text(look.upper ? t.title.uppercased() : t.title).font(look.title(54)).foregroundStyle(.white).lineLimit(2)
+                Text(t.artist).font(.title3).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                Text(t.album).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                HStack(spacing: 24) {
+                    Badge(quality: t.quality)
+                    OutputInfo(atmos: t.atmos)
+                }
+                .padding(.top, 6)
+                Text("À suivre").font(.headline).foregroundStyle(.white).padding(.top, 26)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(player.queue.enumerated()).dropFirst(player.index + 1).prefix(50), id: \.element.id) { i, q in
+                            TrackRow(number: "", title: q.title, subtitle: q.artist, duration: q.duration) { player.jump(to: i) }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .focusSection()
+        }
+        .padding(.horizontal, 60)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                Color.black
+                AsyncImage(url: t.cover) { img in img.resizable().aspectRatio(contentMode: .fill) } placeholder: { Color.black }
+                    .blur(radius: 90)
+                Color.black.opacity(0.5)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// The same song with a larger cover.
+    private func big(_ t: Track) -> Track {
+        guard let u = t.cover, var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return t }
+        c.queryItems = c.queryItems?.map { $0.name == "size" ? URLQueryItem(name: "size", value: "1000") : $0 }
+        return Track(id: t.id, songId: t.songId, title: t.title, artist: t.artist, album: t.album, cover: c.url ?? u, url: t.url,
+                     fallback: t.fallback, duration: t.duration, atmos: t.atmos, quality: t.quality)
     }
 }
 
@@ -173,9 +204,24 @@ struct OutputInfo: View {
 struct SettingsView: View {
     @EnvironmentObject var api: Api
     @EnvironmentObject var player: Player
+    @EnvironmentObject var looks: Looks
+    @AppStorage("playerSkin") private var skin = "objet"
 
     var body: some View {
+        VStack(spacing: 0) {
+            Banner("Réglages")
+            list
+        }
+    }
+
+    private var list: some View {
         List {
+            Section("Apparence") {
+                NavigationLink(value: Route.themes) { LabeledContent("Thème", value: looks.current.name) }
+                Button { skin = skin == "objet" ? "original" : "objet" } label: {
+                    LabeledContent("Lecteur", value: skin == "objet" ? "Objet (vinyle, CD, cassette)" : "Pochette")
+                }
+            }
             Section("Compte") {
                 LabeledContent("Serveur", value: api.server)
                 LabeledContent("Utilisateur", value: api.user)

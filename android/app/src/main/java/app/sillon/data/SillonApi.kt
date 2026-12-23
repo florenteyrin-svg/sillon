@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.Credentials
 import okhttp3.HttpUrl
@@ -207,6 +208,12 @@ class SillonApi(private val settings: Settings) {
     suspend fun reportCrash(text: String) {
         api("POST", "/api/client-log", buildJsonObject { put("kind", "crash"); put("text", text) })
     }
+
+    /** The theme shared by all the user's apps, "" when none was picked yet. */
+    suspend fun look(): String =
+        json.parseToJsonElement(api("GET", "/api/look")).jsonObject["theme"]?.jsonPrimitive?.content.orEmpty()
+
+    suspend fun setLook(theme: String) { api("PUT", "/api/look", buildJsonObject { put("theme", theme) }) }
 
     /** Changes the account's password (the current one is asked again). */
     suspend fun changePassword(current: String, new: String) {

@@ -1,8 +1,6 @@
 import SwiftUI
 
 enum Theme {
-    static let accent = Color(red: 0.898, green: 0.137, blue: 0.247)
-    static let gold = Color(red: 0.949, green: 0.757, blue: 0.306)
     static let atmosBlue = Color(red: 0.357, green: 0.553, blue: 0.937)
     static let tile: CGFloat = 260
 }
@@ -10,6 +8,7 @@ enum Theme {
 struct CoverImage: View {
     let url: URL?
     var size: CGFloat = Theme.tile
+    @Environment(\.look) private var look
 
     var body: some View {
         AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
@@ -17,34 +16,46 @@ struct CoverImage: View {
                 img.resizable().aspectRatio(contentMode: .fill)
             } else {
                 ZStack {
-                    Color.white.opacity(0.08)
-                    Image(systemName: "music.note").font(.system(size: size / 4)).foregroundStyle(.secondary)
+                    look.card
+                    Image(systemName: "music.note").font(.system(size: size / 4)).foregroundStyle(look.dim)
                 }
             }
         }
         .frame(width: size, height: size)
         .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(shape)
+        .overlay { if let ring = look.ring { shape.strokeBorder(ring, lineWidth: look.ringWidth) } }
+        .background { if let shadow = look.hardShadow { Rectangle().fill(shadow).offset(x: 8, y: 8) } }
+    }
+
+    private var shape: RoundedRectangle {
+        // the corner follows the size of the cover, round covers stay round
+        RoundedRectangle(cornerRadius: min(look.radius * max(1, min(size / Theme.tile, 1.5)), size / 2), style: look.radius >= 1000 ? .circular : .continuous)
     }
 }
 
-/// "Dolby Atmos" / "Hi-Res" label.
+/// The discreet quality line, the same as on the phone and the PC: thin icon and small dimmed capitals.
 struct Badge: View {
     let quality: String?
-    var body: some View {
+    @Environment(\.look) private var look
+
+    private var label: (String, String)? {
         switch quality {
-        case "atmos":
-            Label("Dolby Atmos", systemImage: "hifispeaker.2.fill")
-                .font(.caption2.bold()).padding(.horizontal, 10).padding(.vertical, 4)
-                .background(Theme.atmosBlue.opacity(0.85), in: Capsule())
-        case "hires":
-            Text("Hi-Res Lossless").font(.caption2.bold()).padding(.horizontal, 10).padding(.vertical, 4)
-                .foregroundStyle(.black).background(Theme.gold, in: Capsule())
-        case "cd":
-            Text("Lossless").font(.caption2.bold()).padding(.horizontal, 10).padding(.vertical, 4)
-                .background(.white.opacity(0.18), in: Capsule())
-        default:
-            EmptyView()
+        case "atmos": ("DOLBY ATMOS", "hifispeaker.2")
+        case "hires": ("HI-RES", "waveform")
+        case "cd": ("LOSSLESS", "opticaldisc")
+        case "lossy": ("STANDARD", "chart.bar")
+        default: nil
+        }
+    }
+
+    var body: some View {
+        if let (text, icon) = label {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                Text(text).tracking(1.5)
+            }
+            .font(.system(size: 18, weight: .semibold)).foregroundStyle(look.dim.opacity(0.85)).lineLimit(1)
         }
     }
 }
@@ -55,19 +66,22 @@ struct Tile: View {
     let title: String
     let subtitle: String?
     var atmos = false
+    var quality: String? = nil
+    @Environment(\.look) private var look
 
     var body: some View {
         NavigationLink(value: route) {
             VStack(alignment: .leading, spacing: 10) {
                 CoverImage(url: cover)
-                    .overlay(alignment: .topTrailing) {
+                    .overlay(alignment: look.radius >= 1000 ? .top : .topTrailing) {
                         if atmos {
-                            Image(systemName: "hifispeaker.2.fill").font(.caption)
+                            Image(systemName: "hifispeaker.2.fill").font(.caption).foregroundStyle(.white)
                                 .padding(8).background(Theme.atmosBlue, in: Circle()).padding(8)
                         }
                     }
-                Text(title).font(.callout).lineLimit(1)
-                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                Text(title).font(.callout).foregroundStyle(look.text).lineLimit(1)
+                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(look.dim).lineLimit(1) }
+                Badge(quality: quality)
             }
             .frame(width: Theme.tile)
         }
@@ -80,7 +94,7 @@ struct AlbumTile: View {
     let album: Album
     var body: some View {
         Tile(route: .album(album.id), cover: api.cover(album.id, size: 400), title: album.name, subtitle: album.artist,
-             atmos: api.atmosByLibrary[album.id] != nil)
+             atmos: api.atmosByLibrary[album.id] != nil, quality: album.quality)
     }
 }
 
@@ -88,7 +102,7 @@ struct AtmosTile: View {
     @EnvironmentObject var api: Api
     let album: AtmosAlbum
     var body: some View {
-        Tile(route: .atmosAlbum(album.id), cover: api.atmosCover(album.id, size: 400), title: album.name, subtitle: album.artist, atmos: true)
+        Tile(route: .atmosAlbum(album.id), cover: api.atmosCover(album.id, size: 400), title: album.name, subtitle: album.artist, atmos: true, quality: "atmos")
     }
 }
 
@@ -101,7 +115,7 @@ struct Shelf<Item: Identifiable, Cell: View>: View {
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 20) {
-                Text(title).font(.title3.bold()).padding(.horizontal, 60)
+                SectionTitle(title).padding(.horizontal, 60)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 48) {
                         ForEach(items) { cell($0) }
@@ -137,12 +151,13 @@ struct TrackRow: View {
     let duration: Double
     var playing = false
     let action: () -> Void
+    @Environment(\.look) private var look
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 24) {
                 Group {
-                    if playing { Image(systemName: "speaker.wave.2.fill").foregroundStyle(Theme.accent) }
+                    if playing { Image(systemName: "speaker.wave.2.fill").foregroundStyle(look.accent) }
                     else { Text(number).foregroundStyle(.secondary) }
                 }
                 .frame(width: 60, alignment: .trailing)
@@ -153,8 +168,8 @@ struct TrackRow: View {
                 Spacer()
                 Text(duration.clock).foregroundStyle(.secondary).monospacedDigit()
             }
-            .padding(.vertical, 6)
         }
+        .buttonStyle(RowStyle())
     }
 }
 
@@ -208,9 +223,9 @@ struct PlayButtons: View {
                 } label: {
                     Label("Dolby Atmos", systemImage: "hifispeaker.2.fill")
                 }
-                .tint(Theme.atmosBlue)
             }
         }
+        .buttonStyle(PillStyle())
     }
 
     private func start(_ list: [Track], shuffle: Bool) {
@@ -228,15 +243,16 @@ struct Header<Buttons: View>: View {
     let info: String
     let quality: String?
     @ViewBuilder let buttons: Buttons
+    @Environment(\.look) private var look
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 50) {
             CoverImage(url: cover, size: 400)
             VStack(alignment: .leading, spacing: 14) {
-                Text(title).font(.title2.bold()).lineLimit(2)
-                if let subtitle { Text(subtitle).font(.title3).foregroundStyle(Theme.accent).lineLimit(1) }
+                Text(look.upper ? title.uppercased() : title).font(look.title(56)).foregroundStyle(look.text).lineLimit(2)
+                if let subtitle { Text(subtitle).font(.title3).foregroundStyle(look.accent).lineLimit(1) }
                 HStack(spacing: 16) {
-                    Text(info).font(.callout).foregroundStyle(.secondary)
+                    Text(info).font(.callout).foregroundStyle(look.dim)
                     Badge(quality: quality)
                 }
                 buttons.padding(.top, 20)

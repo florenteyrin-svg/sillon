@@ -524,7 +524,7 @@ fun SettingsScreen() {
             }
             run {
                 var pick by remember { mutableStateOf(false) }
-                if (pick) ThemePickerDialog(ctx.app.settings) { pick = false }
+                if (pick) ThemePickerDialog(ctx) { pick = false }
                 NavRow("Thème : " + Themes.byId(Themes.id.value).name) { pick = true }
             }
             run {

@@ -7,17 +7,17 @@ using System.Windows.Media.Imaging;
 
 namespace Sillon;
 
-/// <summary>Small helpers to build the screens in code (dark theme, like the phone app).</summary>
+/// <summary>Small helpers to build the screens in code (the colours and fonts come from the theme, <see cref="Look"/>).</summary>
 public static class Ui
 {
-    public static readonly Brush Bg = Hex("#121216");
-    public static readonly Brush Side = Hex("#18181D");
-    public static readonly Brush Card = Hex("#202027");
-    public static readonly Brush CardHover = Hex("#2A2A33");
-    public static readonly Brush Text = Hex("#F2F2F5");
-    public static readonly Brush Dim = Hex("#9A9AA5");
-    public static readonly Brush Accent = Hex("#FA2D48");
-    public static readonly Brush Gold = Hex("#F2C14E");
+    // The colours of the current theme (Look.cs)
+    public static Brush Bg => Look.Current.Bg;
+    public static Brush Card => Look.Current.Card;
+    public static Brush CardHover => Look.Current.Hover;
+    public static Brush Text => Look.Current.Text;
+    public static Brush Dim => Look.Current.Dim;
+    public static Brush Accent => Look.Current.Accent;
+    public static Brush OnAccent => Look.Current.OnAccent;
     public static readonly Brush Error = Hex("#FF6B7F");
     public static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
@@ -69,6 +69,42 @@ public static class Ui
         TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
     };
 
+    public static string Up(string s, bool upper) => upper ? s.ToUpper(new System.Globalization.CultureInfo("fr-FR")) : s;
+
+    /// <summary>A title in the theme's lettering: 28 and more for a page, less for a section.</summary>
+    public static TextBlock H(string text, double size, Brush? color = null, bool wrap = false)
+    {
+        var l = Look.Current;
+        var page = size >= 28;
+        var font = page ? l.Title : l.SectionFont;
+        var t = T(Up(text, page ? l.Upper : l.SectionUpper), size, color ?? (page ? Text : l.SectionInk), font == null ? FontWeights.Bold : FontWeights.Normal, wrap);
+        if (font == null) return t;
+        t.FontFamily = font;
+        t.FontSize = size * (page || l.SectionFont == l.Title ? l.TitleScale : 0.9);
+        if (page && l.Glow is { } glow && !wrap) t.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = glow, BlurRadius = 18, ShadowDepth = 0, Opacity = 0.9 };
+        if (!page && l.SectionChip != null && color == null) { t.Background = l.SectionChip; t.Padding = new Thickness(10, 5, 10, 3); t.HorizontalAlignment = HorizontalAlignment.Left; }
+        return t;
+    }
+
+    /// <summary>The big title of a page on its decorated band, which fills the page's margins (32, 24).</summary>
+    public static FrameworkElement Banner(string title, string? subtitle = null, FrameworkElement? above = null, bool fill = true)
+    {
+        var l = Look.Current;
+        var sp = new StackPanel();
+        if (above != null) sp.Children.Add(above);
+        var t = H(title, l.IsClassic ? 30 : 34, l.HeaderInk);
+        t.HorizontalAlignment = HorizontalAlignment.Left;
+        if (l.Id == "disquaire") sp.Children.Add(new Border { Child = t, BorderBrush = l.HeaderInk, BorderThickness = new Thickness(3), Padding = new Thickness(12, 8, 12, 2), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 8), RenderTransformOrigin = new Point(0, 0.5), RenderTransform = new RotateTransform(-2) });
+        else sp.Children.Add(t);
+        if (subtitle != null) sp.Children.Add(T(subtitle, 14, l.HeaderSub));
+        if (l.Header == null) { sp.Margin = fill ? new Thickness(0, 0, 0, 18) : new Thickness(32, 24, 32, 12); return sp; }
+        sp.Margin = new Thickness(32, 26, 32, 26);
+        var g = new Grid { Margin = fill ? new Thickness(-32, -24, -32, 20) : new Thickness(0, 0, 0, 16) };
+        g.Children.Add(new HeaderArt(l));
+        g.Children.Add(sp);
+        return g;
+    }
+
     public static TextBlock Icon(string glyph, double size = 16, Brush? color = null) => new()
     {
         Text = glyph, FontFamily = Icons, FontSize = size, Foreground = color ?? Text,
@@ -91,6 +127,21 @@ public static class Ui
         SetSource(img, url, (int)(size * 1.5));
         img.Clip = new RectangleGeometry(new Rect(0, 0, size, size), radius, radius);
         return img;
+    }
+
+    /// <summary>A cover in the shape of the theme: square, rounded, round with a chrome ring, with its hard shadow...</summary>
+    public static FrameworkElement Cover(string? url, double size, double radius = 8)
+    {
+        var l = Look.Current;
+        if (l.IsClassic) return Img(url, size, radius);
+        var r = Math.Min(l.Radius * Math.Max(size / 170, 0.6), size / 2);
+        var img = Img(url, size, r);
+        if (l.Ring == null && l.HardShadow == null) return img;
+        var g = new Grid { Width = size, Height = size };
+        if (l.HardShadow != null) g.Children.Add(new Border { Background = l.HardShadow, Margin = new Thickness(5, 5, -5, -5) });
+        g.Children.Add(img);
+        if (l.Ring != null) g.Children.Add(new Border { BorderBrush = l.Ring, BorderThickness = new Thickness(l.RingWidth), CornerRadius = new CornerRadius(r) });
+        return g;
     }
 
     public static void SetSource(Image img, string? url, int decode = 300)
@@ -138,8 +189,8 @@ public static class Ui
     public static Button Pill(string text, Action onClick, bool primary = false, string? glyph = null)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
-        if (glyph != null) { var i = Icon(glyph, 14, primary ? Brushes.White : Accent); i.Margin = new Thickness(0, 0, 8, 0); sp.Children.Add(i); }
-        sp.Children.Add(T(text, 14, primary ? Brushes.White : Accent, FontWeights.SemiBold));
+        if (glyph != null) { var i = Icon(glyph, 14, primary ? OnAccent : Accent); i.Margin = new Thickness(0, 0, 8, 0); sp.Children.Add(i); }
+        sp.Children.Add(T(text, 14, primary ? OnAccent : Accent, FontWeights.SemiBold));
         var b = Btn(sp, onClick, null, 0, primary ? Accent : Card, 10);
         b.Padding = new Thickness(18, 9, 18, 9);
         return b;

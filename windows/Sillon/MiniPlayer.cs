@@ -14,7 +14,7 @@ public class MiniPlayer : Window
     readonly TextBlock title = T("", 14, Text, FontWeights.SemiBold), artist = T("", 12, Dim);
     readonly TextBlock play = Icon(GPlay, 18);
     readonly TextBlock shuffleGlyph = Icon(GShuffle, 14), repeatGlyph = Icon(GRepeat, 14);
-    readonly ProgressBar progress = new() { Height = 3, Minimum = 0, Maximum = 1, Foreground = Ui.Text, Background = Hex("#33FFFFFF"), BorderThickness = new Thickness(0) };
+    readonly ProgressBar progress = new() { Height = 3, Minimum = 0, Maximum = 1, Foreground = Ui.Text, Background = Look.Current.Track, BorderThickness = new Thickness(0) };
 
     public MiniPlayer(Player player, Action expand)
     {
@@ -42,7 +42,7 @@ public class MiniPlayer : Window
         var side = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         side.Children.Add(IconBtn(GExpand, () => { Close(); expand(); }, "Ouvrir Sillon", 12));
         var g = Columns((art, Auto), (info, Star), (side, Auto));
-        Content = new Border { Background = Hex("#E61C1C22"), CornerRadius = new CornerRadius(16), Padding = new Thickness(12), Child = g, BorderBrush = Hex("#33FFFFFF"), BorderThickness = new Thickness(1) };
+        Content = new Border { Background = Look.Current.IsClassic ? Hex("#E61C1C22") : Card, CornerRadius = new CornerRadius(16), Padding = new Thickness(12), Child = g, BorderBrush = Look.Current.IsClassic ? Hex("#33FFFFFF") : Look.Current.Line, BorderThickness = new Thickness(1) };
         MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
         Refresh();
     }
