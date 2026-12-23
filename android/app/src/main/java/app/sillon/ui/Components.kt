@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -145,7 +146,8 @@ fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? =
 }
 
 @Composable
-fun AlbumTile(title: String, subtitle: String?, artUrl: String?, quality: String? = null, width: Dp? = null, onClick: () -> Unit) {
+fun AlbumTile(title: String, subtitle: String?, artUrl: String?, quality: String? = null, width: Dp? = null,
+    onPlay: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(
         (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -154,6 +156,12 @@ fun AlbumTile(title: String, subtitle: String?, artUrl: String?, quality: String
         Box {
             Artwork(artUrl, Modifier.fillMaxWidth().aspectRatio(1f))
             if (st.priceTag) PriceTag(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 8.dp))
+            // Plays it all without opening it; the finger has more room than the circle
+            if (onPlay != null) Box(Modifier.align(Alignment.BottomEnd).size(48.dp).clip(CircleShape).clickable(onClick = onPlay), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(34.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PlayArrow, "Lire $title", tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,

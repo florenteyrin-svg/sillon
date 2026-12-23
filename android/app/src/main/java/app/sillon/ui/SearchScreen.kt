@@ -64,8 +64,8 @@ fun SearchScreen() {
     val ctx = LocalApp.current
     var query by rememberSaveable { mutableStateOf("") }
     var appleMusic by rememberSaveable { mutableStateOf(false) }
-    var library by remember { mutableStateOf<SillonApi.LibrarySearch?>(null) }
-    var catalog by remember { mutableStateOf<CatalogSearch?>(null) }
+    var library by kept<SillonApi.LibrarySearch>("library")
+    var catalog by kept<CatalogSearch>("catalog")
     var error by remember { mutableStateOf<String?>(null) }
     // The Apple Music tab's home before typing: kept while the app runs (the server keeps it an hour too)
     var discover by remember { mutableStateOf(discoverCache) }
@@ -145,7 +145,7 @@ fun SearchScreen() {
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(cat.albums.take(12), key = { it.id }) { a ->
-                            AlbumTile(a.name, a.artistLine, appleArtwork(a.artworkTemplate, 300), width = 140.dp) {
+                            AlbumTile(a.name, a.artistLine, appleArtwork(a.artworkTemplate, 300), width = 140.dp, onPlay = { ctx.playCatalogAlbum(a) }) {
                                 if (a.inLibrary && a.libraryId != null) ctx.openAlbum(a.libraryId) else ctx.openCatalogAlbum(a.id)
                             }
                         }
@@ -180,13 +180,12 @@ fun SearchScreen() {
 @Composable
 fun CatalogAlbumScreen(id: String) {
     val ctx = LocalApp.current
-    var album by remember { mutableStateOf<CatalogAlbum?>(null) }
+    var album by kept<CatalogAlbum>("album")
     LaunchedEffect(id) { runCatching { ctx.api.catalogAlbum(id) }.onSuccess { album = it }.onFailure { ctx.toast.value = it.message } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { BackBar("Apple Music") }
         val a = album ?: run { item { Message("Chargement…") }; return@LazyColumn }
-        val songs = a.tracks.map { it.copy(albumId = it.albumId ?: a.id, albumName = it.albumName.ifEmpty { a.name },
-            artworkTemplate = it.artworkTemplate ?: a.artworkTemplate) }
+        val songs = a.songs
         item { LaunchedEffect(a.id) { runCatching { ctx.api.catalogPrepare(songs) } } }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -245,14 +244,15 @@ fun CatalogAlbumScreen(id: String) {
 @Composable
 fun CatalogArtistScreen(id: String) {
     val ctx = LocalApp.current
-    var page by remember(id) { mutableStateOf<CatalogArtistPage?>(null) }
-    var top by remember(id) { mutableStateOf<List<CatalogSong>>(emptyList()) }
-    var allTop by remember(id) { mutableStateOf(false) }
+    var page by kept<CatalogArtistPage>("page")
+    var topKept by kept<List<CatalogSong>>("top")
+    val top = topKept.orEmpty()
+    var allTop by rememberSaveable(id) { mutableStateOf(false) }
     LaunchedEffect(id) {
         runCatching { ctx.api.catalogArtist(id) }.onSuccess { page = it }.onFailure { ctx.toast.value = "Apple Music : ${it.message}" }
     }
     LaunchedEffect(id) {
-        runCatching { ctx.api.catalogArtistTop(id) }.onSuccess { top = it; runCatching { ctx.api.catalogPrepare(it) } }
+        runCatching { ctx.api.catalogArtistTop(id) }.onSuccess { topKept = it; runCatching { ctx.api.catalogPrepare(it) } }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         val p = page ?: run { item { BackBar("Apple Music"); Message("Chargement…") }; return@LazyColumn }
@@ -284,7 +284,7 @@ fun CatalogArtistScreen(id: String) {
                 SectionTitle(title)
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(list, key = { "$title-" + it.id }) { a ->
-                        AlbumTile(a.name, a.year, appleArtwork(a.artworkTemplate, 300), width = 150.dp) {
+                        AlbumTile(a.name, a.year, appleArtwork(a.artworkTemplate, 300), width = 150.dp, onPlay = { ctx.playCatalogAlbum(a) }) {
                             if (a.inLibrary && a.libraryId != null) ctx.openAlbum(a.libraryId) else ctx.openCatalogAlbum(a.id)
                         }
                     }
@@ -316,7 +316,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverItems(ctx: Ap
         SectionTitle("Top albums")
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(d.topAlbums, key = { "ta-" + it.id }) { a ->
-                AlbumTile(a.name, a.artistLine, appleArtwork(a.artworkTemplate, 300), width = 150.dp) {
+                AlbumTile(a.name, a.artistLine, appleArtwork(a.artworkTemplate, 300), width = 150.dp, onPlay = { ctx.playCatalogAlbum(a) }) {
                     if (a.inLibrary && a.libraryId != null) ctx.openAlbum(a.libraryId) else ctx.openCatalogAlbum(a.id)
                 }
             }
@@ -330,7 +330,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverItems(ctx: Ap
             SectionTitle(title)
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(list, key = { "$title-" + it.id }) { p ->
-                    AlbumTile(p.name, p.curatorName, appleArtwork(p.artworkTemplate, 300), width = 150.dp) { ctx.openCatalogPlaylist(p.id) }
+                    AlbumTile(p.name, p.curatorName, appleArtwork(p.artworkTemplate, 300), width = 150.dp, onPlay = { ctx.playCatalogPlaylist(p.id) }) { ctx.openCatalogPlaylist(p.id) }
                 }
             }
         }
@@ -341,7 +341,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverItems(ctx: Ap
 @Composable
 fun CatalogPlaylistScreen(id: String) {
     val ctx = LocalApp.current
-    var playlist by remember(id) { mutableStateOf<CatalogPlaylist?>(null) }
+    var playlist by kept<CatalogPlaylist>("playlist")
     LaunchedEffect(id) {
         runCatching { ctx.api.catalogPlaylist(id) }.onSuccess { playlist = it }.onFailure { ctx.toast.value = "Apple Music : ${it.message}" }
     }

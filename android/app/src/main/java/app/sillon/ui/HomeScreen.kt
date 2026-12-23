@@ -152,7 +152,7 @@ fun HomeScreen() {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(pls) {
                         AlbumTile(it.name, if (it.smart) "Intelligente · ${it.songCount} titres" else "${it.songCount} titres",
-                            api.coverUrl(it.id, 300), width = 150.dp) { ctx.openPlaylist(it.id) }
+                            api.coverUrl(it.id, 300), width = 150.dp, onPlay = { ctx.playPlaylist(it.id) }) { ctx.openPlaylist(it.id) }
                     }
                 }
                 Spacer(Modifier.height(18.dp))
@@ -164,7 +164,7 @@ fun HomeScreen() {
             items(albums.chunked(2)) { pair ->
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     pair.forEach { a ->
-                        Box(Modifier.weight(1f)) { AlbumTile(a.name, a.artist, api.coverUrl(a.id, 400), a.quality) { ctx.openAlbum(a.id) } }
+                        Box(Modifier.weight(1f)) { AlbumTile(a.name, a.artist, api.coverUrl(a.id, 400), a.quality, onPlay = { ctx.playAlbum(a.id) }) { ctx.openAlbum(a.id) } }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }

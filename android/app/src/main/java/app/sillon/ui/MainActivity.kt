@@ -129,7 +129,7 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
     // Each time the app comes back to the screen: take over where another device stopped
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
-        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_START) { ctx.checkResume(); scope.launch { Themes.sync(ctx) } } }
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_START) ctx.checkResume() }
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }
@@ -156,9 +156,6 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
     }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalApp provides ctx) {
-        // Sideways the player is hidden: Back is then the albums' own
-        val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        BackHandler(enabled = showPlayer.value && !sideways) { showPlayer.value = false }
         Box(Modifier.fillMaxSize()) {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbar) },
@@ -239,6 +236,9 @@ private fun MainScaffold(app: SillonApp, player: PlayerConnection) {
             }
             // Sideways it is always the albums: the open player waits underneath and comes back upright
             AnimatedVisibility(showPlayer.value && !landscape, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                // Here and not above: the last handler set comes first, so Back closes the player instead of changing
+                // the page behind it
+                BackHandler(enabled = showPlayer.value) { showPlayer.value = false }
                 // The full-screen player keeps its own look whatever the theme
                 SillonTheme(classic = true) { NowPlayingScreen { showPlayer.value = false } }
             }

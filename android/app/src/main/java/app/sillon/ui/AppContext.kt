@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigation.NavHostController
 import app.sillon.SillonApp
+import app.sillon.data.CatalogAlbum
 import app.sillon.data.CatalogSong
 import app.sillon.data.RecentItem
 import app.sillon.data.appleArtwork
@@ -149,6 +150,37 @@ class AppContext(
 
     init { player.toast = { toast.value = it } }
 
+    private var playAsked = 0
+
+    /** The play button on a cover: everything from the first song, without opening the page. The last one asked wins. */
+    private fun playAll(mixable: Boolean, songs: suspend () -> List<QueueTrack>) {
+        val asked = ++playAsked
+        scope.launch {
+            runCatching { songs() }
+                .onSuccess { if (asked == playAsked) { if (it.isEmpty()) toast.value = "Aucun titre à lire" else play(it, mixable = mixable) } }
+                .onFailure { toast.value = "Lecture impossible : ${it.message}" }
+        }
+    }
+
+    fun playAlbum(id: String) = playAll(false) { api.album(id).song.map { it.toQueueTrack() } }
+    fun playPlaylist(id: String) = playAll(true) { api.playlist(id).entry.map { it.toQueueTrack() } }
+
+    fun playCatalogAlbum(a: CatalogAlbum) {
+        if (a.inLibrary && a.libraryId != null) { playAlbum(a.libraryId); return }
+        playCatalogAll { api.catalogAlbum(a.id)?.songs.orEmpty() }
+    }
+
+    fun playCatalogPlaylist(id: String) = playCatalogAll { api.catalogPlaylist(id)?.tracks.orEmpty() }
+
+    private fun playCatalogAll(songs: suspend () -> List<CatalogSong>) {
+        val asked = ++playAsked
+        scope.launch {
+            runCatching { songs() }
+                .onSuccess { if (asked == playAsked) { if (it.isEmpty()) toast.value = "Aucun titre à lire" else playCatalog(it, 0) } }
+                .onFailure { toast.value = "Apple Music : ${it.message}" }
+        }
+    }
+
     fun openCatalogAlbum(id: String) = nav.navigate("catalog-album/$id")
     fun openCatalogArtist(id: String) = nav.navigate("catalog-artist/$id")
     fun openCatalogPlaylist(id: String) = nav.navigate("catalog-playlist/$id")
@@ -204,7 +236,7 @@ val LocalApp = staticCompositionLocalOf<AppContext> { error("no app context") }
 @Composable
 fun <T> cached(key: String, serializer: KSerializer<T>, load: suspend () -> T): MutableState<T?> {
     val ctx = LocalApp.current
-    val state = remember(key) { mutableStateOf<T?>(null) }
+    val state = kept<T>(key)
     LaunchedEffect(key) {
         ctx.app.cache.read(key, serializer)?.let { if (state.value == null) state.value = it }
         runCatching { load() }.onSuccess {
@@ -213,4 +245,16 @@ fun <T> cached(key: String, serializer: KSerializer<T>, load: suspend () -> T): 
         }.onFailure { if (state.value == null) ctx.toast.value = "Serveur injoignable : ${it.message}" }
     }
     return state
+}
+
+/** What a page has loaded, kept as long as the page is in the history: going back finds it full, at the same place. */
+class PageMemory : androidx.lifecycle.ViewModel() {
+    val states = HashMap<String, MutableState<*>>()
+}
+
+@Composable
+fun <T> kept(key: String): MutableState<T?> {
+    val memory = androidx.lifecycle.viewmodel.compose.viewModel { PageMemory() }
+    @Suppress("UNCHECKED_CAST")
+    return remember(key, memory) { memory.states.getOrPut(key) { mutableStateOf<T?>(null) } as MutableState<T?> }
 }

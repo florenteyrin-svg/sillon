@@ -112,6 +112,10 @@ data class CatalogAlbum(
     val isSingle: Boolean = false,
     val hasAtmos: Boolean = false, // Apple has it in Dolby Atmos (a heart also downloads that version)
 ) {
+    /** Its songs, each with what only the album says. */
+    val songs: List<CatalogSong> get() = tracks.map {
+        it.copy(albumId = it.albumId ?: id, albumName = it.albumName.ifEmpty { name }, artworkTemplate = it.artworkTemplate ?: artworkTemplate)
+    }
     val artistLine: String get() = if (hasAtmos) "$artistName · Dolby Atmos" else artistName
 }
 

@@ -114,7 +114,7 @@ fun LibraryScreen() {
         }
         items(newest.orEmpty().chunked(2)) { pair ->
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                pair.forEach { a -> Box(Modifier.weight(1f)) { AlbumTile(a.name, a.artist, ctx.api.coverUrl(a.id, 400), a.quality) { ctx.openAlbum(a.id) } } }
+                pair.forEach { a -> Box(Modifier.weight(1f)) { AlbumTile(a.name, a.artist, ctx.api.coverUrl(a.id, 400), a.quality, onPlay = { ctx.playAlbum(a.id) }) { ctx.openAlbum(a.id) } } }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -139,7 +139,7 @@ fun AlbumsScreen() {
         item { BackBar(); ScreenTitle("Albums", albums?.let { "${it.size} albums" }) }
         items(albums.orEmpty().chunked(2), key = { it.first().id }) { pair ->
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                pair.forEach { a -> Box(Modifier.weight(1f)) { AlbumTile(a.name, a.artist, ctx.api.coverUrl(a.id, 400), a.quality) { ctx.openAlbum(a.id) } } }
+                pair.forEach { a -> Box(Modifier.weight(1f)) { AlbumTile(a.name, a.artist, ctx.api.coverUrl(a.id, 400), a.quality, onPlay = { ctx.playAlbum(a.id) }) { ctx.openAlbum(a.id) } } }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -174,7 +174,8 @@ fun PlaylistsScreen() {
 @Composable
 fun SongsScreen() {
     val ctx = LocalApp.current
-    val songs = remember { mutableStateListOf<Song>() }
+    val held = kept<androidx.compose.runtime.snapshots.SnapshotStateList<Song>>("songs")
+    val songs = remember { held.value ?: mutableStateListOf<Song>().also { held.value = it } }
     var loading by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -262,7 +263,7 @@ fun FavoriteAlbumsScreen() {
         if (albums != null && list.isEmpty()) item { Message("Touche le cœur sur la page d'un album pour l'ajouter ici") }
         items(list.chunked(2)) { pair ->
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                pair.forEach { a -> Box(Modifier.weight(1f)) { AlbumTile(a.name, a.artist, ctx.api.coverUrl(a.id, 400), a.quality) { ctx.openAlbum(a.id) } } }
+                pair.forEach { a -> Box(Modifier.weight(1f)) { AlbumTile(a.name, a.artist, ctx.api.coverUrl(a.id, 400), a.quality, onPlay = { ctx.playAlbum(a.id) }) { ctx.openAlbum(a.id) } } }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -330,10 +331,9 @@ fun ArtistScreen(id: String) {
     val ctx = LocalApp.current
     val artist by cached("artist-$id", Artist.serializer()) { ctx.api.artist(id) }
     // Quietly empty when Apple Music cannot be reached: the page stays the library's
-    val top by androidx.compose.runtime.produceState<List<app.sillon.data.CatalogSong>?>(null, id) {
-        value = runCatching { ctx.api.artistTop(id) }.getOrNull()
-    }
-    var allTop by remember(id) { mutableStateOf(false) }
+    var top by kept<List<app.sillon.data.CatalogSong>>("top-$id")
+    LaunchedEffect(id) { runCatching { ctx.api.artistTop(id) }.onSuccess { top = it } }
+    var allTop by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         val a = artist ?: run { item { BackBar(); Message("Chargement…") }; return@LazyColumn }
         item {
@@ -365,7 +365,7 @@ fun ArtistScreen(id: String) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 pair.forEach { al ->
                     Box(Modifier.weight(1f)) {
-                        AlbumTile(al.name, al.year.takeIf { it > 0 }?.toString(), ctx.api.coverUrl(al.id, 400), al.quality) { ctx.openAlbum(al.id) }
+                        AlbumTile(al.name, al.year.takeIf { it > 0 }?.toString(), ctx.api.coverUrl(al.id, 400), al.quality, onPlay = { ctx.playAlbum(al.id) }) { ctx.openAlbum(al.id) }
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
