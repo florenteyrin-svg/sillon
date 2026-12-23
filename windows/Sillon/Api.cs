@@ -12,6 +12,8 @@ public class ApiException(string message) : Exception(message);
 public class Api(Settings settings)
 {
     public readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(40) };
+    /// <summary>For the few answers that take longer (each call has its own limit).</summary>
+    readonly HttpClient patient = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     string Base => settings.ServerUrl.TrimEnd('/');
 
     // ---- sign-in ----
@@ -143,7 +145,7 @@ public class Api(Settings settings)
         if (body != null || method == HttpMethod.Post || method == HttpMethod.Put)
             req.Content = new StringContent(body == null ? "{}" : body as string ?? JsonSerializer.Serialize(body, Json.Options), Encoding.UTF8, "application/json");
         using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(30));
-        using var res = await Http.SendAsync(req, cts.Token);
+        using var res = await (timeout > Http.Timeout ? patient : Http).SendAsync(req, cts.Token);
         var text = await res.Content.ReadAsStringAsync();
         if (!res.IsSuccessStatusCode)
         {
@@ -156,6 +158,10 @@ public class Api(Settings settings)
 
     public async Task<T> Call<T>(HttpMethod method, string path, object? body = null, TimeSpan? timeout = null) where T : new() =>
         JsonSerializer.Deserialize<T>(await Call(method, path, body, timeout), Json.Options) ?? new T();
+
+    /// <summary>The first time, the server decodes the whole song: a few seconds, more on a small machine.</summary>
+    public Task<SpectrumInfo> Spectrum(string id) => Call<SpectrumInfo>(HttpMethod.Get, "/api/spectrum/" + Uri.EscapeDataString(id), timeout: TimeSpan.FromMinutes(3));
+    public Task<byte[]> SpectrumImage(string id, string version) => Http.GetByteArrayAsync(WithKey($"/api/spectrum/{Uri.EscapeDataString(id)}/image", ("v", version)));
 
     public Task<ClipList> Clips() => Call<ClipList>(HttpMethod.Get, "/api/clips");
     public Task<List<RecentItem>> Recent(int limit = 30) => Call<List<RecentItem>>(HttpMethod.Get, $"/api/recent?limit={limit}");

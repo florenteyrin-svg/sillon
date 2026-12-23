@@ -88,6 +88,7 @@ public sealed class FullPlayer : Grid
         tools.Children.Add(Btn(heart, main.HeartCurrent, "Favori", 12));
         tools.Children.Add(Btn(lyricsIcon, () => ShowLyrics(lyricsBox.Content == null), "Paroles", 12));
         tools.Children.Add(IconBtn(GQueue, () => { main.CloseFull(); main.OpenPanel("queue"); }, "À suivre", 18, Soft));
+        tools.Children.Add(IconBtn("\uE9D9", () => { if (player.Current is { } t) SpectrumWindow.Open(t); }, "Voir son spectre", 18, Soft));
         info.Children.Add(tools);
         SetRow(info, 1);
         right.Children.Add(info);

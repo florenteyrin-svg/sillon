@@ -185,6 +185,7 @@ public static class Pages
                 return await Artist(id);
             }));
             Add(Main.Favorites.Contains(t.Id) ? "Retirer des Favoris" : "Ajouter aux Favoris", () => _ = Main.ToggleFavorite(t.Id, false));
+            Add("Voir son spectre", () => SpectrumWindow.Open(t));
             Add("Ajouter à graver (MiniDisc / CD)", () => Main.Toast(NetMd.MiniDiscPage.Add(new[] { t }) > 0 ? "Ajouté à « À graver » : " + t.Title : "Déjà dans « À graver »"));
         }
         else if (!string.IsNullOrEmpty(t.AlbumId)) Add("Voir l'album sur Apple Music", () => Main.Navigate(() => CatalogAlbum(t.AlbumId)));

@@ -515,6 +515,16 @@ public class MainWindow : Window
         var left = Columns((barArt, Auto), (info, Star), (heart, Auto));
         left.Margin = new Thickness(14, 0, 0, 0);
         left.VerticalAlignment = VerticalAlignment.Center;
+        // Right click on the song being played: the same menu as in the lists
+        left.Background = Brushes.Transparent;
+        left.MouseRightButtonUp += (_, e) =>
+        {
+            if (player.Current is not { } t) return;
+            var m = Pages.TrackMenu(t);
+            m.PlacementTarget = left;
+            m.IsOpen = true;
+            e.Handled = true;
+        };
 
         // middle: controls and progress
         var playBtn = Btn(playGlyph, player.Toggle, "Lecture / pause (Espace)", 10, Look.Current.IsClassic ? Brushes.White : Accent, 22);
