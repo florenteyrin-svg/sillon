@@ -83,6 +83,9 @@ struct NowPlayingView: View {
     @EnvironmentObject var player: Player
     @Environment(\.look) private var look
     @AppStorage("playerSkin") private var skin = "objet"
+    @AppStorage("playerLyrics") private var words = false
+    @EnvironmentObject var api: Api
+    @EnvironmentObject var nav: Navigation
 
     var body: some View {
         if let t = player.current {
@@ -142,6 +145,19 @@ struct NowPlayingView: View {
                     OutputInfo(atmos: t.atmos)
                 }
                 .padding(.top, 6)
+                if !t.songId.isEmpty { // a song of the library, not a Dolby Atmos version
+                    HStack(spacing: 24) {
+                        Button { words.toggle() } label: { Label(words ? "À suivre" : "Paroles", systemImage: words ? "list.bullet" : "quote.bubble") }
+                        Button { api.toggleFavorite(t.songId) } label: { Image(systemName: api.favorites.contains(t.songId) ? "heart.fill" : "heart") }
+                        Button { nav.spectrum = SpectrumPick(id: t.songId, title: t.title, artist: t.artist) } label: { Label("Spectre", systemImage: "waveform") }
+                    }
+                    .font(.callout)
+                    .buttonStyle(PillStyle())
+                    .padding(.top, 16)
+                }
+                if words && !t.songId.isEmpty {
+                    LyricsView(songId: t.songId)
+                } else {
                 Text("À suivre").font(.headline).foregroundStyle(.white).padding(.top, 26)
                 ScrollView {
                     VStack(spacing: 0) {
@@ -149,6 +165,7 @@ struct NowPlayingView: View {
                             TrackRow(number: "", title: q.title, subtitle: q.artist, duration: q.duration) { player.jump(to: i) }
                         }
                     }
+                }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

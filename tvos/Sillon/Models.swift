@@ -11,7 +11,25 @@ struct Album: Codable, Identifiable, Hashable {
     var duration: Int?
     var year: Int?
     var quality: String?
+    /// album | single | compilation: the folder it was sorted into
+    var kind: String?
     var song: [Song]?
+}
+
+/// Albums sorted like the folders: Albums, Singles, Compilations (the empty ones are left out).
+struct AlbumKind: Identifiable {
+    let id: String
+    let one: String
+    let many: String
+    let albums: [Album]
+    var count: String { "\(albums.count) \(albums.count > 1 ? many : one)" }
+
+    static func split(_ all: [Album]) -> [AlbumKind] {
+        [AlbumKind(id: "Albums", one: "album", many: "albums", albums: all.filter { $0.kind != "single" && $0.kind != "compilation" }),
+         AlbumKind(id: "Singles et EP", one: "single", many: "singles", albums: all.filter { $0.kind == "single" }),
+         AlbumKind(id: "Compilations", one: "compilation", many: "compilations", albums: all.filter { $0.kind == "compilation" })]
+            .filter { !$0.albums.isEmpty }
+    }
 }
 
 struct Song: Codable, Identifiable, Hashable {
@@ -106,6 +124,7 @@ struct SubsonicResponse: Decodable {
     struct Playlists: Decodable { let playlist: [Playlist]? }
     struct Search: Decodable { let artist: [Artist]?; let album: [Album]?; let song: [Song]? }
     struct Songs: Decodable { let song: [Song]? }
+    struct LyricsList: Decodable { let structuredLyrics: [Lyrics]? }
 
     let status: String
     let error: Failure?
@@ -118,6 +137,7 @@ struct SubsonicResponse: Decodable {
     let searchResult3: Search?
     let starred2: Search?
     let randomSongs: Songs?
+    let lyricsList: LyricsList?
 }
 
 extension Int {

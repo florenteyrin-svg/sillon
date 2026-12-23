@@ -6,8 +6,11 @@ enum Theme {
 }
 
 struct CoverImage: View {
+    /// Covers take the corners of the theme; in the search albums are always square and artists always round.
+    enum Form { case theme, square, round }
     let url: URL?
     var size: CGFloat = Theme.tile
+    var form = Form.theme
     @Environment(\.look) private var look
 
     var body: some View {
@@ -17,7 +20,7 @@ struct CoverImage: View {
             } else {
                 ZStack {
                     look.card
-                    Image(systemName: "music.note").font(.system(size: size / 4)).foregroundStyle(look.dim)
+                    Image(systemName: form == .round ? "person.fill" : "music.note").font(.system(size: size / 4)).foregroundStyle(look.dim)
                 }
             }
         }
@@ -25,12 +28,14 @@ struct CoverImage: View {
         .clipped()
         .clipShape(shape)
         .overlay { if let ring = look.ring { shape.strokeBorder(ring, lineWidth: look.ringWidth) } }
-        .background { if let shadow = look.hardShadow { Rectangle().fill(shadow).offset(x: 8, y: 8) } }
+        .background { if let shadow = look.hardShadow, form != .round { Rectangle().fill(shadow).offset(x: 8, y: 8) } }
     }
 
     private var shape: RoundedRectangle {
         // the corner follows the size of the cover, round covers stay round
-        RoundedRectangle(cornerRadius: min(look.radius * max(1, min(size / Theme.tile, 1.5)), size / 2), style: look.radius >= 1000 ? .circular : .continuous)
+        if form == .round { return RoundedRectangle(cornerRadius: size / 2, style: .circular) }
+        if form == .square { return RoundedRectangle(cornerRadius: min(look.radius, 8), style: .continuous) }
+        return RoundedRectangle(cornerRadius: min(look.radius * max(1, min(size / Theme.tile, 1.5)), size / 2), style: look.radius >= 1000 ? .circular : .continuous)
     }
 }
 
@@ -67,13 +72,18 @@ struct Tile: View {
     let subtitle: String?
     var atmos = false
     var quality: String? = nil
+    var size: CGFloat = Theme.tile
+    var form = CoverImage.Form.theme
+    /// What a long press plays without opening the page
+    var tracks: (() async -> [Track])? = nil
+    @EnvironmentObject var player: Player
     @Environment(\.look) private var look
 
     var body: some View {
         NavigationLink(value: route) {
             VStack(alignment: .leading, spacing: 10) {
-                CoverImage(url: cover)
-                    .overlay(alignment: look.radius >= 1000 ? .top : .topTrailing) {
+                CoverImage(url: cover, size: size, form: form)
+                    .overlay(alignment: look.radius >= 1000 && form == .theme ? .top : .topTrailing) {
                         if atmos {
                             Image(systemName: "hifispeaker.2.fill").font(.caption).foregroundStyle(.white)
                                 .padding(8).background(Theme.atmosBlue, in: Circle()).padding(8)
@@ -83,7 +93,32 @@ struct Tile: View {
                 if let subtitle { Text(subtitle).font(.caption).foregroundStyle(look.dim).lineLimit(1) }
                 Badge(quality: quality)
             }
-            .frame(width: Theme.tile)
+            .frame(width: size)
+        }
+        .buttonStyle(.borderless)
+        .contextMenu {
+            if let tracks {
+                Button { Task { player.play(await tracks()) } } label: { Label("Lire", systemImage: "play.fill") }
+                Button { Task { player.playShuffled(await tracks()) } } label: { Label("Lecture aléatoire", systemImage: "shuffle") }
+                Button { Task { player.playNext(await tracks()) } } label: { Label("Lire ensuite", systemImage: "text.insert") }
+            }
+        }
+    }
+}
+
+/// An artist: the photo in a circle, bigger than the covers, so that it is not taken for an album.
+struct ArtistTile: View {
+    static let size: CGFloat = 300
+    @EnvironmentObject var api: Api
+    @Environment(\.look) private var look
+    let artist: Artist
+    var body: some View {
+        NavigationLink(value: Route.artist(artist.id)) {
+            VStack(spacing: 14) {
+                CoverImage(url: api.url("/api/artist-image/" + artist.id), size: Self.size, form: .round)
+                Text(artist.name).font(.headline).foregroundStyle(look.text).lineLimit(2).multilineTextAlignment(.center)
+            }
+            .frame(width: Self.size)
         }
         .buttonStyle(.borderless)
     }
@@ -92,9 +127,15 @@ struct Tile: View {
 struct AlbumTile: View {
     @EnvironmentObject var api: Api
     let album: Album
+    var size: CGFloat = Theme.tile
+    var form = CoverImage.Form.theme
+    /// The year instead of the artist (the artist's own page)
+    var showYear = false
     var body: some View {
-        Tile(route: .album(album.id), cover: api.cover(album.id, size: 400), title: album.name, subtitle: album.artist,
-             atmos: api.atmosByLibrary[album.id] != nil, quality: album.quality)
+        Tile(route: .album(album.id), cover: api.cover(album.id, size: 400), title: album.name,
+             subtitle: showYear ? album.year.flatMap { $0 > 0 ? String($0) : nil } : album.artist,
+             atmos: api.atmosByLibrary[album.id] != nil, quality: album.quality, size: size, form: form,
+             tracks: { await api.albumTracks(album.id) })
     }
 }
 
@@ -150,7 +191,12 @@ struct TrackRow: View {
     let subtitle: String?
     let duration: Double
     var playing = false
+    /// The library song of this row: a long press opens its menu
+    var song: Song? = nil
     let action: () -> Void
+    @EnvironmentObject var api: Api
+    @EnvironmentObject var player: Player
+    @EnvironmentObject var nav: Navigation
     @Environment(\.look) private var look
 
     var body: some View {
@@ -166,10 +212,22 @@ struct TrackRow: View {
                     if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
+                if let song, api.favorites.contains(song.id) { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.secondary) }
                 Text(duration.clock).foregroundStyle(.secondary).monospacedDigit()
             }
         }
         .buttonStyle(RowStyle())
+        .contextMenu {
+            if let song {
+                Button { player.playNext([api.track(song)]) } label: { Label("Lire ensuite", systemImage: "text.insert") }
+                Button { api.toggleFavorite(song.id) } label: {
+                    api.favorites.contains(song.id) ? Label("Retirer des favoris", systemImage: "heart.slash") : Label("Ajouter aux favoris", systemImage: "heart")
+                }
+                Button { nav.spectrum = SpectrumPick(id: song.id, title: song.title, artist: song.artist ?? "") } label: {
+                    Label("Voir son spectre", systemImage: "waveform.path.ecg.rectangle")
+                }
+            }
+        }
     }
 }
 

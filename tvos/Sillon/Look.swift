@@ -9,8 +9,7 @@ extension Color {
     }
 }
 
-/// A theme: the same 13 as the phone (Styles.kt) and the PC (Look.cs). The choice is shared by all the user's
-/// devices through the server.
+/// A theme: the same 13 as the phone (Styles.kt) and the PC (Look.cs). Each device has its own theme.
 struct Look: Identifiable {
     typealias Band = (GraphicsContext, CGFloat, CGFloat) -> Void
 
@@ -287,51 +286,18 @@ extension EnvironmentValues {
     }
 }
 
-/// The current theme, and its exchange with the server.
+/// The theme picked in the settings: this Apple TV only, the phone and the PC keep theirs.
 @MainActor
 final class Looks: ObservableObject {
     static let shared = Looks()
     @Published private(set) var current: Look
     private let defaults = UserDefaults.standard
-    private var busy = false
-    /// Picked here and not yet known by the server
-    private var toSend: Bool {
-        get { defaults.bool(forKey: "themeToSend") }
-        set { defaults.set(newValue, forKey: "themeToSend") }
-    }
 
     private init() { current = Look.byId(defaults.string(forKey: "theme") ?? "") ?? .classic }
 
     func pick(_ look: Look) {
-        show(look)
-        toSend = true
-        Task { await sync() }
-    }
-
-    private func show(_ look: Look) {
         current = look
         defaults.set(look.id, forKey: "theme")
-    }
-
-    /// Sends the theme picked here, or takes the one picked on another device.
-    func sync() async {
-        guard !busy, Api.shared.signedIn else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            while toSend {
-                let sent = current.id
-                try await Api.shared.setLook(sent)
-                if current.id == sent { toSend = false; return }
-            }
-            let v = try await Api.shared.look()
-            if toSend { return } // picked here meanwhile: it goes at the next pass
-            if v.isEmpty {
-                if current.id != "classic" { try await Api.shared.setLook(current.id) }
-            } else if v != current.id, let l = Look.byId(v) {
-                show(l)
-            }
-        } catch {} // server away or not updated yet: tried again later
     }
 }
 
@@ -457,7 +423,7 @@ struct ThemesView: View {
 
     var body: some View {
         ScrollView {
-            Banner("Thème", subtitle: "Le même sur ton téléphone, ton PC et ton Apple TV : change-le ici, les autres suivent.")
+            Banner("Thème", subtitle: "Pour cette Apple TV : ton téléphone et ton PC gardent le leur.")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 40), count: 4), spacing: 44) {
                 ForEach(Look.all) { l in
                     Button { looks.pick(l) } label: { ThemeCard(look: l, chosen: l.id == looks.current.id) }

@@ -152,15 +152,26 @@ struct ArtistView: View {
         Loader(load: { try await api.artist(id) }) { artist in
             ScrollView {
                 VStack(alignment: .leading, spacing: 30) {
+                    let kinds = AlbumKind.split(artist.album ?? [])
                     HStack(spacing: 40) {
-                        Text(look.upper ? artist.name.uppercased() : artist.name).font(look.title(62)).foregroundStyle(look.text)
+                        CoverImage(url: api.url("/api/artist-image/" + artist.id), size: 220, form: .round)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(look.upper ? artist.name.uppercased() : artist.name).font(look.title(62)).foregroundStyle(look.text)
+                            Text(kinds.map(\.count).joined(separator: " · ")).font(.callout).foregroundStyle(look.dim)
+                        }
+                        Spacer()
                         Button {
                             Task { await shuffle(artist) }
                         } label: { Label("Aléatoire", systemImage: "shuffle") }
                         .buttonStyle(PillStyle())
                     }
                     .padding(.horizontal, 60)
-                    TileGrid(items: artist.album ?? []) { AlbumTile(album: $0) }
+                    .focusSection()
+                    // Sorted like the folders: Albums, Singles, Compilations
+                    ForEach(kinds) { k in
+                        SectionTitle(k.id).padding(.horizontal, 60)
+                        TileGrid(items: k.albums) { AlbumTile(album: $0, showYear: true) }
+                    }
                 }
                 .padding(.vertical, 40)
             }
@@ -205,7 +216,7 @@ struct AlbumView: View {
                         ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
                             TrackRow(number: s.track.map(String.init) ?? "", title: s.title,
                                      subtitle: s.artist != album.artist ? s.artist : nil, duration: Double(s.duration ?? 0),
-                                     playing: player.current?.songId == s.id) {
+                                     playing: player.current?.songId == s.id, song: s) {
                                 player.play(tracks(), from: i)
                             }
                         }
@@ -231,7 +242,7 @@ struct PlaylistsView: View {
                 Banner("Playlists")
                 TileGrid(items: lists) { p in
                     Tile(route: .playlist(p.id), cover: api.cover(p.coverArt ?? p.id, size: 400), title: p.name,
-                         subtitle: p.songCount.map { "\($0) titre\($0 > 1 ? "s" : "")" })
+                         subtitle: p.songCount.map { "\($0) titre\($0 > 1 ? "s" : "")" }, tracks: { await api.playlistTracks(p.id) })
                 }
             }
             .scrollClipDisabled()
@@ -257,7 +268,7 @@ struct PlaylistView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
                             TrackRow(number: String(i + 1), title: s.title, subtitle: s.artist, duration: Double(s.duration ?? 0),
-                                     playing: player.current?.songId == s.id) {
+                                     playing: player.current?.songId == s.id, song: s) {
                                 player.play(tracks(), from: i)
                             }
                         }
@@ -280,17 +291,17 @@ struct SearchView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 if let r = result {
-                    Shelf(title: "Artistes", items: r.artist ?? []) { a in
-                        Tile(route: .artist(a.id), cover: api.url("/api/artist-image/" + a.id), title: a.name, subtitle: nil)
+                    Shelf(title: "Artistes", items: r.artist ?? []) { ArtistTile(artist: $0) }
+                    ForEach(AlbumKind.split(r.album ?? [])) { k in
+                        Shelf(title: k.id, items: k.albums) { AlbumTile(album: $0, size: 220, form: .square) }
                     }
-                    Shelf(title: "Albums", items: r.album ?? []) { AlbumTile(album: $0) }
                     let songs = r.song ?? []
                     if !songs.isEmpty {
                         SectionTitle("Titres").padding(.horizontal, 60)
                         VStack(spacing: 0) {
                             ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
                                 TrackRow(number: "", title: s.title, subtitle: [s.artist, s.album].compactMap { $0 }.joined(separator: " · "),
-                                         duration: Double(s.duration ?? 0), playing: player.current?.songId == s.id) {
+                                         duration: Double(s.duration ?? 0), playing: player.current?.songId == s.id, song: s) {
                                     player.play(songs.map { api.track($0) }, from: i)
                                 }
                             }

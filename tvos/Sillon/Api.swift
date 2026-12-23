@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 struct ApiError: LocalizedError {
     let message: String
@@ -62,6 +62,7 @@ final class Api: ObservableObject {
         defaults.removeObject(forKey: "apiKey")
         atmosAlbums = []
         atmosByLibrary = [:]
+        favorites = []
     }
 
     // ---- addresses the player and images load directly ----
@@ -157,15 +158,44 @@ final class Api: ObservableObject {
         try await subsonic("getRandomSongs", [("size", String(n))]).randomSongs?.song ?? []
     }
 
-    func star(_ id: String, _ on: Bool) async {
-        _ = try? await subsonic(on ? "star" : "unstar", [("id", id)])
+    /// The songs with a heart
+    @Published private(set) var favorites: Set<String> = []
+
+    func loadFavorites() async {
+        if let s = try? await starred() { favorites = Set((s.song ?? []).map(\.id)) }
+    }
+
+    func toggleFavorite(_ id: String) {
+        let on = !favorites.contains(id)
+        if on { favorites.insert(id) } else { favorites.remove(id) }
+        Task {
+            do { _ = try await subsonic(on ? "star" : "unstar", [("id", id)]) } catch {
+                // the server did not take it: the heart goes back
+                if on { favorites.remove(id) } else { favorites.insert(id) }
+                Player.shared.message = "Favori non enregistré : " + error.localizedDescription
+            }
+        }
+    }
+
+    func lyrics(_ id: String) async throws -> Lyrics? {
+        try await subsonic("getLyricsBySongId", [("id", id)]).lyricsList?.structuredLyrics?.first
+    }
+
+    /// A whole album or playlist, to play it without opening it
+    func albumTracks(_ id: String) async -> [Track] {
+        guard let a = try? await album(id) else { return [] }
+        return (a.song ?? []).map { track($0, albumName: a.name) }
+    }
+
+    func playlistTracks(_ id: String) async -> [Track] {
+        ((try? await playlist(id))?.entry ?? []).map { track($0) }
     }
 
     func scrobble(_ id: String) async {
         _ = try? await subsonic("scrobble", [("id", id), ("submission", "true")])
     }
 
-    // ---- theme shared with the phone and the PC, clips ----
+    // ---- spectrum, clips ----
 
     private func check(_ res: URLResponse) throws {
         let code = (res as? HTTPURLResponse)?.statusCode ?? 0
@@ -173,23 +203,31 @@ final class Api: ObservableObject {
         if code != 200 { throw ApiError(message: "Le serveur répond \(code)") }
     }
 
-    /// "" when no theme was picked yet
-    func look() async throws -> String {
-        struct Answer: Decodable { let theme: String }
-        var req = URLRequest(url: url("/api/look"))
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, res) = try await session.data(for: req)
+    /// The first time, the server decodes the whole song: a few seconds, more on a small machine.
+    private let patient: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 180
+        return URLSession(configuration: c)
+    }()
+
+    func spectrum(_ id: String) async throws -> SpectrumInfo {
+        struct Failure: Decodable { let error: String? }
+        let (data, res) = try await patient.data(from: url("/api/spectrum/" + id))
+        if let code = (res as? HTTPURLResponse)?.statusCode, code != 200, let e = (try? JSONDecoder().decode(Failure.self, from: data))?.error {
+            throw ApiError(message: e)
+        }
         try check(res)
-        return try JSONDecoder().decode(Answer.self, from: data).theme
+        return try JSONDecoder().decode(SpectrumInfo.self, from: data)
     }
 
-    func setLook(_ theme: String) async throws {
-        var req = URLRequest(url: url("/api/look"))
-        req.httpMethod = "PUT"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["theme": theme])
-        let (_, res) = try await session.data(for: req)
+    func spectrumImage(_ id: String, version: String) async throws -> UIImage {
+        // "v" is already the version of the Subsonic API in url(): it is replaced by the picture's
+        var c = URLComponents(url: url("/api/spectrum/" + id + "/image"), resolvingAgainstBaseURL: false)!
+        c.queryItems = c.queryItems!.filter { $0.name != "v" } + [URLQueryItem(name: "v", value: version)]
+        let (data, res) = try await patient.data(from: c.url!)
         try check(res)
+        guard let img = UIImage(data: data) else { throw ApiError(message: "image illisible") }
+        return img
     }
 
     func clips() async throws -> [Clip] {

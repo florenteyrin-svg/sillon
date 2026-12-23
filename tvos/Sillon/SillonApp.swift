@@ -30,14 +30,14 @@ enum Tab: Hashable { case home, albums, artists, playlists, atmos, clips, search
 final class Navigation: ObservableObject {
     static let shared = Navigation()
     @Published var tab: Tab = .home
+    /// The song whose spectrum is shown over everything
+    @Published var spectrum: SpectrumPick?
 }
 
 struct RootView: View {
     @EnvironmentObject var api: Api
     @EnvironmentObject var player: Player
-    @EnvironmentObject var looks: Looks
     @StateObject private var nav = Navigation.shared
-    @Environment(\.scenePhase) private var phase
     @Environment(\.look) private var look
 
     var body: some View {
@@ -65,13 +65,8 @@ struct RootView: View {
         // the player is always on dark colours
         .preferredColorScheme(look.light && nav.tab != .nowPlaying ? .light : .dark)
         .task { await api.loadAtmos() }
-        .task(id: phase) {
-            // A theme picked on the phone or the PC: at the launch, at the return, and while this stays open
-            while phase == .active && !Task.isCancelled {
-                await looks.sync()
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-            }
-        }
+        .task { await api.loadFavorites() }
+        .fullScreenCover(item: $nav.spectrum) { SpectrumView(pick: $0) }
         .alert("Lecture", isPresented: Binding(get: { player.message != nil }, set: { if !$0 { player.message = nil } })) {
             Button("OK") { player.message = nil }
         } message: {
