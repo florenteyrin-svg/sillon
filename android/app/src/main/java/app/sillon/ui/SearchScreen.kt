@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import app.sillon.data.CatalogAlbum
 import app.sillon.data.CatalogSearch
 import app.sillon.data.SillonApi
+import app.sillon.data.byKind
 import app.sillon.data.appleArtwork
 import app.sillon.player.toQueueTrack
 import kotlinx.coroutines.delay
@@ -106,12 +107,17 @@ fun SearchScreen() {
             if (lib.songs.isEmpty() && lib.albums.isEmpty() && lib.artists.isEmpty()) {
                 item { Message("Rien sur ton serveur. Essaie l'onglet Apple Music.") }
             }
+            if (lib.artists.isNotEmpty()) item { SectionTitle("Artistes") }
             items(lib.artists, key = { "ar-" + it.id }) { a ->
-                TrackRow(a.name, "Artiste", ctx.api.coverUrl(a.id, 150)) { ctx.openArtist(a.id) }
+                ArtistRow(a.name, "Artiste" + (if (a.albumCount > 1) " · ${a.albumCount} disques" else ""), ctx.api.artistImageUrl(a.id)) { ctx.openArtist(a.id) }
             }
-            items(lib.albums, key = { "al-" + it.id }) { a ->
-                TrackRow(a.name, "Album · ${a.artist}", ctx.api.coverUrl(a.id, 150), a.quality) { ctx.openAlbum(a.id) }
+            lib.albums.byKind().forEach { (title, list) ->
+                item(key = "h-$title") { SectionTitle(title) }
+                items(list, key = { "al-" + it.id }) { a ->
+                    TrackRow(a.name, a.artist, ctx.api.coverUrl(a.id, 150), a.quality, square = true) { ctx.openAlbum(a.id) }
+                }
             }
+            if (lib.songs.isNotEmpty()) item { SectionTitle("Titres") }
             itemsIndexed(lib.songs, key = { _, s -> "s-" + s.id }) { i, s ->
                 TrackRow(s.title, "Titre · ${s.artist}", ctx.api.coverUrl(s.albumId, 150), s.quality) {
                     ctx.play(lib.songs.map { it.toQueueTrack() }, i, mixable = true)

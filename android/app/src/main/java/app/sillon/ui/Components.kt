@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.getValue
@@ -187,6 +188,7 @@ fun TrackRow(
     download: DownloadState? = null,
     onDownload: (() -> Unit)? = null,
     onPhone: Boolean = false,
+    square: Boolean = false, // a square cover whatever the theme (beside round artists)
     onClick: () -> Unit,
 ) {
     Column {
@@ -198,7 +200,7 @@ fun TrackRow(
                 Text(if (number > 0) number.toString() else "", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(24.dp), fontSize = 15.sp)
             } else {
-                Artwork(artUrl, Modifier.size(48.dp), corner = if (LocalStyle.current.isClassic) 6.dp else null)
+                Artwork(artUrl, Modifier.size(48.dp), corner = if (square || LocalStyle.current.isClassic) 6.dp else null)
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
@@ -225,6 +227,25 @@ fun TrackRow(
             }
         }
         HorizontalDivider(Modifier.padding(start = if (number != null) 56.dp else 80.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** An artist in a list: the photo in a circle, bigger than the covers, so that it is not taken for an album. */
+@Composable
+fun ArtistRow(name: String, subtitle: String, photoUrl: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            // Under the photo: seen while it loads, or when Apple Music has none
+            Icon(Icons.Filled.Person, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(36.dp))
+            if (photoUrl != null) coil3.compose.AsyncImage(photoUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        }
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
     }
 }
 

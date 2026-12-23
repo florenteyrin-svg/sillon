@@ -61,10 +61,10 @@ public static class Pages
         return t;
     }
 
-    public static FrameworkElement AlbumTile(string title, string? subtitle, string? art, string? quality, Action onClick, double size = 170, Action? play = null)
+    public static FrameworkElement AlbumTile(string title, string? subtitle, string? art, string? quality, Action onClick, double size = 170, Action? play = null, bool square = false)
     {
         var sp = new StackPanel { Width = size };
-        var cover = Cover(art, size, 8);
+        FrameworkElement cover = square ? Img(art, size, 6) : Cover(art, size, 8);
         FrameworkElement? playBtn = null;
         if (play == null) sp.Children.Add(cover);
         else
@@ -498,7 +498,7 @@ public static class Pages
         });
         var name = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(32, 0, 0, 14) };
         name.Children.Add(H(a.Name, 40));
-        name.Children.Add(T($"{a.Album.Count} albums", 14, Dim));
+        name.Children.Add(T(string.Join(" · ", ByKind(a.Album).Select(k => $"{k.list.Count} " + (k.list.Count > 1 ? k.many : k.one))), 14, Dim));
         top.Children.Add(name);
         var back = BackButton();
         ((FrameworkElement)back).Margin = new Thickness(24, 16, 0, 0);
@@ -513,11 +513,23 @@ public static class Pages
         shuffle.Margin = new Thickness(10, 0, 0, 0);
         sp.Children.Add(shuffle);
         body.Children.Add(sp);
-        var g = Grid();
-        foreach (var al in a.Album) g.Children.Add(AlbumTile(al.Name, al.Year > 0 ? al.Year.ToString() : null, Api.CoverUrl(al.Id, 300), al.Quality, () => Main.Navigate(() => Album(al.Id)), play: PlayAlbum(al.Id)));
-        body.Children.Add(g);
+        // Sorted like the folders: Albums, Singles, Compilations
+        foreach (var k in ByKind(a.Album))
+        {
+            body.Children.Add(Section(k.title));
+            var g = Grid();
+            foreach (var al in k.list) g.Children.Add(AlbumTile(al.Name, al.Year > 0 ? al.Year.ToString() : null, Api.CoverUrl(al.Id, 300), al.Quality, () => Main.Navigate(() => Album(al.Id)), play: PlayAlbum(al.Id)));
+            body.Children.Add(g);
+        }
         return Scroll(body);
     }
+
+    static List<(string title, string one, string many, List<Album> list)> ByKind(List<Album> all) => new List<(string title, string one, string many, List<Album> list)>
+    {
+        ("Albums", "album", "albums", all.Where(a => a.Kind is not ("single" or "compilation")).ToList()),
+        ("Singles et EP", "single", "singles", all.Where(a => a.Kind == "single").ToList()),
+        ("Compilations", "compilation", "compilations", all.Where(a => a.Kind == "compilation").ToList()),
+    }.Where(k => k.list.Count > 0).ToList();
 
     static async Task PlayAlbums(List<Album> albums, bool shuffle)
     {
@@ -543,21 +555,25 @@ public static class Pages
         if (artists.Count + albums.Count + songs.Count == 0) body.Children.Add(T("Rien dans ta bibliothèque", 14, Dim));
         if (artists.Count > 0)
         {
-            var wp = Grid();
-            foreach (var a in artists) wp.Children.Add(Clickable(T(a.Name, 15, Text, FontWeights.SemiBold), () => Main.Navigate(() => Artist(a.Id)), 16, new Thickness(14, 8, 14, 8)));
-            body.Children.Add(wp);
+            body.Children.Add(Kind("Artistes"));
+            body.Children.Add(Row(artists.Select(a => ArtistTile(a.Name, Api.ArtistImageUrl(a.Id), () => Main.Navigate(() => Artist(a.Id))))));
         }
-        if (albums.Count > 0) body.Children.Add(Row(albums.Select(a => AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id)), 150, PlayAlbum(a.Id)))));
+        foreach (var k in ByKind(albums))
+        {
+            body.Children.Add(Kind(k.title));
+            body.Children.Add(Row(k.list.Select(a => AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id)), 140, PlayAlbum(a.Id), square: true))));
+        }
+        if (songs.Count > 0) body.Children.Add(Kind("Titres"));
         var lib = songs.Select(s => s.ToTrack()).ToList();
         body.Children.Add(Tracks(lib));
 
         body.Children.Add(Section("Apple Music"));
         var cat = await catTask;
         if (cat == null) { body.Children.Add(T("Apple Music indisponible", 14, Dim)); return Scroll(body); }
-        if (cat.Artists.Count > 0) body.Children.Add(Row(cat.Artists.Take(10).Select(ArtistTile)));
+        if (cat.Artists.Count > 0) body.Children.Add(Row(cat.Artists.Take(10).Select(a => ArtistTile(a.Name, Api.AppleArtwork(a.ArtworkTemplate, 300), () => Main.Navigate(() => CatalogArtist(a.Id))))));
         if (cat.Albums.Count > 0)
             body.Children.Add(Row(cat.Albums.Select(a => AlbumTile(a.Name, a.ArtistLine, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
-                () => Main.Navigate(() => CatalogAlbum(a.Id)), 150, PlayCatalogAlbum(a)))));
+                () => Main.Navigate(() => CatalogAlbum(a.Id)), 140, PlayCatalogAlbum(a), square: true))));
         var ctracks = cat.Songs.Select(s => s.ToTrack()).ToList();
         var list = new StackPanel();
         for (var i = 0; i < ctracks.Count; i++)
@@ -617,12 +633,31 @@ public static class Pages
 
     // ---- Apple Music: home, playlists, artists (like the phone) ----
 
-    static FrameworkElement ArtistTile(CatalogArtist a)
+    /// <summary>An artist: the photo in a circle, bigger than the covers, so that it is not taken for an album.</summary>
+    static FrameworkElement ArtistTile(string name, string? photo, Action open)
     {
-        var sp = new StackPanel { Width = 120, Margin = new Thickness(0, 0, 14, 0) };
-        sp.Children.Add(Img(Api.AppleArtwork(a.ArtworkTemplate, 300), 120, 60));
-        sp.Children.Add(T(a.Name, 13, Text, FontWeights.SemiBold, wrap: true));
-        return Clickable(sp, () => Main.Navigate(() => CatalogArtist(a.Id)), 8, new Thickness(0));
+        const double size = 170;
+        var round = new Grid { Width = size, Height = size };
+        round.Children.Add(new System.Windows.Shapes.Ellipse { Fill = CardHover });
+        round.Children.Add(Icon(GPerson, 56, Dim)); // seen while the photo loads, or when Apple Music has none
+        round.Children.Add(Img(photo, size, size / 2));
+        var sp = new StackPanel { Width = size };
+        sp.Children.Add(round);
+        var t = T(name, 15, Text, FontWeights.Bold, wrap: true);
+        t.TextAlignment = TextAlignment.Center;
+        t.Margin = new Thickness(0, 8, 0, 0);
+        sp.Children.Add(t);
+        var c = Clickable(sp, open, 10, new Thickness(6));
+        c.Margin = new Thickness(0, 0, 8, 8);
+        return c;
+    }
+
+    /// <summary>What a row of the search holds: artists, albums, singles...</summary>
+    static TextBlock Kind(string text)
+    {
+        var t = T(text, 15, Dim, FontWeights.SemiBold);
+        t.Margin = new Thickness(6, 10, 0, 6);
+        return t;
     }
 
     static FrameworkElement PlaylistTile(CatalogPlaylist p) =>

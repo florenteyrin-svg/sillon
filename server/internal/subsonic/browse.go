@@ -81,6 +81,7 @@ func (s *Server) album(a *db.Album, ud userData) M {
 		"id": a.ID, "name": a.Name, "title": a.Name, "album": a.Name, "artist": a.Artist, "artistId": a.ArtistID,
 		"coverArt": a.ID, "songCount": a.SongCount, "duration": int(a.Duration + 0.5), "created": iso(a.CreatedAt),
 		"isDir": true, "parent": a.ArtistID, "displayArtist": a.Artist, "quality": a.Quality,
+		"kind": a.Kind(), // Sillon's own field: album | single | compilation
 	}
 	if s.Covers != nil && hasAnimated(s.Covers, a.ID) {
 		m["animatedCover"] = true

@@ -31,6 +31,7 @@ data class Song(
 @Serializable
 data class Album(
     val id: String,
+    val kind: String = "", // album | single | compilation: the folder it was sorted into
     val name: String = "",
     val artist: String = "",
     val artistId: String = "",
@@ -42,6 +43,13 @@ data class Album(
     val animatedCover: Boolean = false,
     val song: List<Song> = emptyList(),
 )
+
+/** The albums by kind, in the order shown; the kinds with nothing are left out. */
+fun List<Album>.byKind(): List<Pair<String, List<Album>>> = listOf(
+    "Albums" to filter { it.kind != "single" && it.kind != "compilation" },
+    "Singles et EP" to filter { it.kind == "single" },
+    "Compilations" to filter { it.kind == "compilation" },
+).filter { it.second.isNotEmpty() }
 
 @Serializable
 data class Artist(

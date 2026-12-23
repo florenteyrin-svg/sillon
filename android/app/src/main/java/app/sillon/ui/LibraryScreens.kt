@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.sillon.data.Album
+import app.sillon.data.byKind
 import app.sillon.data.Artist
 import app.sillon.data.LibraryStatus
 import app.sillon.data.Playlist
@@ -350,7 +351,7 @@ fun ArtistScreen(id: String) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         val a = artist ?: run { item { BackBar(); Message("Chargement…") }; return@LazyColumn }
         item {
-            ArtistHeader(id, a.name, "${a.album.size} albums")
+            ArtistHeader(id, a.name, a.album.byKind().joinToString(" · ") { (title, l) -> "${l.size} " + title.lowercase().let { t -> if (l.size == 1) (if (t.startsWith("single")) "single" else t.removeSuffix("s")) else if (t.startsWith("single")) "singles" else t } })
             PlayButtons(
                 onPlay = { ctx.scope.playAlbums(ctx, a.album, false) },
                 onShuffle = { ctx.scope.playAlbums(ctx, a.album, true) },
@@ -373,8 +374,10 @@ fun ArtistScreen(id: String) {
             ) { ctx.playCatalog(shown, i) }
         }
         item(key = "clips") { ArtistClipsRow(a.name) }
-        if (shown.isNotEmpty()) item { Spacer(Modifier.height(8.dp)); SectionTitle("Albums") }
-        items(a.album.chunked(2)) { pair ->
+        // Sorted like the folders: Albums, Singles, Compilations
+        a.album.byKind().forEach { (title, list) ->
+        item(key = "h-$title") { Spacer(Modifier.height(8.dp)); SectionTitle(title) }
+        items(list.chunked(2)) { pair ->
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 pair.forEach { al ->
                     Box(Modifier.weight(1f)) {
@@ -383,6 +386,7 @@ fun ArtistScreen(id: String) {
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
+        }
         }
     }
 }

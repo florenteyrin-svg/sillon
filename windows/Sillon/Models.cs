@@ -75,6 +75,8 @@ public class Song
 
 public class Album
 {
+    /// <summary>album | single | compilation: the folder it was sorted into.</summary>
+    public string Kind { get; set; } = "";
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Artist { get; set; } = "";
