@@ -36,7 +36,7 @@ object StreamCache {
     /** The same song has the same key whatever the sign-in key in its address (it changes when renewed). */
     private val keys = CacheKeyFactory { spec: DataSpec ->
         val u = spec.uri
-        "${u.path}?id=${u.getQueryParameter("id").orEmpty()}"
+        "${u.path}?id=${u.getQueryParameter("id").orEmpty()}" + (u.getQueryParameter("v")?.let { "&v=$it" } ?: "")
     }
 
     fun isLibraryStream(uri: android.net.Uri): Boolean =

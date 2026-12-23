@@ -25,6 +25,7 @@ data class Song(
     val quality: String = "",
     val animatedCover: Boolean = false,
     val starred: String? = null,
+    val size: Long = 0, // bytes of the file on the server
 )
 
 @Serializable

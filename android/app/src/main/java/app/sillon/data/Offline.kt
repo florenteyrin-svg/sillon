@@ -67,7 +67,7 @@ object Offline {
             androidx.work.PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS)
                 .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
                 .build())
-        read("queue.json")?.filter { it.id !in tracks }?.let { q ->
+        read("queue.json")?.filter { it.id !in tracks || outdated(it) }?.let { q ->
             synchronized(this) { waiting.addAll(q) }
             q.forEach { pending[it.id] = true }
             if (q.isNotEmpty()) start()
@@ -113,13 +113,44 @@ object Offline {
             runCatching { withContext(Dispatchers.IO) { api.playlist(id) } }
                 .onSuccess { p -> download(p.entry.map { it.toQueueTrack() }) }
         }
+        runCatching { refresh(wifiOnly = true) }
+    }
+
+    /** The song's file on the phone is not the server's one any more. */
+    private fun outdated(t: QueueTrack) = t.size > 0 && file(t.id).length() != t.size
+
+    private var lastRefresh = 0L
+
+    /** When the app comes back on screen, at most every 10 minutes. */
+    suspend fun refreshSometimes() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!::api.isInitialized || (lastRefresh > 0 && now - lastRefresh < 10 * 60_000)) return
+        runCatching { refresh(wifiOnly = true) }
+    }
+
+    /**
+     * Songs replaced on the server (better source, FLAC turned into an MP3): downloaded again by themselves, the old
+     * file plays until the new one is whole. Returns how many are being replaced. By itself only on Wi-Fi: it can be
+     * whole albums the user did not just ask for.
+     */
+    suspend fun refresh(wifiOnly: Boolean): Int {
+        if (tracks.isEmpty()) return 0
+        if (wifiOnly && appContext.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered) return 0
+        val ids = tracks.keys.toList()
+        val changed = withContext(Dispatchers.IO) { api.changedCopies(ids.associateWith { file(it).length() }) }.map { it.toQueueTrack() }
+        lastRefresh = android.os.SystemClock.elapsedRealtime()
+        withContext(Dispatchers.Main) { enqueue(changed.filter { it.id in tracks && it.id !in pending }) }
+        return changed.size
     }
 
     /** The file to play instead of the server, when the song is on the phone. */
     fun uri(id: String): String? = if (::dir.isInitialized && id in tracks) Uri.fromFile(file(id)).toString() else null
 
     fun download(list: List<QueueTrack>) {
-        val add = list.filter { !it.isCatalog && it.id !in tracks && it.id !in pending }
+        enqueue(list.filter { !it.isCatalog && it.id !in tracks && it.id !in pending })
+    }
+
+    private fun enqueue(add: List<QueueTrack>) {
         if (add.isEmpty()) return
         add.forEach { pending[it.id] = true; failed.remove(it.id) }
         synchronized(this) { waiting.addAll(add); write("queue.json", waiting.toList()) }
@@ -132,7 +163,10 @@ object Offline {
     }
 
     fun remove(ids: Collection<String>) {
-        ids.forEach { id -> tracks.remove(id); file(id).delete(); failed.remove(id) }
+        val gone = ids.toSet()
+        // Their replacement must not bring them back
+        synchronized(this) { if (waiting.removeAll { it.id in gone && it.id in tracks }) write("queue.json", waiting.toList()) }
+        gone.forEach { id -> if (tracks.remove(id) != null) pending.remove(id); file(id).delete(); failed.remove(id) }
         write("index.json", tracks.values.toList())
     }
 
@@ -144,6 +178,7 @@ object Offline {
             val t = synchronized(this) { waiting.firstOrNull() } ?: break
             val count = synchronized(this) { batchDone + waiting.size }
             var ok = false
+            val replaces = t.id in tracks
             for (attempt in 1..3) {
                 ok = runCatching { fetch(t, count, notify) }.isSuccess
                 if (ok) break
@@ -152,7 +187,11 @@ object Offline {
             batchDone++
             synchronized(this) { waiting.remove(t); write("queue.json", waiting.toList()) }
             withContext(Dispatchers.Main) {
-                if (ok) { tracks[t.id] = t; write("index.json", tracks.values.toList()) } else failed[t.id] = t
+                when {
+                    replaces && t.id !in tracks -> file(t.id).delete() // taken off the phone meanwhile
+                    ok -> { tracks[t.id] = t; write("index.json", tracks.values.toList()) }
+                    !replaces -> failed[t.id] = t // a replacement is tried again at the next check
+                }
                 pending.remove(t.id)
             }
         }
@@ -162,9 +201,11 @@ object Offline {
 
     private suspend fun fetch(t: QueueTrack, count: Int, notify: suspend (Progress) -> Unit) {
         val dest = file(t.id)
-        val part = File(dir, dest.name + ".part")
+        // The size in the name: a download cut short is not completed with the end of another file
+        val part = File(dir, dest.name + (if (t.size > 0) "-${t.size}" else "") + ".part")
+        dir.listFiles { f -> f.name.startsWith(dest.name) && f.name.endsWith(".part") && f != part }?.forEach { it.delete() }
         val have = if (part.isFile) part.length() else 0L
-        val req = Request.Builder().url(api.streamUrl(t.id)).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+        val req = Request.Builder().url(api.streamUrl(t.id, t.size)).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
         api.http.newBuilder().readTimeout(2, TimeUnit.MINUTES).build().newCall(req).execute().use { r ->
             if (!r.isSuccessful) error("server ${r.code}")
             val resumed = r.code == 206

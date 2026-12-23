@@ -55,7 +55,16 @@ class SillonApi(private val settings: Settings) {
         b.addQueryParameter("apiKey", settings.apiKey).addQueryParameter("c", "sillon-android")
             .addQueryParameter("v", "1.16.1").build().toString()
 
-    fun streamUrl(songId: String): String = withKey("$base/rest/stream".toHttpUrl().newBuilder().addQueryParameter("id", songId))
+    /** [size]: the file's size, so that what the phone kept of an older file is not played for a replaced song. */
+    fun streamUrl(songId: String, size: Long = 0): String = withKey("$base/rest/stream".toHttpUrl().newBuilder()
+        .addQueryParameter("id", songId).apply { if (size > 0) addQueryParameter("v", size.toString()) })
+
+    /** Among the songs kept on the phone (id to bytes), those whose file is another one on the server now. */
+    suspend fun changedCopies(sizes: Map<String, Long>): List<Song> {
+        val body = buildJsonObject { put("sizes", JsonObject(sizes.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) })) }
+        val root = json.parseToJsonElement(api("POST", "/api/phone-copies", body)).jsonObject
+        return root["changed"]?.let { json.decodeFromJsonElement<List<Song>>(it) } ?: emptyList()
+    }
 
     fun catalogStreamUrl(appleId: String, albumId: String?): String {
         val b = "$base/api/catalog/stream/$appleId".toHttpUrl().newBuilder()

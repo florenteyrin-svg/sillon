@@ -243,7 +243,20 @@ fun OfflineScreen() {
                 Text("${failed.size} titre(s) pas téléchargé(s) : serveur injoignable ?", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
                 androidx.compose.material3.TextButton(onClick = { app.sillon.data.Offline.download(failed) }) { Text("Réessayer") }
             }
-            if (list.isNotEmpty()) PlayButtons(onPlay = { ctx.play(list) }, onShuffle = { ctx.play(list, shuffle = true) })
+            if (list.isNotEmpty()) {
+                PlayButtons(onPlay = { ctx.play(list) }, onShuffle = { ctx.play(list, shuffle = true) })
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                var checking by remember { mutableStateOf(false) }
+                androidx.compose.material3.TextButton(enabled = !checking, modifier = Modifier.padding(horizontal = 12.dp), onClick = {
+                    checking = true
+                    scope.launch {
+                        ctx.toast.value = runCatching { app.sillon.data.Offline.refresh(wifiOnly = false) }.fold(
+                            { n -> if (n == 0) "Tout est à jour" else "$n titre(s) remplacé(s) sur le serveur : téléchargement en cours" },
+                            { "Vérification impossible : ${it.message}" })
+                        checking = false
+                    }
+                }) { Text(if (checking) "Vérification…" else "Mettre à jour les titres remplacés") }
+            }
         }
         if (list.isEmpty()) item { Message("Touche le téléphone entouré sur un album, une playlist ou dans le lecteur pour garder des titres sans réseau") }
         itemsIndexed(list, key = { _, t -> t.id }) { i, t ->

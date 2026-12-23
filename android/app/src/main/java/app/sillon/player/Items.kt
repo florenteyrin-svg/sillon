@@ -27,6 +27,7 @@ data class QueueTrack(
     val mixable: Boolean = false, // played from a playlist or all songs: the DJ mix may join it to the next
     val artistId: String = "",
     val spec: String = "", // "FLAC · 24 BIT · 96 KHZ": shown by the retro players
+    val size: Long = 0, // bytes of the file on the server
 ) {
     val isCatalog: Boolean get() = id.startsWith(CATALOG_PREFIX)
     val appleId: String get() = id.removePrefix(CATALOG_PREFIX)
@@ -34,7 +35,7 @@ data class QueueTrack(
 
 fun Song.toQueueTrack(mixable: Boolean = false): QueueTrack {
     val spec = techSpec(quality, suffix, bitDepth, samplingRate, bitRate)
-    return QueueTrack(id, title, artist, album, albumId, null, duration, qualityOf(quality, spec), animatedCover, mixable, artistId, spec)
+    return QueueTrack(id, title, artist, album, albumId, null, duration, qualityOf(quality, spec), animatedCover, mixable, artistId, spec, size)
 }
 
 /**
@@ -81,6 +82,7 @@ object Extras {
     const val TRANSITION = "sillon.transition"
     const val ARTIST_ID = "sillon.artistId"
     const val SPEC = "sillon.spec"
+    const val SIZE = "sillon.size"
 }
 
 fun QueueTrack.toMediaItem(api: SillonApi): MediaItem {
@@ -90,6 +92,7 @@ fun QueueTrack.toMediaItem(api: SillonApi): MediaItem {
         putString(Extras.ALBUM_ID, albumId)
         putBoolean(Extras.CATALOG, isCatalog)
         putBoolean(Extras.MIXABLE, mixable)
+        putLong(Extras.SIZE, size)
         putString(Extras.ARTIST_ID, artistId)
         putString(Extras.SPEC, spec)
     }
@@ -108,7 +111,7 @@ fun QueueTrack.toMediaItem(api: SillonApi): MediaItem {
         .setExtras(extras)
         .build()
     // A song kept on the phone plays from the phone, with or without network
-    val uri = if (isCatalog) api.catalogStreamUrl(appleId, albumId) else app.sillon.data.Offline.uri(id) ?: api.streamUrl(id)
+    val uri = if (isCatalog) api.catalogStreamUrl(appleId, albumId) else app.sillon.data.Offline.uri(id) ?: api.streamUrl(id, size)
     return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(meta).build()
 }
 
@@ -128,6 +131,7 @@ fun MediaItem.toQueueTrack(): QueueTrack {
         mixable = e?.getBoolean(Extras.MIXABLE) ?: false,
         artistId = e?.getString(Extras.ARTIST_ID) ?: "",
         spec = e?.getString(Extras.SPEC) ?: "",
+        size = e?.getLong(Extras.SIZE) ?: 0L,
     )
 }
 
