@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.foundation.clickable
@@ -397,6 +398,8 @@ private fun coverColors(url: String?): Pair<Color, Color> {
 internal fun SongMenu(t: QueueTrack) {
     val ctx = LocalApp.current
     var open by remember { mutableStateOf(false) }
+    var spectrumOf by remember { mutableStateOf<QueueTrack?>(null) } // stays on its song when the next one starts
+    spectrumOf?.let { SpectrumDialog(it) { spectrumOf = null } }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreHoriz, "Plus", tint = Color.White, modifier = Modifier.size(28.dp)) }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -411,6 +414,7 @@ internal fun SongMenu(t: QueueTrack) {
                 entry("Artiste à la suite (aléatoire)", Icons.Filled.Shuffle) {
                     ctx.player.queueAfter("artist") { ok -> ctx.toast.value = if (ok) "Titres de ${t.artist} ajoutés à la suite (aléatoire)" else "Artiste introuvable sur le serveur" }
                 }
+                entry("Voir son spectre", Icons.Filled.GraphicEq) { spectrumOf = t }
                 if (app.sillon.data.Offline.has(t.id)) entry("Retirer du téléphone", Icons.Filled.PhoneAndroid) {
                     app.sillon.data.Offline.remove(listOf(t.id)); ctx.toast.value = "Retiré du téléphone"
                 } else entry("Télécharger sur le téléphone", Icons.Filled.PhoneAndroid) {

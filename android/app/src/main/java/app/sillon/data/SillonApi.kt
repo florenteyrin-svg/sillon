@@ -171,11 +171,11 @@ class SillonApi(private val settings: Settings) {
 
     // ---- Sillon API ----
 
-    private suspend fun api(method: String, path: String, body: JsonObject? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun api(method: String, path: String, body: JsonObject? = null, client: OkHttpClient = http): String = withContext(Dispatchers.IO) {
         val b = Request.Builder().url("$base$path").header("Authorization", "Bearer ${settings.apiKey}")
         if (body != null) b.method(method, body.toString().toRequestBody("application/json".toMediaType()))
         else b.method(method, null)
-        http.newCall(b.build()).execute().use { resp ->
+        client.newCall(b.build()).execute().use { resp ->
             val text = resp.body?.string() ?: ""
             if (!resp.isSuccessful) {
                 val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.toString()?.trim('"') }.getOrNull()
@@ -281,6 +281,13 @@ class SillonApi(private val settings: Settings) {
     fun serverUrl(path: String): String = withKey("$base$path".toHttpUrl().newBuilder())
 
     // ---- Clips (Mes Clips, downloaded by à la carte) ----
+
+    /** The first time the server decodes the whole song: a few seconds, more on a small machine. */
+    suspend fun spectrum(id: String): SpectrumInfo =
+        json.decodeFromString(api("GET", "/api/spectrum/$id", client = http.newBuilder().readTimeout(3, TimeUnit.MINUTES).build()))
+
+    fun spectrumImageUrl(id: String, version: String): String =
+        withKey("$base/api/spectrum/$id/image".toHttpUrl().newBuilder().addQueryParameter("v", version))
 
     suspend fun clips(): ClipsInfo = json.decodeFromString(api("GET", "/api/clips"))
 

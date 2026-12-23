@@ -76,6 +76,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/devices/{id}/state", a.auth(a.deviceState))
 	mux.HandleFunc("GET /api/devices/{id}/commands", a.auth(a.deviceCommands))
 	mux.HandleFunc("POST /api/devices/{id}/command", a.auth(a.deviceSend))
+	mux.HandleFunc("GET /api/spectrum/{id}", a.auth(a.spectrum))
+	mux.HandleFunc("GET /api/spectrum/{id}/image", a.auth(a.spectrumImage))
 	mux.HandleFunc("GET /api/clips", a.auth(a.clipList))
 	mux.HandleFunc("GET /api/clips/video", a.auth(a.clipVideo))
 	mux.HandleFunc("GET /api/clips/thumb", a.auth(a.clipThumb))

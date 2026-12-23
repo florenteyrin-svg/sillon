@@ -352,6 +352,14 @@ data class ClipJob(
 @Serializable
 data class AppleClipArtist(val id: String, val name: String = "", val artwork: String? = null)
 
+/** What the server measured in a song's file (see its spectrum.go). [level]: good, doubt, bad, info. */
+@Serializable
+data class SpectrumInfo(
+    val codec: String = "", val lossless: Boolean = false, val sampleRate: Int = 0, val bitDepth: Int = 0, val bitrate: Int = 0,
+    val duration: Double = 0.0, val maxHz: Int = 0, val cutoffHz: Int = 0,
+    val level: String = "info", val verdict: String = "", val detail: String = "", val version: String = "",
+)
+
 /** Mes Clips: the files and their total size. */
 @Serializable
 data class ClipsInfo(val clips: List<LocalClip> = emptyList(), val totalSize: Long = 0)
