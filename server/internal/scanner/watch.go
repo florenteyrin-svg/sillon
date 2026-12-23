@@ -24,6 +24,7 @@ func (s *Scanner) Watch(stop <-chan struct{}) error {
 	n := s.addTree(w, s.root)
 	log.Printf("watch: following %d folders", n)
 
+	var movesAt time.Time // last look at the list of moves
 	pending := map[string]time.Time{}
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
@@ -54,6 +55,11 @@ func (s *Scanner) Watch(stop <-chan struct{}) error {
 			}
 			log.Printf("watch: %v", err)
 		case <-tick.C:
+			if time.Since(movesAt) > 5*time.Second && s.mu.TryLock() {
+				movesAt = time.Now()
+				s.takeMoves()
+				s.mu.Unlock()
+			}
 			if len(pending) == 0 {
 				continue
 			}

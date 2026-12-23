@@ -40,5 +40,8 @@ Mes MP3/Albums, Mes MP3/Compilations, Mes MP3/Singles   (pareil)
 
 ## Ce que fait Sillon
 
+Quelques secondes après la dernière ligne écrite, Sillon recopie cette liste dans sa base, puis supprime le fichier et le
+dossier `.sillon` : rien ne reste dans le dossier de musique. Spiral les recrée quand il en a besoin.
+
 Quand un fichier disparaît et qu'un autre arrive, Sillon regarde d'abord cette liste. Sans elle, il reconnaît le morceau à
 son titre, son artiste, son album, son numéro et sa durée. Un morceau disparu reste reconnaissable pendant 90 jours.

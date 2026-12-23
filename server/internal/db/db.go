@@ -183,6 +183,12 @@ var migrations = []string{
 		path TEXT PRIMARY KEY,
 		id TEXT NOT NULL UNIQUE
 	);`,
+	// The moves announced by Spiral, once read: its file does not stay in the music folder
+	`CREATE TABLE move_list (
+		from_path TEXT PRIMARY KEY,
+		to_path TEXT NOT NULL,
+		at INTEGER NOT NULL
+	);`,
 }
 
 func (d *DB) migrate() error {

@@ -162,6 +162,49 @@ func TestMovesList(t *testing.T) {
 	l.check("Mes FLAC/Compilations/b/07.flac", id, 1)
 }
 
+// The list goes into the database: nothing stays in the music folder, and the moves still count afterwards.
+func TestMovesListIsTaken(t *testing.T) {
+	l := newLib(t)
+	l.flac("Mes FLAC/a/01.flac", "Un", 1)
+	l.scan()
+	id := l.id("Mes FLAC/a/01.flac")
+	l.like(id)
+	os.MkdirAll(l.p(".sillon"), 0o755)
+	write := func(line string, age time.Duration) {
+		f, _ := os.OpenFile(l.p(MovesFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		f.WriteString(line + "\n")
+		f.Close()
+		at := time.Now().Add(-age)
+		os.Chtimes(l.p(MovesFile), at, at)
+	}
+	write(`{"from":"Mes FLAC/a/01.flac","to":"Mes FLAC/b/07.flac"}`, 0)
+	l.s.takeMoves()
+	if _, err := os.Stat(l.p(MovesFile)); err != nil {
+		t.Fatal("taken while being written")
+	}
+	write(`{"from":"Mes FLAC/x/01.flac","to":"Mes FLAC/y/01.flac"}`, time.Minute)
+	l.s.takeMoves()
+	if _, err := os.Stat(l.p(".sillon")); err == nil {
+		t.Fatal(".sillon stays")
+	}
+	// The song moves after the list was taken, with other tags: only the list can tell
+	os.Remove(l.p("Mes FLAC/a/01.flac"))
+	l.flac("Mes FLAC/b/07.flac", "Un (Radio Edit)", 7)
+	l.scan()
+	l.check("Mes FLAC/b/07.flac", id, 1)
+	// Something else in the folder is left alone
+	os.MkdirAll(l.p(".sillon"), 0o755)
+	os.WriteFile(l.p(".sillon/autre"), nil, 0o644)
+	write(`{"from":"a","to":"b"}`, time.Minute)
+	l.scan()
+	if _, err := os.Stat(l.p(".sillon/autre")); err != nil {
+		t.Fatal("other file removed")
+	}
+	if _, err := os.Stat(l.p(MovesFile)); err == nil {
+		t.Fatal("list not taken by the scan")
+	}
+}
+
 // A duplicate that was there long before, or another song, must not take the place of a deleted one.
 func TestDeletedSongIsNotReplaced(t *testing.T) {
 	l := newLib(t)

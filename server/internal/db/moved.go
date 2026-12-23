@@ -65,9 +65,50 @@ func ReadMoves(file string) map[string]string {
 	return moves
 }
 
+// KeepMoves stores announced moves, so that the file they came from can go. They are kept as long as a song that left
+// can be recognised.
+func (d *DB) KeepMoves(moves map[string]string) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	if _, err := tx.Exec(`DELETE FROM move_list WHERE at < ?`, now.Add(-goneFor).Unix()); err != nil {
+		return err
+	}
+	for from, to := range moves {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO move_list (from_path, to_path, at) VALUES (?, ?, ?)`, from, to, now.Unix()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// KeptMoves returns the stored moves.
+func (d *DB) KeptMoves() map[string]string {
+	moves := map[string]string{}
+	rows, err := d.Query(`SELECT from_path, to_path FROM move_list`)
+	if err != nil {
+		return moves
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var from, to string
+		if rows.Scan(&from, &to) == nil {
+			moves[from] = to
+		}
+	}
+	return moves
+}
+
 // FollowMoves gives their id back to the songs that changed place, and returns how many. To call after the index was
 // updated and before RefreshAggregates. moves may be nil: the songs are then recognised by what they are.
 func (d *DB) FollowMoves(moves func() map[string]string) (int, error) {
+	var announced map[string]string
+	if moves != nil { // read before the transaction: the list may come from the database itself
+		announced = moves()
+	}
 	tx, err := d.Begin()
 	if err != nil {
 		return 0, err
@@ -121,7 +162,7 @@ func (d *DB) FollowMoves(moves func() map[string]string) (int, error) {
 	}
 	var list map[string]string
 	if moves != nil && len(fresh) > 0 {
-		list = moves()
+		list = announced
 	}
 	taken := map[*goneTrack]bool{}
 	find := func(g *goneTrack) *goneTrack {
