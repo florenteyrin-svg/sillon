@@ -103,6 +103,7 @@ public static class MiniDiscPage
         }
         Render();
         var root = Scroll(body);
+        root.Tag = MainWindow.NotKept;
         Action changed = () => Render();
         root.Loaded += (_, _) => { MiniDisc.Changed -= changed; MiniDisc.Changed += changed; };
         root.Unloaded += (_, _) => MiniDisc.Changed -= changed;

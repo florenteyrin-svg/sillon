@@ -5,7 +5,7 @@ namespace Sillon;
 
 /// <summary>
 /// A theme: the same 13 as the phone and the Apple TV (Styles.kt, Look.swift). "classic" is the look Sillon for
-/// Windows always had. The choice is shared by all the user's devices through the server.
+/// Windows always had. Each device has its own theme.
 /// </summary>
 public sealed class Look
 {
@@ -242,45 +242,14 @@ public sealed class HeaderArt : FrameworkElement
     protected override void OnRender(DrawingContext d) { if (ActualWidth > 0) look.Header?.Invoke(d, ActualWidth, ActualHeight); }
 }
 
-/// <summary>The theme shared by the phone, the PC and the Apple TV, through the server.</summary>
-public static class LookSync
+/// <summary>The theme picked in the settings: this PC only, the phone and the Apple TV keep theirs.</summary>
+public static class LookChoice
 {
-    static bool busy;
-
     public static void Pick(string id)
     {
-        var s = App.Settings;
-        s.Theme = id; s.ThemeToSend = true; s.Save();
-        Show(id);
-        _ = Run();
-    }
-
-    static void Show(string id)
-    {
+        App.Settings.Theme = id;
+        App.Settings.Save();
         Look.Apply(id);
         (Application.Current.MainWindow as MainWindow)?.Rebuild();
-    }
-
-    /// <summary>Sends the theme picked here, or takes the one picked on another device.</summary>
-    public static async Task Run()
-    {
-        if (busy) return;
-        busy = true;
-        var s = App.Settings;
-        try
-        {
-            while (s.ThemeToSend)
-            {
-                var sent = s.Theme;
-                await App.Api.SetLook(sent);
-                if (s.Theme == sent) { s.ThemeToSend = false; s.Save(); return; }
-            }
-            var v = await App.Api.Look();
-            if (s.ThemeToSend) return; // picked here meanwhile: it goes at the next pass
-            if (v == "") { if (s.Theme != "classic") await App.Api.SetLook(s.Theme); }
-            else if (v != s.Theme && Look.ById(v) != null) { s.Theme = v; s.Save(); Show(v); }
-        }
-        catch { } // server away or not updated yet: tried again later
-        finally { busy = false; }
     }
 }

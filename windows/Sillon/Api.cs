@@ -158,9 +158,6 @@ public class Api(Settings settings)
         JsonSerializer.Deserialize<T>(await Call(method, path, body, timeout), Json.Options) ?? new T();
 
     public Task<ClipList> Clips() => Call<ClipList>(HttpMethod.Get, "/api/clips");
-    /// <summary>The theme shared by all the user's devices; "" when none was picked yet.</summary>
-    public async Task<string> Look() => JsonNode.Parse(await Call(HttpMethod.Get, "/api/look"))?["theme"]?.GetValue<string>() ?? "";
-    public Task SetLook(string theme) => Call(HttpMethod.Put, "/api/look", new { theme });
     public Task<List<RecentItem>> Recent(int limit = 30) => Call<List<RecentItem>>(HttpMethod.Get, $"/api/recent?limit={limit}");
     public Task<CatalogSearch> CatalogSearch(string q) => Call<CatalogSearch>(HttpMethod.Get, "/api/catalog/search?limit=20&q=" + Uri.EscapeDataString(q));
 

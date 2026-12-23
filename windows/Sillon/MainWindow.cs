@@ -17,8 +17,15 @@ public class MainWindow : Window
     readonly Player player = App.Player;
     ContentControl page = new();
     Border right = new();
-    readonly Stack<Func<Task<UIElement>>> history = new();
-    Func<Task<UIElement>>? currentPage;
+    /// <summary>A page of the history: how to make it, the page as it was left, and how far it was scrolled.</summary>
+    sealed class Visit
+    {
+        public required Func<Task<UIElement>> Build;
+        public UIElement? Kept;
+        public double Offset;
+    }
+    readonly Stack<Visit> history = new();
+    Visit? visit;
     string panel = "";
     public readonly HashSet<string> Favorites = new();
     public readonly HashSet<string> FavoriteAlbums = new();
@@ -63,17 +70,10 @@ public class MainWindow : Window
             Refresh();
             devices = new DeviceLink(App.Api, App.Settings, player, this);
             devices.Start();
-            _ = LookSync.Run();
-            // A theme picked on the phone while this window stays open
-            var themes = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-            themes.Tick += (_, _) => { if (WindowState != WindowState.Minimized) _ = LookSync.Run(); };
-            themes.Start();
-            Closed += (_, _) => themes.Stop();
             await LoadFavorites();
             await TakeOverFromOtherDevice();
         };
         // Back to the window after a while (the phone may have played meanwhile)
-        Activated += (_, _) => { if ((DateTime.Now - lastLookCheck).TotalSeconds > 20) { lastLookCheck = DateTime.Now; _ = LookSync.Run(); } };
         Activated += async (_, _) => { if ((DateTime.Now - lastResumeCheck).TotalMinutes > 1) await TakeOverFromOtherDevice(); };
         Closing += (_, _) =>
         {
@@ -94,10 +94,21 @@ public class MainWindow : Window
                 if (WindowStyle == WindowStyle.None) ToggleFullScreen(); else CloseFull();
                 e.Handled = true;
             }
+            else if (e.Key == Key.BrowserBack || (e.Key == Key.System && e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)
+                || (e.Key == Key.Back && Keyboard.FocusedElement is not (TextBox or PasswordBox)))
+            {
+                if (full != null) CloseFull(); else Back();
+                e.Handled = true;
+            }
+        };
+        // The side button of the mouse, like in a browser
+        PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.XButton1) return;
+            if (full != null) CloseFull(); else Back();
+            e.Handled = true;
         };
     }
-
-    DateTime lastLookCheck = DateTime.Now;
 
     void BuildWindow()
     {
@@ -130,11 +141,13 @@ public class MainWindow : Window
     {
         var wasFull = full != null;
         var open = panel;
+        Leave();
+        foreach (var v in history) v.Kept = null; // made with the old colours
         full = null;
         BuildWindow();
         panel = "";
         if (open != "") TogglePanel(open);
-        if (currentPage != null) _ = Show(currentPage, quiet: true);
+        if (visit != null) _ = Show(visit, quiet: true);
         if (wasFull) OpenFull();
         if (mini != null)
         {
@@ -308,43 +321,94 @@ public class MainWindow : Window
 
     public void Navigate(Func<Task<UIElement>> build, bool push = true)
     {
-        if (push && currentPage != null) history.Push(currentPage);
-        currentPage = build;
-        _ = Show(build);
+        Leave();
+        if (push && visit != null)
+        {
+            visit.Kept = page.Content is FrameworkElement { Tag: NotKept } || !shown ? null : page.Content as UIElement;
+            history.Push(visit);
+            // Only the last pages stay in memory; the older ones are made again, at the same place
+            foreach (var old in history.Skip(8)) old.Kept = null;
+        }
+        visit = new Visit { Build = build };
+        _ = Show(visit);
     }
 
-    public void Back() { if (history.Count > 0) Navigate(history.Pop(), push: false); }
+    /// <summary>Tag of a page made again when coming back to it (what it shows changes meanwhile).</summary>
+    public const string NotKept = "not-kept";
+    /// <summary>The page itself is on screen (not "Chargement…" or an error).</summary>
+    bool shown;
 
-    async Task Show(Func<Task<UIElement>> build, int retries = 0, bool quiet = false)
+    /// <summary>The previous page, exactly as it was left: same list, same place in it.</summary>
+    public void Back()
     {
-        if (!quiet) page.Content = Center(T("Chargement…", 14, Dim));
+        if (history.Count == 0) return;
+        visit = history.Pop();
+        if (visit.Kept is not { } el) { _ = Show(visit); return; }
+        visit.Kept = null;
+        page.Content = el;
+        shown = true;
+        Restore(visit, el);
+    }
+
+    /// <summary>Remembers how far the page on screen is scrolled.</summary>
+    void Leave()
+    {
+        if (visit != null && shown && page.Content is DependencyObject d && Scroller(d) is { } sv) visit.Offset = sv.VerticalOffset;
+    }
+
+    static ScrollViewer? Scroller(DependencyObject d) => d as ScrollViewer ?? d.FindVisualScroll();
+
+    void Restore(Visit v, UIElement el)
+    {
+        if (v.Offset <= 0) return;
+        void Go()
+        {
+            if (page.Content == el && Scroller(el) is { VerticalOffset: 0 } sv) sv.ScrollToVerticalOffset(v.Offset);
+        }
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, Go);
+        // A list filled during its first layout only has its height after the next one
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, Go);
+    }
+
+    async Task Show(Visit v, int retries = 0, bool quiet = false)
+    {
+        if (!quiet) { shown = false; page.Content = Center(T("Chargement…", 14, Dim)); }
         try
         {
-            var el = await build();
-            if (currentPage == build) page.Content = el;
+            var el = await v.Build();
+            if (visit != v) return;
+            if (quiet) Leave();
+            page.Content = el;
+            shown = true;
+            Restore(v, el);
         }
         catch (Exception e)
         {
-            if (currentPage != build) return;
+            if (visit != v) return;
+            shown = false;
             // 502 / 503: the server is starting again (container update) - try again by itself a few times
             if (retries < 5 && (e.Message.Contains("502") || e.Message.Contains("503") || e is System.Net.Http.HttpRequestException))
             {
                 page.Content = Center(T("Le serveur redémarre… nouvel essai dans 5 s", 14, Dim));
                 await Task.Delay(5000);
-                if (currentPage == build) await Show(build, retries + 1);
+                if (visit == v) await Show(v, retries + 1);
                 return;
             }
             var box = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             box.Children.Add(T("Serveur injoignable : " + e.Message, 14, Error, wrap: true));
-            box.Children.Add(Btn(T("Réessayer", 14, Accent), () => _ = Show(build), padding: 10));
+            box.Children.Add(Btn(T("Réessayer", 14, Accent), () => _ = Show(v), padding: 10));
             page.Content = Center(box);
         }
     }
 
-    /// <summary>Shows a page again when a fresher copy came from the server, if the user is still on it.</summary>
-    public void ReloadIfShowing(UIElement e) { if (page.Content == e && currentPage != null) _ = Show(currentPage, quiet: true); }
+    /// <summary>Shows a page again when a fresher copy came from the server; one left behind is made again on the way back.</summary>
+    public void ReloadIfShowing(UIElement e)
+    {
+        if (page.Content == e && visit != null) _ = Show(visit, quiet: true);
+        else foreach (var v in history) if (v.Kept == e) v.Kept = null;
+    }
 
-    public void ReloadPage() { if (currentPage != null) _ = Show(currentPage); }
+    public void ReloadPage() { if (visit != null) { Leave(); _ = Show(visit); } }
 
     static UIElement Center(UIElement e)
     {

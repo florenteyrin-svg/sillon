@@ -15,9 +15,8 @@ public class Settings
     /// <summary>Bit-perfect: the sound card is used alone (WASAPI exclusive), the file's format sent as is.</summary>
     public bool Exclusive { get; set; } = true;
     public string? OutputDeviceId { get; set; }
-    /// <summary>The theme (Look.cs), the same on every device; ThemeToSend: picked here, the server does not know yet.</summary>
+    /// <summary>The theme of this PC (Look.cs).</summary>
     public string Theme { get; set; } = "classic";
-    public bool ThemeToSend { get; set; }
     /// <summary>The big player: "objet" (record, CD, cassette...) or "original" (the cover), like on the phone.</summary>
     public string PlayerSkin { get; set; } = "objet";
     public double WindowWidth { get; set; } = 1280;

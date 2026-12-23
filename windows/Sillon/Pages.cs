@@ -38,6 +38,14 @@ public static class Pages
         return list;
     }
 
+    /// <summary>Fills a list again (fresher copy from the server) without moving it on screen.</summary>
+    static void KeepPlace(ListBox list, Action fill)
+    {
+        var offset = list.FindVisualScroll()?.VerticalOffset ?? 0;
+        fill();
+        if (offset > 0) list.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => list.FindVisualScroll()?.ScrollToVerticalOffset(offset));
+    }
+
     static FrameworkElement BackButton(Brush? color = null)
     {
         var b = IconBtn(GBack, Main.Back, "Retour", 16, color ?? Accent);
@@ -53,10 +61,20 @@ public static class Pages
         return t;
     }
 
-    public static FrameworkElement AlbumTile(string title, string? subtitle, string? art, string? quality, Action onClick, double size = 170)
+    public static FrameworkElement AlbumTile(string title, string? subtitle, string? art, string? quality, Action onClick, double size = 170, Action? play = null)
     {
         var sp = new StackPanel { Width = size };
-        sp.Children.Add(Cover(art, size, 8));
+        var cover = Cover(art, size, 8);
+        FrameworkElement? playBtn = null;
+        if (play == null) sp.Children.Add(cover);
+        else
+        {
+            playBtn = CoverPlay(play);
+            var over = new Grid { Width = size, Height = size };
+            over.Children.Add(cover);
+            over.Children.Add(playBtn);
+            sp.Children.Add(over);
+        }
         var t = T(title, 13, QualityBrush(quality), FontWeights.SemiBold);
         t.Margin = new Thickness(0, 6, 0, 0);
         sp.Children.Add(t);
@@ -64,8 +82,58 @@ public static class Pages
         sp.Children.Add(QualityTag(quality));
         var c = Clickable(sp, onClick, 10, new Thickness(6));
         c.Margin = new Thickness(0, 0, 8, 8);
+        if (playBtn != null)
+        {
+            c.MouseEnter += (_, _) => playBtn.Visibility = Visibility.Visible;
+            c.MouseLeave += (_, _) => playBtn.Visibility = Visibility.Hidden;
+        }
         return c;
     }
+
+    /// <summary>The round play button that comes on a cover under the mouse: plays everything without opening it.</summary>
+    static FrameworkElement CoverPlay(Action play)
+    {
+        var triangle = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L15,9 L0,18 Z"), Fill = OnAccent, Margin = new Thickness(4, 0, 0, 0) };
+        var b = Btn(triangle, play, "Lecture", 0, Accent, 22);
+        b.Width = b.Height = 44;
+        b.HorizontalAlignment = HorizontalAlignment.Right;
+        b.VerticalAlignment = VerticalAlignment.Bottom;
+        b.Margin = new Thickness(0, 0, 10, 10);
+        b.Visibility = Visibility.Hidden;
+        b.Focusable = false;
+        b.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 2, Opacity = 0.45 };
+        return b;
+    }
+
+    static int playAsked;
+
+    /// <summary>Gets the songs, then plays them from the first; if another cover was clicked meanwhile, that one wins.</summary>
+    static async void PlayAll(Func<Task<List<Track>>> songs)
+    {
+        var asked = ++playAsked;
+        try
+        {
+            var tracks = await songs();
+            if (asked != playAsked) return;
+            if (tracks.Count == 0) Main.Toast("Aucun titre à lire"); else Player.PlayList(tracks);
+        }
+        catch (Exception e) { Main.Toast("Lecture impossible : " + e.Message); }
+    }
+
+    static Action PlayAlbum(string id) => () => PlayAll(async () => (await Api.Album(id)).Song.Select(s => s.ToTrack()).ToList());
+    static Action PlayPlaylist(string id) => () => PlayAll(async () => (await Api.Playlist(id)).Entry.Select(s => s.ToTrack()).ToList());
+    static Action PlayCatalogAlbum(CatalogAlbum a) => a.InLibrary && a.LibraryId != null ? PlayAlbum(a.LibraryId)
+        : () => PlayAll(async () => CatalogAlbumTracks(await Api.CatalogAlbum(a.Id) ?? throw new ApiException("Album introuvable")));
+    static Action PlayCatalogPlaylist(string id) => () => PlayAll(async () =>
+        (await Api.CatalogPlaylist(id) ?? throw new ApiException("Playlist introuvable")).Tracks.Select(s => s.ToTrack()).ToList());
+
+    static List<Track> CatalogAlbumTracks(CatalogAlbum a) => a.Tracks.Select(s =>
+    {
+        s.AlbumId ??= a.Id;
+        if (string.IsNullOrEmpty(s.AlbumName)) s.AlbumName = a.Name;
+        s.ArtworkTemplate ??= a.ArtworkTemplate;
+        return s.ToTrack();
+    }).ToList();
 
     static WrapPanel Grid() => new() { Orientation = Orientation.Horizontal };
 
@@ -184,14 +252,14 @@ public static class Pages
         if (pls.Count > 0)
         {
             body.Children.Add(Section("Playlists"));
-            body.Children.Add(Row(pls.Select(p => AlbumTile(p.Name, $"{p.SongCount} titres", Api.CoverUrl(p.Id, 300), null, () => Main.Navigate(() => Playlist(p.Id)), 150))));
+            body.Children.Add(Row(pls.Select(p => AlbumTile(p.Name, $"{p.SongCount} titres", Api.CoverUrl(p.Id, 300), null, () => Main.Navigate(() => Playlist(p.Id)), 150, PlayPlaylist(p.Id)))));
         }
         var newest = await newestTask;
         if (newest.Count > 0)
         {
             body.Children.Add(Section("Ajouts récents"));
             var g = Grid();
-            foreach (var a in newest) g.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id))));
+            foreach (var a in newest) g.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id)), play: PlayAlbum(a.Id)));
             body.Children.Add(g);
         }
         return Scroll(body);
@@ -205,7 +273,7 @@ public static class Pages
         var body = PageBody();
         body.Children.Add(Header("Playlists", $"{pls.Count} playlists", back: false));
         var g = Grid();
-        foreach (var p in pls) g.Children.Add(AlbumTile(p.Name, p.Smart ? $"Intelligente · {p.SongCount} titres" : $"{p.SongCount} titres", Api.CoverUrl(p.Id, 300), null, () => Main.Navigate(() => Playlist(p.Id))));
+        foreach (var p in pls) g.Children.Add(AlbumTile(p.Name, p.Smart ? $"Intelligente · {p.SongCount} titres" : $"{p.SongCount} titres", Api.CoverUrl(p.Id, 300), null, () => Main.Navigate(() => Playlist(p.Id)), play: PlayPlaylist(p.Id)));
         body.Children.Add(g);
         return Scroll(body);
     }
@@ -237,7 +305,9 @@ public static class Pages
     {
         Action<List<Album>>? update = null;
         var all = await LocalCache.Load("starred-albums", Api.StarredAlbums, fresh => update?.Invoke(fresh));
-        return AlbumGrid("Albums préférés", all, back: false, out update, empty: "Clique sur le cœur d'un album pour l'ajouter ici");
+        var list = AlbumGrid("Albums préférés", all, back: false, out update, empty: "Clique sur le cœur d'un album pour l'ajouter ici");
+        ((FrameworkElement)list).Tag = MainWindow.NotKept; // a heart may change on the album's page
+        return list;
     }
 
     static UIElement AlbumGrid(string title, List<Album> albums, bool back, string? empty = null) =>
@@ -262,22 +332,25 @@ public static class Pages
                 {
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(26, 0, 0, 0) };
                     foreach (var a in chunk)
-                        row.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id))));
+                        row.Children.Add(AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id)), play: PlayAlbum(a.Id)));
                     return row;
                 }, 238));
             }
         }
         update = fresh =>
         {
-            var offset = list.FindVisualScroll()?.VerticalOffset;
-            albums = fresh;
-            if (lastPer > 0) Fill();
-            if (offset != null) list.FindVisualScroll()?.ScrollToVerticalOffset(offset.Value);
+            KeepPlace(list, () => { albums = fresh; if (lastPer > 0) Fill(); });
         };
         list.SizeChanged += (_, _) =>
         {
             var per = Math.Max(1, (int)((list.ActualWidth - 60) / 190));
-            if (per != lastPer) { lastPer = per; Fill(); }
+            if (per == lastPer) return;
+            // Another width: the same albums stay on screen
+            var top = list.FindVisualScroll()?.VerticalOffset ?? 0;
+            var kept = top > 1 && lastPer > 0 ? 1 + (top - 1) * lastPer / per : top;
+            lastPer = per;
+            Fill();
+            if (kept > 0) list.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => list.FindVisualScroll()?.ScrollToVerticalOffset(kept));
         };
         return list;
     }
@@ -305,7 +378,7 @@ public static class Pages
                     Columns((T(a.Name, 15), Star), (T(a.AlbumCount > 0 ? $"{a.AlbumCount} albums" : "", 12, Dim), Auto)),
                     () => Main.Navigate(() => Artist(a.Id)), 6, new Thickness(10, 9, 10, 9)), 38) { Margin = new Thickness(24, 0, 24, 0) });
         }
-        Fill(await LocalCache.Load("artists", Api.Artists, Fill));
+        Fill(await LocalCache.Load("artists", Api.Artists, fresh => KeepPlace(list, () => Fill(fresh))));
         return list;
     }
 
@@ -440,7 +513,7 @@ public static class Pages
         sp.Children.Add(shuffle);
         body.Children.Add(sp);
         var g = Grid();
-        foreach (var al in a.Album) g.Children.Add(AlbumTile(al.Name, al.Year > 0 ? al.Year.ToString() : null, Api.CoverUrl(al.Id, 300), al.Quality, () => Main.Navigate(() => Album(al.Id))));
+        foreach (var al in a.Album) g.Children.Add(AlbumTile(al.Name, al.Year > 0 ? al.Year.ToString() : null, Api.CoverUrl(al.Id, 300), al.Quality, () => Main.Navigate(() => Album(al.Id)), play: PlayAlbum(al.Id)));
         body.Children.Add(g);
         return Scroll(body);
     }
@@ -473,7 +546,7 @@ public static class Pages
             foreach (var a in artists) wp.Children.Add(Clickable(T(a.Name, 15, Text, FontWeights.SemiBold), () => Main.Navigate(() => Artist(a.Id)), 16, new Thickness(14, 8, 14, 8)));
             body.Children.Add(wp);
         }
-        if (albums.Count > 0) body.Children.Add(Row(albums.Select(a => AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id)), 150))));
+        if (albums.Count > 0) body.Children.Add(Row(albums.Select(a => AlbumTile(a.Name, a.Artist, Api.CoverUrl(a.Id, 300), a.Quality, () => Main.Navigate(() => Album(a.Id)), 150, PlayAlbum(a.Id)))));
         var lib = songs.Select(s => s.ToTrack()).ToList();
         body.Children.Add(Tracks(lib));
 
@@ -483,7 +556,7 @@ public static class Pages
         if (cat.Artists.Count > 0) body.Children.Add(Row(cat.Artists.Take(10).Select(ArtistTile)));
         if (cat.Albums.Count > 0)
             body.Children.Add(Row(cat.Albums.Select(a => AlbumTile(a.Name, a.ArtistLine, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
-                () => Main.Navigate(() => CatalogAlbum(a.Id)), 150))));
+                () => Main.Navigate(() => CatalogAlbum(a.Id)), 150, PlayCatalogAlbum(a)))));
         var ctracks = cat.Songs.Select(s => s.ToTrack()).ToList();
         var list = new StackPanel();
         for (var i = 0; i < ctracks.Count; i++)
@@ -507,13 +580,7 @@ public static class Pages
     {
         var a = await Api.CatalogAlbum(id) ?? throw new ApiException("Album introuvable");
         _ = Safe(async () => { await Api.CatalogPrepare(a.Tracks.Select(x => { x.AlbumId ??= a.Id; return x; }).ToList()); return ""; });
-        var tracks = a.Tracks.Select(s =>
-        {
-            s.AlbumId ??= a.Id;
-            if (string.IsNullOrEmpty(s.AlbumName)) s.AlbumName = a.Name;
-            s.ArtworkTemplate ??= a.ArtworkTemplate;
-            return s.ToTrack();
-        }).ToList();
+        var tracks = CatalogAlbumTracks(a);
         var body = PageBody();
         body.Children.Add(BackButton());
         var head = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 0, 0) };
@@ -558,7 +625,7 @@ public static class Pages
     }
 
     static FrameworkElement PlaylistTile(CatalogPlaylist p) =>
-        AlbumTile(p.Name, p.CuratorName, Api.AppleArtwork(p.ArtworkTemplate, 300), null, () => Main.Navigate(() => CatalogPlaylist(p.Id)), 150);
+        AlbumTile(p.Name, p.CuratorName, Api.AppleArtwork(p.ArtworkTemplate, 300), null, () => Main.Navigate(() => CatalogPlaylist(p.Id)), 150, PlayCatalogPlaylist(p.Id));
 
     static StackPanel CatalogTracks(List<CatalogSong> songs, bool numbers = false)
     {
@@ -598,7 +665,7 @@ public static class Pages
         {
             body.Children.Add(Section("Top albums"));
             body.Children.Add(Row(d.TopAlbums.Select(a => AlbumTile(a.Name, a.ArtistLine, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
-                () => Main.Navigate(() => a.InLibrary && a.LibraryId != null ? Album(a.LibraryId) : CatalogAlbum(a.Id)), 150))));
+                () => Main.Navigate(() => a.InLibrary && a.LibraryId != null ? Album(a.LibraryId) : CatalogAlbum(a.Id)), 150, PlayCatalogAlbum(a)))));
         }
         foreach (var (title, list) in new[] { ("Playlists du moment", d.TopPlaylists) }.Concat(d.Moods.Select(m => (m.Title, m.Playlists))))
         {
@@ -658,7 +725,7 @@ public static class Pages
             if (list.Count == 0) continue;
             body.Children.Add(Section(title));
             body.Children.Add(Row(list.Select(a => AlbumTile(a.Name, a.Year, Api.AppleArtwork(a.ArtworkTemplate, 300), null,
-                () => Main.Navigate(() => a.InLibrary && a.LibraryId != null ? Album(a.LibraryId) : CatalogAlbum(a.Id)), 150))));
+                () => Main.Navigate(() => a.InLibrary && a.LibraryId != null ? Album(a.LibraryId) : CatalogAlbum(a.Id)), 150, PlayCatalogAlbum(a)))));
         }
         return Scroll(body);
     }

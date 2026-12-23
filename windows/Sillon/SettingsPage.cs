@@ -13,7 +13,6 @@ public static class SettingsPage
         var page = new StackPanel { Margin = new Thickness(32, 24, 32, 32) };
         page.Children.Add(Banner("Réglages"));
         page.Children.Add(Sec("Thème"));
-        page.Children.Add(T("Le même sur ton téléphone, ton PC et ton Apple TV : change-le ici, les autres suivent.", 13, Dim, wrap: true));
         page.Children.Add(Themes());
         var body = new StackPanel { MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left };
         page.Children.Add(body);
@@ -94,7 +93,7 @@ public static class SettingsPage
             var sp = new StackPanel();
             sp.Children.Add(band); sp.Children.Add(foot);
             var card = new Border { Width = 200, Child = sp, Background = l.Bg, BorderBrush = on ? Accent : Look.Current.Line, BorderThickness = new Thickness(on ? 3 : 1), Margin = new Thickness(on ? 0 : 2), ToolTip = l.Blurb };
-            g.Children.Add(Clickable(card, () => LookSync.Pick(l.Id), 6, new Thickness(4)));
+            g.Children.Add(Clickable(card, () => LookChoice.Pick(l.Id), 6, new Thickness(4)));
         }
         return g;
     }
