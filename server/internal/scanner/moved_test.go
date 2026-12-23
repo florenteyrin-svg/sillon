@@ -177,3 +177,19 @@ func TestDeletedSongIsNotReplaced(t *testing.T) {
 		t.Fatal("ids changed")
 	}
 }
+
+// A folder with accents that moves must not stay at its old place too.
+func TestAccentedFolderMoves(t *testing.T) {
+	l := newLib(t)
+	l.flac("Mes FLAC/Zao - Soleil liés/01.flac", "Un", 1)
+	l.flac("Mes FLAC/Zao - Soleil liés 2/01.flac", "Deux", 1)
+	l.scan()
+	id := l.id("Mes FLAC/Zao - Soleil liés/01.flac")
+	l.like(id)
+	l.mv("Mes FLAC/Zao - Soleil liés", "Mes FLAC/Albums/Zao - Soleil liés")
+	l.s.UpdatePaths([]string{l.p("Mes FLAC/Zao - Soleil liés"), l.p("Mes FLAC/Albums")})
+	l.check("Mes FLAC/Albums/Zao - Soleil liés/01.flac", id, 1)
+	if ts, _ := l.d.QueryTracks(``); len(ts) != 2 {
+		t.Fatalf("%d songs, want 2", len(ts))
+	}
+}

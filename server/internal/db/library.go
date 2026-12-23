@@ -149,11 +149,11 @@ func (d *DB) DeletePaths(paths []string, prefix bool) (int64, error) {
 	var n int64
 	for _, p := range paths {
 		var res sql.Result
-		if prefix {
-			if _, err := tx.Exec(rememberGone+`path = ? OR substr(path, 1, ?) = ?`, p, len(p)+1, p+"/"); err != nil {
+		if prefix { // everything under p/ ("0" comes right after "/")
+			if _, err := tx.Exec(rememberGone+`path = ? OR (path > ? AND path < ?)`, p, p+"/", p+"0"); err != nil {
 				return 0, err
 			}
-			res, err = tx.Exec(`DELETE FROM tracks WHERE path = ? OR substr(path, 1, ?) = ?`, p, len(p)+1, p+"/")
+			res, err = tx.Exec(`DELETE FROM tracks WHERE path = ? OR (path > ? AND path < ?)`, p, p+"/", p+"0")
 		} else {
 			if _, err := tx.Exec(rememberGone+`path = ?`, p); err != nil {
 				return 0, err
