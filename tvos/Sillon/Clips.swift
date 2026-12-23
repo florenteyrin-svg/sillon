@@ -37,7 +37,6 @@ struct ClipsView: View {
                 .padding(.bottom, 60)
             }
             .scrollClipDisabled()
-            .onAppear { if UserDefaults.standard.string(forKey: "shot") == "clip", let c = clips.first { playing = ClipPick(clips: [c], start: c) } }
         }
         .fullScreenCover(item: $playing) { p in
             ClipScreen(pick: p) { playing = nil }.ignoresSafeArea()

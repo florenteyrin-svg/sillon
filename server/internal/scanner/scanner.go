@@ -26,6 +26,8 @@ type Scanner struct {
 	scanning atomic.Bool
 	count    atomic.Int64
 	lastScan atomic.Int64
+
+	movesStuck bool // the list of moves could not be removed: said once
 }
 
 func New(root string, d *db.DB, hub *events.Hub) *Scanner {
@@ -77,6 +79,65 @@ func (s *Scanner) ignored(full string) bool {
 	}
 }
 
+// MovesFile is the list of moves and conversions left by the program that sorts the folders (Spiral). Sillon takes it
+// into its database and removes it (takeMoves).
+const MovesFile = ".sillon/deplacements.jsonl"
+
+// followMoves lets the songs that only changed place or format keep their id (favourites, playlists, plays).
+func (s *Scanner) followMoves() {
+	n, err := s.db.FollowMoves(func() map[string]string {
+		moves := s.db.KeptMoves()
+		for _, f := range []string{MovesFile + movesTaken, MovesFile} { // not taken yet
+			for from, to := range db.ReadMoves(filepath.Join(s.root, f)) {
+				moves[from] = to
+			}
+		}
+		return moves
+	})
+	if err != nil {
+		log.Printf("moves: %v", err)
+	} else if n > 0 {
+		log.Printf("moves: %d songs followed to their new place", n)
+	}
+}
+
+const (
+	movesTaken = ".lu" // added to the file's name while it is being taken
+	movesQuiet = 10 * time.Second
+)
+
+// takeMoves puts the announced moves in the database and removes their file and its folder, so that nothing stays in
+// the music folder. Only once the file has been left alone for a while. Call with s.mu held.
+func (s *Scanner) takeMoves() {
+	file := filepath.Join(s.root, MovesFile)
+	taken := file + movesTaken
+	if _, err := os.Stat(taken); err != nil { // else: left by a stop in the middle, taken first
+		info, err := os.Stat(file)
+		if err != nil || time.Since(info.ModTime()) < movesQuiet {
+			return
+		}
+		if err := os.Rename(file, taken); err != nil {
+			if !s.movesStuck {
+				log.Printf("moves: the list stays in the music folder: %v", err)
+			}
+			s.movesStuck = true
+			return
+		}
+		time.Sleep(200 * time.Millisecond) // a writer that had just opened it finishes its lines
+	}
+	moves := db.ReadMoves(taken)
+	if err := s.db.KeepMoves(moves); err != nil {
+		log.Printf("moves: %v", err)
+		return
+	}
+	if err := os.Remove(taken); err != nil {
+		log.Printf("moves: %v", err)
+		return
+	}
+	os.Remove(filepath.Dir(file)) // only when empty
+	log.Printf("moves: %d taken from the list, file removed", len(moves))
+}
+
 func isAudio(name string) bool {
 	if strings.HasPrefix(filepath.Base(name), ".") { // macOS "._" files and hidden temp files
 		return false
@@ -91,6 +152,7 @@ func (s *Scanner) Scan() error {
 	defer s.mu.Unlock()
 	s.scanning.Store(true)
 	defer s.scanning.Store(false)
+	s.takeMoves()
 	start := time.Now()
 	s.hub.Publish(events.Event{Type: "library.scan", Data: map[string]any{"scanning": true}})
 
@@ -204,6 +266,7 @@ func (s *Scanner) Scan() error {
 		}
 	}
 	if changed > 0 || len(gone) > 0 {
+		s.followMoves()
 		if err := s.db.RefreshAggregates(); err != nil {
 			return err
 		}
@@ -295,10 +358,12 @@ func (s *Scanner) UpdatePaths(fulls []string) {
 		log.Printf("watch: %v", err)
 		return
 	}
+	s.followMoves()
 	if err := s.db.RefreshAggregates(); err != nil {
 		log.Printf("watch: %v", err)
 	}
 	if len(added) > 0 {
+		s.db.ReadIDs(added) // a song that only moved took its old id back
 		ids := make([]string, 0, len(added))
 		albums := map[string]bool{}
 		for _, t := range added {

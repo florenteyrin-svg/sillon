@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"log"
 	"path"
+	"strings"
 	"time"
 )
 
@@ -123,6 +124,9 @@ func (d *DB) UpsertTracks(tracks []*Track) error {
 	}
 	defer stmt.Close()
 	for _, t := range tracks {
+		if err := keepID(tx, t); err != nil {
+			return err
+		}
 		if t.CreatedAt == 0 {
 			t.CreatedAt = time.Now().Unix()
 		}
@@ -146,9 +150,15 @@ func (d *DB) DeletePaths(paths []string, prefix bool) (int64, error) {
 	var n int64
 	for _, p := range paths {
 		var res sql.Result
-		if prefix {
-			res, err = tx.Exec(`DELETE FROM tracks WHERE path = ? OR substr(path, 1, ?) = ?`, p, len(p)+1, p+"/")
+		if prefix { // everything under p/ ("0" comes right after "/")
+			if _, err := tx.Exec(rememberGone+`path = ? OR (path > ? AND path < ?)`, p, p+"/", p+"0"); err != nil {
+				return 0, err
+			}
+			res, err = tx.Exec(`DELETE FROM tracks WHERE path = ? OR (path > ? AND path < ?)`, p, p+"/", p+"0")
 		} else {
+			if _, err := tx.Exec(rememberGone+`path = ?`, p); err != nil {
+				return 0, err
+			}
 			res, err = tx.Exec(`DELETE FROM tracks WHERE path = ?`, p)
 		}
 		if err != nil {
@@ -255,6 +265,26 @@ type Album struct {
 	Year, SongCount                                               int
 	Duration                                                      float64
 	CreatedAt                                                     int64
+}
+
+// Kind says where the album was sorted: "single" or "compilation" when it is in the folder of that name (Spiral and
+// à la carte put them in Albums, Singles and Compilations), else "album". An album not sorted yet goes by its name.
+func (a *Album) Kind() string {
+	dirs := strings.Split(a.Dir, "/")
+	for _, d := range dirs[:min(len(dirs)-1, 3)] {
+		switch strings.ToLower(d) {
+		case "albums":
+			return "album"
+		case "singles":
+			return "single"
+		case "compilations":
+			return "compilation"
+		}
+	}
+	if n := strings.ToLower(strings.TrimSpace(a.Name)); strings.HasSuffix(n, " - single") || strings.HasSuffix(n, " - ep") {
+		return "single"
+	}
+	return "album"
 }
 
 func (d *DB) QueryAlbums(tail string, args ...any) ([]*Album, error) {

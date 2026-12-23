@@ -30,19 +30,19 @@ enum Tab: Hashable { case home, albums, artists, playlists, atmos, clips, search
 final class Navigation: ObservableObject {
     static let shared = Navigation()
     @Published var tab: Tab = .home
+    /// The song whose spectrum is shown over everything
+    @Published var spectrum: SpectrumPick?
 }
 
 struct RootView: View {
     @EnvironmentObject var api: Api
     @EnvironmentObject var player: Player
-    @EnvironmentObject var looks: Looks
     @StateObject private var nav = Navigation.shared
-    @Environment(\.scenePhase) private var phase
     @Environment(\.look) private var look
 
     var body: some View {
         TabView(selection: $nav.tab) {
-            Stacked { switch UserDefaults.standard.string(forKey: "shot") { case "themes": ThemesView(); case "settings": SettingsView(); case "album": FirstAlbum(); default: HomeView() } }
+            Stacked { switch UserDefaults.standard.string(forKey: "shot") { case "themes": ThemesView(); case "settings": SettingsView(); case "album": FirstAlbum(); case "artist": FirstArtist(); default: HomeView() } }
                 .tabItem { Text("Accueil") }.tag(Tab.home)
             Stacked { AlbumsView() }
                 .tabItem { Text("Albums") }.tag(Tab.albums)
@@ -65,25 +65,20 @@ struct RootView: View {
         // the player is always on dark colours
         .preferredColorScheme(look.light && nav.tab != .nowPlaying ? .light : .dark)
         .task { await api.loadAtmos() }
+        .task { await api.loadFavorites() }
         .task {
             let shot = UserDefaults.standard.string(forKey: "shot") ?? ""
-            let tabs: [String: Tab] = ["albums": .albums, "artists": .artists, "clips": .clips, "clip": .clips, "atmos": .atmos, "playlists": .playlists, "empty": .nowPlaying]
+            let tabs: [String: Tab] = ["albums": .albums, "artists": .artists, "clips": .clips, "atmos": .atmos, "playlists": .playlists, "search": .search]
             if let t = tabs[shot] { nav.tab = t }
-            if shot.hasPrefix("play-") {
+            if shot.hasPrefix("play-") || shot == "spectre" {
                 let songs = (try? await api.randomSongs()) ?? []
-                let want = String(shot.dropFirst(5))
-                let first = songs.filter { $0.quality == want }, rest = songs.filter { $0.quality != want }
+                let first = songs.filter { $0.title == "Nuit orange" }, rest = songs.filter { $0.title != "Nuit orange" }
                 player.play((first + rest).map { api.track($0) })
                 nav.tab = .nowPlaying
+                if shot == "spectre", let s = first.first { nav.spectrum = SpectrumPick(id: s.id, title: s.title, artist: s.artist ?? "") }
             }
         }
-        .task(id: phase) {
-            // A theme picked on the phone or the PC: at the launch, at the return, and while this stays open
-            while phase == .active && !Task.isCancelled {
-                await looks.sync()
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-            }
-        }
+        .fullScreenCover(item: $nav.spectrum) { SpectrumView(pick: $0) }
         .alert("Lecture", isPresented: Binding(get: { player.message != nil }, set: { if !$0 { player.message = nil } })) {
             Button("OK") { player.message = nil }
         } message: {
@@ -127,4 +122,8 @@ struct Page<Content: View>: View {
 struct FirstAlbum: View {
     @EnvironmentObject var api: Api
     var body: some View { Loader(load: { try await api.albumList("alphabeticalByName") }) { AlbumView(id: $0[2].id) } }
+}
+struct FirstArtist: View {
+    @EnvironmentObject var api: Api
+    var body: some View { Loader(load: { try await api.artists() }) { ArtistView(id: $0.first { $0.name == "Nova Ray" }!.id) } }
 }
