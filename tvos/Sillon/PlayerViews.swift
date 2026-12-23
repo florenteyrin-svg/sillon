@@ -103,27 +103,15 @@ struct NowPlayingView: View {
     }
 
     private func full(_ t: Track) -> some View {
-        let total = max(player.duration, 1)
-        let progress = min(max(player.position / total, 0), 1)
-        return HStack(alignment: .center, spacing: 70) {
+        HStack(alignment: .center, spacing: 70) {
             VStack(spacing: 34) {
                 if skin == "objet" {
-                    SpinObject(track: big(t), progress: progress, playing: player.isPlaying)
+                    SpinObject(track: big(t), playing: player.isPlaying)
                 } else {
                     CoverImage(url: big(t).cover, size: 600).shadow(color: .black.opacity(0.5), radius: 30, y: 12)
                         .frame(width: 660)
                 }
-                VStack(spacing: 10) {
-                    Capsule().fill(.white.opacity(0.25)).frame(width: 640, height: 8)
-                        .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: max(8, 640 * progress)) }
-                    HStack {
-                        Text(player.position.clock)
-                        Spacer()
-                        Text("-" + max(player.duration - player.position, 0).clock)
-                    }
-                    .font(.caption).foregroundStyle(.white.opacity(0.72)).monospacedDigit()
-                }
-                .frame(width: 640)
+                TimeBar()
                 HStack(spacing: 24) {
                     Button { player.previous() } label: { Image(systemName: "backward.fill") }
                     Button { player.toggle() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill") }
@@ -174,13 +162,7 @@ struct NowPlayingView: View {
         .padding(.horizontal, 60)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            ZStack {
-                Color.black
-                AsyncImage(url: t.cover) { img in img.resizable().aspectRatio(contentMode: .fill) } placeholder: { Color.black }
-                    .blur(radius: 90)
-                Color.black.opacity(0.5)
-            }
-            .ignoresSafeArea()
+            SoftCover(url: t.cover).ignoresSafeArea()
         }
     }
 
@@ -190,6 +172,24 @@ struct NowPlayingView: View {
         c.queryItems = c.queryItems?.map { $0.name == "size" ? URLQueryItem(name: "size", value: "1000") : $0 }
         return Track(id: t.id, songId: t.songId, title: t.title, artist: t.artist, album: t.album, cover: c.url ?? u, url: t.url,
                      fallback: t.fallback, duration: t.duration, atmos: t.atmos, quality: t.quality)
+    }
+}
+
+private struct TimeBar: View {
+    @ObservedObject var head = Player.shared.head
+    var body: some View {
+        let progress = min(max(head.position / max(head.duration, 1), 0), 1)
+        VStack(spacing: 10) {
+            Capsule().fill(.white.opacity(0.25)).frame(width: 640, height: 8)
+                .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: max(8, 640 * progress)) }
+            HStack {
+                Text(head.position.clock)
+                Spacer()
+                Text("-" + max(head.duration - head.position, 0).clock)
+            }
+            .font(.caption).foregroundStyle(.white.opacity(0.72)).monospacedDigit()
+        }
+        .frame(width: 640)
     }
 }
 

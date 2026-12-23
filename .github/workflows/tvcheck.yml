@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   check:
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel], v: [tvos, tvos-old] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -21,11 +21,12 @@ jobs:
           wait
       - name: build
         run: |
-          cd tvos && ../xg/xcodegen/bin/xcodegen generate
-          xcodebuild -project Sillon.xcodeproj -target Sillon -configuration Debug -sdk appletvsimulator SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build > ../build.log 2>&1 || { grep -E "error:" ../build.log | sort -u; tail -5 ../build.log; exit 1; }
-          grep -E "warning:" ../build.log | grep Sillon/ | sort -u | head -20
-      - name: pictures
-        run: bash shots.sh
+          (cd ${{ matrix.v }} && ../xg/xcodegen/bin/xcodegen generate)
+          xcodebuild build-for-testing -project ${{ matrix.v }}/Sillon.xcodeproj -scheme Trial -destination 'generic/platform=tvOS Simulator' -derivedDataPath dd ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E "error:" build.log | sort -u; tail -5 build.log; exit 1; }
+          grep -E "warning:" build.log | grep Sillon/ | sort -u | head -20
+      - name: measure
+        timeout-minutes: 16
+        run: bash shots.sh ${{ matrix.v }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "shots-${{ matrix.os }}", path: "shots/*", if-no-files-found: ignore }
+        with: { name: "shots-${{ matrix.v }}", path: "shots/**", if-no-files-found: ignore }

@@ -2,59 +2,25 @@ import SwiftUI
 
 /// The "objet" player, like on the phone (RetroFull.kt) and the PC (Objects.cs): a record for Hi-Res, a CD for
 /// Lossless, a cassette for MP3 / AAC, a reel-to-reel for Dolby Atmos. It turns only while the music plays.
-/// What never changes is drawn once; at each frame only the turning parts are rotated.
+/// Everything is drawn once; the turning parts are pictures moved by the graphics chip (Moving.swift).
 struct SpinObject: View {
     let track: Track
-    let progress: Double
     let playing: Bool
     var height: CGFloat = 600
-    @State private var clock = SpinClock()
-    @State private var settled = false // the tonearm has gone back
+    @ObservedObject var head = Player.shared.head
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !playing && settled)) { ctx in
-            let t = clock.step(ctx.date, playing: playing, progress: progress)
-            switch track.quality {
-            case "hires": Vinyl(cover: track.cover, time: t, arm: clock.arm, k: height / 340)
-            case "cd": Disc(cover: track.cover, time: t, k: height / 325)
-            case "atmos": Reels(track: track, progress: progress, time: t, playing: playing, k: height / 355)
-            default: Cassette(track: track, progress: progress, time: t, k: 2)
+        // by steps: what follows the progress of the song is not drawn again for nothing
+        let progress = (min(max(head.position / max(head.duration, 1), 0), 1) * 400).rounded() / 400
+        Group {
+            switch UserDefaults.standard.string(forKey: "q") ?? track.quality {
+            case "hires": Vinyl(cover: track.cover, progress: progress, playing: playing, k: height / 340)
+            case "cd": Disc(cover: track.cover, playing: playing, k: height / 325)
+            case "atmos": Reels(progress: progress, second: Int(head.position), playing: playing, k: height / 355)
+            default: Cassette(track: track, progress: progress, playing: playing, k: 2)
             }
         }
         .frame(width: 660, height: height)
-        .task(id: playing) {
-            settled = false
-            guard !playing else { return }
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            if !Task.isCancelled { settled = true }
-        }
-    }
-}
-
-/// Seconds of turning: they stop with the music.
-final class SpinClock {
-    private var last: Date?
-    private(set) var time = 0.0
-    private(set) var arm = 2.0
-
-    func step(_ now: Date, playing: Bool, progress: Double) -> Double {
-        let dt = last.map { min(max(now.timeIntervalSince($0), 0), 0.1) } ?? 0
-        last = now
-        if playing { time += dt }
-        let target = playing ? SpinClock.angle(radius: 142 - 78 * min(max(progress, 0), 1)) : 2
-        arm += (target - arm) * min(1, dt * 5)
-        return time
-    }
-
-    /// The angle that puts the needle at this distance from the centre of the record.
-    private static func angle(radius: Double) -> Double {
-        var lo = 0.0, hi = 70.0
-        for _ in 0..<30 {
-            let m = (lo + hi) / 2, a = m * .pi / 180
-            let x = 318 - 236 * sin(a) - 165, y = 52 + 236 * cos(a) - 165
-            if (x * x + y * y).squareRoot() > radius { lo = m } else { hi = m }
-        }
-        return (lo + hi) / 2
     }
 }
 
@@ -92,12 +58,51 @@ private struct Drawn: View {
     }
 }
 
+/// A drawing made once into a picture, for the parts that move.
+@MainActor
+private enum Drawings {
+    private static var made: [String: UIImage] = [:]
+    static func picture<V: View>(_ name: String, _ k: CGFloat, _ scale: CGFloat, _ view: () -> V) -> UIImage? {
+        let key = "\(name) \(k) \(scale)"
+        if let done = made[key] { return done }
+        let r = ImageRenderer(content: view())
+        r.scale = scale
+        made[key] = r.uiImage
+        return made[key]
+    }
+}
+
+/// The cover in a circle, turning.
+private struct RoundCover: View {
+    let url: URL?
+    let empty: String
+    let side: CGFloat, speed: Double
+    let playing: Bool
+    @Environment(\.displayScale) private var scale
+    @State private var loaded: (url: URL, image: UIImage)?
+
+    var body: some View {
+        let pixels = Int(side * scale)
+        ZStack {
+            Circle().fill(Color(hex: empty))
+            Moving(image: loaded?.url == url ? loaded?.image : Pictures.shared.ready(url, pixels: pixels, as: .round),
+                   size: CGSize(width: side, height: side), motion: .turn(speed), playing: playing)
+        }
+        .frame(width: side, height: side)
+        .task(id: url) {
+            guard let url, loaded?.url != url, let image = await Pictures.shared.load(url, pixels: pixels, as: .round) else { return }
+            loaded = (url, image)
+        }
+    }
+}
+
 /// The cover, over a plain colour while it loads.
 private struct Art: View {
     let url: URL?
     let empty: String
+    let side: CGFloat
     var body: some View {
-        AsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: { Color(hex: empty) }
+        Picture(url: url, size: side) { Color(hex: empty) }.frame(width: side, height: side).clipped()
     }
 }
 
@@ -105,20 +110,37 @@ private struct Art: View {
 
 private struct Vinyl: View {
     let cover: URL?
-    let time: Double, arm: Double
+    let progress: Double
+    let playing: Bool
     let k: CGFloat
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let turn = Angle.degrees((time * 200).truncatingRemainder(dividingBy: 360))
         ZStack(alignment: .topLeading) {
             Circle().fill(.black.opacity(0.4)).frame(width: 330 * k, height: 330 * k).offset(y: 11 * k)
-            VinylPlatter(k: k).rotationEffect(turn)
+            Moving(image: Drawings.picture("platter", k, scale) { VinylPlatter(k: k) }, size: CGSize(width: 330 * k, height: 330 * k),
+                   motion: .turn(200), playing: playing)
             VinylDisc(k: k)
-            Art(url: cover, empty: "#7A2E2E").frame(width: 106 * k, height: 106 * k).clipShape(Circle())
-                .rotationEffect(turn).offset(x: 112 * k, y: 112 * k)
-            VinylArm(k: k, angle: arm)
+            RoundCover(url: cover, empty: "#7A2E2E", side: 106 * k, speed: 200, playing: playing).offset(x: 112 * k, y: 112 * k)
+            VinylPin(k: k)
+            // the arm turns around the point (318, 52), in the middle of the top of its picture
+            Moving(image: Drawings.picture("arm", k, scale) { VinylArm(k: k) }, size: CGSize(width: 60 * k, height: 320 * k),
+                   motion: .swing(playing ? Vinyl.angle(radius: 142 - 78 * progress) : 2), playing: playing, pivot: CGPoint(x: 0.5, y: 45.0 / 320))
+                .offset(x: 288 * k, y: 7 * k)
+            VinylPivot(k: k)
         }
         .frame(width: 330 * k, height: 330 * k, alignment: .topLeading)
+    }
+
+    /// The angle that puts the needle at this distance from the centre of the record.
+    private static func angle(radius: Double) -> Double {
+        var lo = 0.0, hi = 70.0
+        for _ in 0..<30 {
+            let m = (lo + hi) / 2, a = m * .pi / 180
+            let x = 318 - 236 * sin(a) - 165, y = 52 + 236 * cos(a) - 165
+            if (x * x + y * y).squareRoot() > radius { lo = m } else { hi = m }
+        }
+        return (lo + hi) / 2
     }
 }
 
@@ -145,23 +167,37 @@ private struct VinylDisc: View {
     }
 }
 
+/// What does not move: the edge of the label, the pin, the foot of the arm.
+private struct VinylPin: View {
+    let k: CGFloat
+    var body: some View {
+        Drawn(w: 350, h: 350, k: k) { c in
+            c.line(dot(165, 165, 53), "#050505", 1)
+            c.fill(dot(165, 165, 3.5), "#DDDDDD"); c.line(dot(165, 165, 3.5), "#555555", 1.5)
+            c.fill(box(306, 8, 24, 34, 4), across: ["#555555", "#CCCCCC", "#555555"], 306, 330)
+        }
+    }
+}
+
 private struct VinylArm: View {
     let k: CGFloat
-    let angle: Double
     var body: some View {
-        Drawn(w: 350, h: 350, k: k) { ctx in
-            ctx.line(dot(165, 165, 53), "#050505", 1)
-            ctx.fill(dot(165, 165, 3.5), "#DDDDDD"); ctx.line(dot(165, 165, 3.5), "#555555", 1.5)
-            let x: CGFloat = 318, y: CGFloat = 52, n: CGFloat = 236
-            ctx.fill(box(x - 12, 8, 24, 34, 4), across: ["#555555", "#CCCCCC", "#555555"], x - 12, x + 12)
-            var c = ctx
-            c.translateBy(x: x, y: y); c.rotate(by: .degrees(angle)); c.translateBy(x: -x, y: -y)
+        Drawn(w: 60, h: 320, k: k) { c in
+            let x: CGFloat = 30, y: CGFloat = 45, n: CGFloat = 236
             c.stroke(segment(x, y, x, y - n * 0.16), with: .color(Color(hex: "#555555")), style: StrokeStyle(lineWidth: 15, lineCap: .round))
             c.stroke(segment(x + 7, y + 7, x + 7, y + n + 7), with: .color(.black.opacity(0.33)), style: StrokeStyle(lineWidth: 7, lineCap: .round))
             c.fill(box(x - 3.5, y - 3, 7, n + 6, 3.5), across: ["#8A8A8A", "#F4F4F4", "#8A8A8A"], x - 3.5, x + 3.5)
             c.fill(box(x - 10, y + n - 3.5, 20, 31, 3), "#2A2A2A"); c.line(box(x - 10, y + n - 3.5, 20, 31, 3), "#6A6A6E", 1)
-            ctx.fill(dot(x, y, 23), "#8E8E90"); ctx.line(dot(x, y, 23), "#5A5A5C", 1)
-            ctx.fill(dot(x - 2, y - 2, 14), "#D8D8DA")
+        }
+    }
+}
+
+private struct VinylPivot: View {
+    let k: CGFloat
+    var body: some View {
+        Drawn(w: 350, h: 350, k: k) { c in
+            c.fill(dot(318, 52, 23), "#8E8E90"); c.line(dot(318, 52, 23), "#5A5A5C", 1)
+            c.fill(dot(316, 50, 14), "#D8D8DA")
         }
     }
 }
@@ -170,7 +206,7 @@ private struct VinylArm: View {
 
 private struct Disc: View {
     let cover: URL?
-    let time: Double
+    let playing: Bool
     let k: CGFloat
 
     var body: some View {
@@ -179,8 +215,7 @@ private struct Disc: View {
             Circle().fill(Color(hex: "#111111")).overlay { Circle().strokeBorder(Color(hex: "#333333"), lineWidth: 2 * k) }
                 .frame(width: 310 * k, height: 310 * k)
             Circle().fill(Color(hex: "#B9BDC2")).frame(width: 290 * k, height: 290 * k)
-            Art(url: cover, empty: "#D9DCE0").frame(width: 282 * k, height: 282 * k).clipShape(Circle())
-                .rotationEffect(.degrees((time * 300).truncatingRemainder(dividingBy: 360)))
+            RoundCover(url: cover, empty: "#D9DCE0", side: 282 * k, speed: 300, playing: playing)
             DiscLight(k: k)
         }
         .frame(width: 310 * k, height: 310 * k)
@@ -206,17 +241,20 @@ private struct DiscLight: View {
 
 private struct Cassette: View {
     let track: Track
-    let progress: Double, time: Double
+    let progress: Double
+    let playing: Bool
     let k: CGFloat
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let turn = Angle.degrees(-(time * 140).truncatingRemainder(dividingBy: 360))
+        let reel = Moving(image: Drawings.picture("cassette", k, scale) { CassetteReel(k: k) }, size: CGSize(width: 82 * k, height: 82 * k),
+                          motion: .turn(-140), playing: playing)
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 12 * k).fill(.black.opacity(0.4)).frame(width: 320 * k, height: 210 * k).offset(y: 10 * k)
             CassetteShell(k: k)
-            CassetteTape(k: k, progress: (min(max(progress, 0), 1) * 400).rounded() / 400)
-            CassetteReel(k: k).rotationEffect(turn).offset(x: 45 * k, y: 56 * k)
-            CassetteReel(k: k).rotationEffect(turn).offset(x: 193 * k, y: 56 * k)
+            CassetteTape(k: k, progress: progress)
+            reel.offset(x: 45 * k, y: 56 * k)
+            reel.offset(x: 193 * k, y: 56 * k)
             CassetteLabel(k: k, track: track)
         }
         .frame(width: 320 * k, height: 210 * k, alignment: .topLeading)
@@ -302,7 +340,7 @@ private struct CassetteLabel: View {
             Text([track.title, track.artist].filter { !$0.isEmpty }.joined(separator: " – ")).lineLimit(1)
                 .font(.custom("SillonMarker", fixedSize: 11 * k)).foregroundStyle(Color(hex: "#2B3F8F"))
                 .frame(width: 200 * k, height: 18 * k).offset(x: 54 * k, y: 28 * k)
-            Art(url: track.cover, empty: "#2B3F8F").frame(width: 28 * k, height: 28 * k).clipped()
+            Art(url: track.cover, empty: "#2B3F8F", side: 28 * k)
                 .padding(2 * k).background(Color(hex: "#FAF8F4"))
                 .shadow(color: .black.opacity(0.35), radius: 2, x: 1.5 * k, y: 2.5 * k)
                 .rotationEffect(.degrees(-8)).offset(x: 32 * k, y: 2 * k)
@@ -314,30 +352,31 @@ private struct CassetteLabel: View {
 // ---- the reel-to-reel recorder, for Dolby Atmos ----
 
 private struct Reels: View {
-    let track: Track
-    let progress: Double, time: Double
+    let progress: Double
+    let second: Int
     let playing: Bool
     let k: CGFloat
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let turn = Angle.degrees((time * 90).truncatingRemainder(dividingBy: 360))
+        let wheel = Moving(image: Drawings.picture("wheel", k, scale) { ReelWheel(k: k) }, size: CGSize(width: 128 * k, height: 128 * k),
+                           motion: .turn(90), playing: playing)
+        let needle = Drawings.picture("needle", k, scale) { Needle(k: k) }
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 12 * k).fill(.black.opacity(0.4)).frame(width: 300 * k, height: 340 * k).offset(y: 10 * k)
-            ReelFace(k: k, progress: (min(max(progress, 0), 1) * 400).rounded() / 400)
-            ReelWheel(k: k).rotationEffect(turn).offset(x: 12 * k, y: 16 * k)
-            ReelWheel(k: k).rotationEffect(turn).offset(x: 160 * k, y: 16 * k)
-            Needle(k: k, level: playing ? level(0.4) : 0).offset(x: 18 * k, y: 222 * k)
-            Needle(k: k, level: playing ? level(2.2) : 0).offset(x: 186 * k, y: 222 * k)
-            Text(String(format: "%04d", Int(max(progress, 0) * track.duration) % 10000))
+            ReelFace(k: k, progress: progress)
+            wheel.offset(x: 12 * k, y: 16 * k)
+            wheel.offset(x: 160 * k, y: 16 * k)
+            ForEach(0..<2, id: \.self) { side in
+                Moving(image: needle, size: CGSize(width: 96 * k, height: 51 * k), motion: .dance(side), playing: playing,
+                       pivot: CGPoint(x: 0.5, y: 56.0 / 51))
+                    .offset(x: (side == 0 ? 18 : 186) * k, y: 222 * k)
+            }
+            Text(String(format: "%04d", max(second, 0) % 10000))
                 .font(.system(size: 14 * k, design: .monospaced)).foregroundStyle(Color(hex: "#7DFCD6"))
                 .frame(width: 52 * k, height: 24 * k).offset(x: 124 * k, y: 236 * k)
         }
         .frame(width: 300 * k, height: 340 * k, alignment: .topLeading)
-    }
-
-    private func level(_ seed: Double) -> Double {
-        let a = 0.25 * sin(time * 7.1 + seed), b = 0.15 * sin(time * 13.3 + seed * 2.3), c = 0.08 * sin(time * 2.1 + seed)
-        return min(max(0.55 + a + b + c, 0), 1)
     }
 }
 
@@ -386,11 +425,9 @@ private struct ReelWheel: View {
 
 private struct Needle: View {
     let k: CGFloat
-    let level: Double
     var body: some View {
         Drawn(w: 96, h: 51, k: k) { c in
-            let a = CGFloat(-45 + 90 * level) * .pi / 180
-            c.line(segment(48, 56, 48 + 43 * sin(a), 56 - 43 * cos(a)), "#B0231A", 1.6)
+            c.line(segment(48, 56, 48, 13), "#B0231A", 1.6)
         }
     }
 }
