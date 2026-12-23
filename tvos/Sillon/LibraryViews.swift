@@ -7,10 +7,11 @@ struct LoginView: View {
     @State private var password = ""
     @State private var busy = false
     @State private var error: String?
+    @Environment(\.look) private var look
 
     var body: some View {
         VStack(spacing: 40) {
-            Image(systemName: "opticaldisc.fill").font(.system(size: 120)).foregroundStyle(Theme.accent)
+            Image(systemName: "opticaldisc.fill").font(.system(size: 120)).foregroundStyle(look.accent)
             Text("Sillon").font(.largeTitle.bold())
             VStack(spacing: 24) {
                 TextField("Adresse du serveur (ex. 192.168.1.20:4747)", text: $server)
@@ -19,7 +20,7 @@ struct LoginView: View {
                 SecureField("Mot de passe", text: $password).textContentType(.password)
             }
             .frame(width: 900)
-            if let error { Text(error).foregroundStyle(Theme.accent) }
+            if let error { Text(error).foregroundStyle(look.accent) }
             Button {
                 Task { await signIn() }
             } label: {
@@ -58,14 +59,18 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+                Banner(title: "Accueil") {
+                    NavigationLink(value: Route.settings) { Label("Réglages", systemImage: "gearshape") }.buttonStyle(PillStyle())
+                }
                 Shelf(title: "Ajoutés récemment", items: newest) { AlbumTile(album: $0) }
                 Shelf(title: "Dolby Atmos", items: Array(api.atmosAlbums.prefix(30))) { AtmosTile(album: $0) }
                 Shelf(title: "Écoutés récemment", items: recent) { AlbumTile(album: $0) }
                 Shelf(title: "Les plus écoutés", items: frequent) { AlbumTile(album: $0) }
                 Shelf(title: "Au hasard", items: random) { AlbumTile(album: $0) }
             }
-            .padding(.vertical, 40)
+            .padding(.bottom, 40)
         }
+        .scrollClipDisabled()
         .task {
             async let n = try? api.albumList("newest", size: 30)
             async let r = try? api.albumList("recent", size: 30)
@@ -89,6 +94,7 @@ struct AlbumsView: View {
 
     var body: some View {
         ScrollView {
+            Banner("Albums")
             Picker("Trier", selection: $sort) {
                 Text("Artiste").tag("alphabeticalByArtist")
                 Text("Titre").tag("alphabeticalByName")
@@ -97,9 +103,9 @@ struct AlbumsView: View {
             }
             .pickerStyle(.segmented)
             .frame(width: 900)
-            .padding(.top, 20)
             TileGrid(items: albums, onLast: { Task { await more() } }) { AlbumTile(album: $0) }
         }
+        .scrollClipDisabled()
         .task(id: sort) {
             albums = []
             done = false
@@ -122,7 +128,7 @@ struct ArtistsView: View {
     @EnvironmentObject var api: Api
     var body: some View {
         Loader(load: { try await api.artists() }) { artists in
-            List(artists) { a in
+            VStack(spacing: 0) { Banner("Artistes", subtitle: "\(artists.count) artiste\(artists.count > 1 ? "s" : "")"); List(artists) { a in
                 NavigationLink(value: Route.artist(a.id)) {
                     HStack {
                         Text(a.name)
@@ -130,7 +136,7 @@ struct ArtistsView: View {
                         if let n = a.albumCount { Text("\(n) album\(n > 1 ? "s" : "")").foregroundStyle(.secondary) }
                     }
                 }
-            }
+            } }
         }
     }
 }
@@ -139,6 +145,7 @@ struct ArtistView: View {
     @EnvironmentObject var api: Api
     @EnvironmentObject var player: Player
     @EnvironmentObject var nav: Navigation
+    @Environment(\.look) private var look
     let id: String
 
     var body: some View {
@@ -146,10 +153,11 @@ struct ArtistView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 30) {
                     HStack(spacing: 40) {
-                        Text(artist.name).font(.title.bold())
+                        Text(look.upper ? artist.name.uppercased() : artist.name).font(look.title(62)).foregroundStyle(look.text)
                         Button {
                             Task { await shuffle(artist) }
                         } label: { Label("Aléatoire", systemImage: "shuffle") }
+                        .buttonStyle(PillStyle())
                     }
                     .padding(.horizontal, 60)
                     TileGrid(items: artist.album ?? []) { AlbumTile(album: $0) }
@@ -220,11 +228,13 @@ struct PlaylistsView: View {
     var body: some View {
         Loader(load: { try await api.playlists() }) { lists in
             ScrollView {
+                Banner("Playlists")
                 TileGrid(items: lists) { p in
                     Tile(route: .playlist(p.id), cover: api.cover(p.coverArt ?? p.id, size: 400), title: p.name,
                          subtitle: p.songCount.map { "\($0) titre\($0 > 1 ? "s" : "")" })
                 }
             }
+            .scrollClipDisabled()
         }
     }
 }
@@ -276,7 +286,7 @@ struct SearchView: View {
                     Shelf(title: "Albums", items: r.album ?? []) { AlbumTile(album: $0) }
                     let songs = r.song ?? []
                     if !songs.isEmpty {
-                        Text("Titres").font(.title3.bold()).padding(.horizontal, 60)
+                        SectionTitle("Titres").padding(.horizontal, 60)
                         VStack(spacing: 0) {
                             ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
                                 TrackRow(number: "", title: s.title, subtitle: [s.artist, s.album].compactMap { $0 }.joined(separator: " · "),

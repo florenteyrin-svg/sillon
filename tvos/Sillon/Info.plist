@@ -28,8 +28,22 @@
 	<array>
 		<string>audio</string>
 	</array>
-	<key>UIUserInterfaceStyle</key>
-	<string>Dark</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>SillonArchivo.ttf</string>
+		<string>SillonBebas.ttf</string>
+		<string>SillonGrotesk.ttf</string>
+		<string>SillonMarker.ttf</string>
+		<string>SillonMono.ttf</string>
+		<string>SillonNeon.ttf</string>
+		<string>SillonNunito.ttf</string>
+		<string>SillonOswald.ttf</string>
+		<string>SillonPacifico.ttf</string>
+		<string>SillonPlayfair.ttf</string>
+		<string>SillonRighteous.ttf</string>
+		<string>SillonSerif.ttf</string>
+		<string>SillonTyped.ttf</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

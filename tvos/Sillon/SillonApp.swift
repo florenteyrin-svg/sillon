@@ -4,6 +4,7 @@ import SwiftUI
 struct SillonApp: App {
     @StateObject private var api = Api.shared
     @StateObject private var player = Player.shared
+    @StateObject private var looks = Looks.shared
 
     var body: some Scene {
         WindowGroup {
@@ -16,13 +17,14 @@ struct SillonApp: App {
             }
             .environmentObject(api)
             .environmentObject(player)
-            .preferredColorScheme(.dark)
-            .tint(Theme.accent)
+            .environmentObject(looks)
+            .environment(\.look, looks.current)
+            .tint(looks.current.accent)
         }
     }
 }
 
-enum Tab: Hashable { case home, albums, artists, playlists, atmos, search, nowPlaying, settings }
+enum Tab: Hashable { case home, albums, artists, playlists, atmos, clips, search, nowPlaying }
 
 @MainActor
 final class Navigation: ObservableObject {
@@ -33,7 +35,10 @@ final class Navigation: ObservableObject {
 struct RootView: View {
     @EnvironmentObject var api: Api
     @EnvironmentObject var player: Player
+    @EnvironmentObject var looks: Looks
     @StateObject private var nav = Navigation.shared
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.look) private var look
 
     var body: some View {
         TabView(selection: $nav.tab) {
@@ -46,17 +51,27 @@ struct RootView: View {
             Stacked { PlaylistsView() }
                 .tabItem { Text("Playlists") }.tag(Tab.playlists)
             Stacked { AtmosView() }
-                .tabItem { Text("Dolby Atmos") }.tag(Tab.atmos)
+                .tabItem { Text("Atmos") }.tag(Tab.atmos)
+            Stacked { ClipsView() }
+                .tabItem { Text("Clips") }.tag(Tab.clips)
             Stacked { SearchView() }
                 .tabItem { Image(systemName: "magnifyingglass") }.tag(Tab.search)
             NowPlayingView()
                 .tabItem { Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "play.circle") }.tag(Tab.nowPlaying)
-            Stacked { SettingsView() }
-                .tabItem { Image(systemName: "gearshape") }.tag(Tab.settings)
         }
         .environmentObject(nav)
         .onPlayPauseCommand { player.toggle() }
+        .background(look.bg.ignoresSafeArea())
+        // the player is always on dark colours
+        .preferredColorScheme(look.light && nav.tab != .nowPlaying ? .light : .dark)
         .task { await api.loadAtmos() }
+        .task(id: phase) {
+            // A theme picked on the phone or the PC: at the launch, at the return, and while this stays open
+            while phase == .active && !Task.isCancelled {
+                await looks.sync()
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+        }
         .alert("Lecture", isPresented: Binding(get: { player.message != nil }, set: { if !$0 { player.message = nil } })) {
             Button("OK") { player.message = nil }
         } message: {
@@ -70,15 +85,29 @@ struct Stacked<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         NavigationStack {
-            content
+            Page { content }
                 .navigationDestination(for: Route.self) { r in
-                    switch r {
+                    Page { switch r {
                     case .album(let id): AlbumView(id: id)
                     case .atmosAlbum(let id): AtmosAlbumView(id: id)
                     case .artist(let id): ArtistView(id: id)
                     case .playlist(let id): PlaylistView(id: id)
-                    }
+                    case .settings: SettingsView()
+                    case .themes: ThemesView()
+                    } }
                 }
         }
+    }
+}
+
+/// The background of the theme behind a page.
+struct Page<Content: View>: View {
+    @ViewBuilder var content: Content
+    @Environment(\.look) private var look
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(look.bg.ignoresSafeArea())
+            .toolbarColorScheme(look.darkBand ? .dark : nil, for: .tabBar)
     }
 }

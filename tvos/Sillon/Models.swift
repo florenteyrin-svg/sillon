@@ -72,6 +72,8 @@ enum Route: Hashable {
     case atmosAlbum(String)
     case artist(String)
     case playlist(String)
+    case settings
+    case themes
 }
 
 /// A song ready to be played.
