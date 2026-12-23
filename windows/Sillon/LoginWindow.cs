@@ -14,6 +14,7 @@ public class LoginWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ResizeMode = ResizeMode.NoResize;
         Background = Bg;
+        TitleBar.Colour(this, Bg);
         Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/sillon.ico"));
 
         var server = Input("Adresse du serveur", "https://");

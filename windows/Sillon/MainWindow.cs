@@ -37,7 +37,10 @@ public class MainWindow : Window
     TextBlock barTitle = null!, barArtist = null!, barOutput = null!, playGlyph = null!, shuffleGlyph = null!, repeatGlyph = null!, heartGlyph = null!, elapsed = null!, remaining = null!;
     Slider seek = null!;
     FullPlayer? full;
+    /// <summary>The whole window: the bar at the top, the pages and the player under it (root), the big player over all.</summary>
+    Grid shell = null!;
     Grid root = null!;
+    TitleBar titleBar = null!;
     readonly List<(Border row, TextBlock icon, TextBlock text)> menu = new();
     int menuOn;
     bool dragging;
@@ -51,7 +54,10 @@ public class MainWindow : Window
         Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/sillon.ico"));
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
+        TitleBar.Attach(this, true);
         BuildWindow();
+        StateChanged += (_, _) => FitFrame();
+        Loaded += (_, _) => FitFrame();
 
         TaskbarItemInfo = new TaskbarItemInfo();
         TaskbarItemInfo.ThumbButtonInfos.Add(Thumb(GPrev, "Précédent", player.Previous));
@@ -133,7 +139,33 @@ public class MainWindow : Window
         var bar = PlayerBar();
         Grid.SetRow(bar, 1);
         root.Children.Add(bar);
-        Content = root;
+        shell = new Grid { Background = Look.Current.Nav };
+        shell.RowDefinitions.Add(new RowDefinition { Height = Px(TitleBar.Bar) });
+        shell.RowDefinitions.Add(new RowDefinition { Height = Star });
+        Grid.SetRow(root, 1);
+        root.Background = Bg;
+        shell.Children.Add(root);
+        titleBar = new TitleBar(this, BarInk);
+        Panel.SetZIndex(titleBar, 2);
+        shell.Children.Add(titleBar);
+        Content = shell;
+        TitleBar.Colour(this, Look.Current.Nav);
+        FitFrame();
+    }
+
+    static Brush BarInk => Look.Current.IsClassic ? Text : Look.Current.NavText;
+
+    /// <summary>The bar and the edges for the window as it is: normal, maximised or full screen.</summary>
+    void FitFrame()
+    {
+        var screen = WindowStyle == WindowStyle.None;
+        titleBar.Visibility = screen ? Visibility.Collapsed : Visibility.Visible;
+        shell.RowDefinitions[0].Height = Px(screen ? 0 : TitleBar.Bar);
+        titleBar.Refresh();
+        if (full != null) full.Padding = screen ? 0 : TitleBar.Bar;
+        shell.Margin = TitleBar.Overflow(this);
+        // Windows places the window after it says that it changed
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => shell.Margin = TitleBar.Overflow(this));
     }
 
     /// <summary>Another theme: everything is built again, on the same page, with the same panel and player open.</summary>
@@ -167,22 +199,27 @@ public class MainWindow : Window
         if (full != null || player.Current == null) return;
         full = new FullPlayer(player, this);
         Grid.SetRowSpan(full, 2);
-        root.Children.Add(full);
+        shell.Children.Add(full);
+        Panel.SetZIndex(full, 1);
+        titleBar.Ink = Brushes.White; // on the dark colours of the cover
+        FitFrame();
         full.Focus(); // the keyboard no longer acts on the bar behind
     }
 
     public void CloseFull()
     {
         if (full == null) return;
-        root.Children.Remove(full);
+        shell.Children.Remove(full);
         full = null;
+        titleBar.Ink = BarInk;
         if (WindowStyle == WindowStyle.None) ToggleFullScreen();
     }
 
     public void ToggleFullScreen()
     {
-        if (WindowStyle == WindowStyle.None) { WindowStyle = WindowStyle.SingleBorderWindow; WindowState = before; }
-        else { before = WindowState; WindowState = WindowState.Normal; WindowStyle = WindowStyle.None; WindowState = WindowState.Maximized; OpenFull(); }
+        if (WindowStyle == WindowStyle.None) { WindowState = WindowState.Normal; WindowStyle = WindowStyle.SingleBorderWindow; TitleBar.Attach(this, true); WindowState = before; }
+        else { before = WindowState; WindowState = WindowState.Normal; TitleBar.Attach(this, false); WindowStyle = WindowStyle.None; WindowState = WindowState.Maximized; OpenFull(); }
+        FitFrame();
     }
     WindowState before = WindowState.Normal;
 
@@ -418,7 +455,7 @@ public class MainWindow : Window
 
     UIElement Sidebar()
     {
-        var sp = new StackPanel { Margin = new Thickness(14, 18, 14, 14) };
+        var sp = new StackPanel { Margin = new Thickness(14, 2, 14, 14) };
         var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 16) };
         title.Children.Add(new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/sillon.ico")), Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0) });
         title.Children.Add(Look.Current.IsClassic ? T("Sillon", 22, Text, FontWeights.Bold) : H("Sillon", 28, Look.Current.NavOn));

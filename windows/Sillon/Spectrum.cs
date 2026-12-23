@@ -45,6 +45,7 @@ public sealed class SpectrumWindow : Window
         Title = "Spectre : " + t.Title;
         Width = 980; Height = 700; MinWidth = 560; MinHeight = 460;
         Background = Hex("#101014");
+        TitleBar.Colour(this, Background);
         Owner = Application.Current.MainWindow;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var head = new StackPanel { Margin = new Thickness(24, 18, 24, 0) };

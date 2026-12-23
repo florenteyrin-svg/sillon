@@ -26,6 +26,9 @@ public sealed class FullPlayer : Grid
     readonly RowDefinition lyricsRow = new() { Height = new GridLength(0) };
     readonly TextBlock skinLabel = T("", 13, Soft, FontWeights.SemiBold);
     SpinObject? obj;
+    readonly RowDefinition padding = new() { Height = new GridLength(0) };
+    /// <summary>Room left at the top for the buttons of the window.</summary>
+    public double Padding { set => padding.Height = new GridLength(value); }
     string shown = "";
     bool dragging;
     Color high = Color.FromRgb(70, 60, 60), low = Color.FromRgb(24, 20, 22);
@@ -43,6 +46,7 @@ public sealed class FullPlayer : Grid
         title = H("", 34, Ink, true); title.MaxHeight = 130;
         artist = T("", 20, Soft); spec = T("", 11.5, Soft, FontWeights.SemiBold);
 
+        RowDefinitions.Add(padding);
         RowDefinitions.Add(new RowDefinition { Height = Auto });
         RowDefinitions.Add(new RowDefinition { Height = Star });
         var top = new DockPanel { Margin = new Thickness(18, 14, 18, 0), LastChildFill = false };
@@ -55,6 +59,7 @@ public sealed class FullPlayer : Grid
         var skin = Btn(skinLabel, () => { App.Settings.PlayerSkin = Objet ? "original" : "objet"; App.Settings.Save(); shown = ""; Refresh(); }, "Choisir entre la pochette et l'objet de la qualité du titre", 8);
         DockPanel.SetDock(skin, Dock.Right);
         top.Children.Add(skin);
+        SetRow(top, 1);
         Children.Add(top);
 
         var right = new Grid { Margin = new Thickness(0, 10, 56, 40), MaxWidth = 520 };
@@ -96,7 +101,7 @@ public sealed class FullPlayer : Grid
 
         stage.Margin = new Thickness(56, 10, 56, 46);
         var body = Columns((stage, new GridLength(5, GridUnitType.Star)), (right, new GridLength(4, GridUnitType.Star)));
-        SetRow(body, 1);
+        SetRow(body, 2);
         Children.Add(body);
         Refresh();
     }

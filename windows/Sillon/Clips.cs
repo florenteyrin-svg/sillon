@@ -172,6 +172,7 @@ public sealed class ClipWindow : Window
         if (resume) App.Player.Pause();
         Width = 1120; Height = 680; MinWidth = 480; MinHeight = 320;
         Background = Brushes.Black;
+        TitleBar.Colour(this, Background);
         Owner = Application.Current.MainWindow;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Resources["FillB"] = Brushes.White; Resources["TrackB"] = Hex("#40FFFFFF");
