@@ -17,7 +17,8 @@ Mes MP3/Albums, Mes MP3/Compilations, Mes MP3/Singles   (pareil)
 - Les noms `Albums`, `Compilations` et `Singles` sont exacts. Le nom du dossier de chaque album ne change pas.
 - Dès qu'un de ces trois dossiers existe, à la carte y range aussi ses nouveaux téléchargements. Un album déjà
   présent garde sa place, même si elle a été choisie à la main.
-- Spiral ne touche pas à `Mes Playlists`, `Mes Découvertes`, `Mes Dolby Atmos`, `Mes Clips`.
+- Spiral ne touche pas à `Mes Découvertes`, `Mes Dolby Atmos` ni `Mes Clips`. Dans `Mes Playlists`, il corrige seulement les
+  chemins écrits dans les fichiers `.m3u8` quand un titre change de place.
 
 ## Ce que Spiral doit respecter
 
@@ -25,8 +26,8 @@ Mes MP3/Albums, Mes MP3/Compilations, Mes MP3/Singles   (pareil)
    renommage quand c'est possible.
 2. À la conversion en MP3, garder tous les tags (titre, artiste, album, artiste de l'album, numéros de piste et de disque)
    et la pochette. Écrire le MP3 en entier sous un nom commençant par un point, puis le renommer.
-3. Mettre les FLAC remplacés dans un dossier « Mis de côté » que Sillon ne lit pas : hors du dossier de musique, ou avec un
-   fichier vide nommé `.ignore` dedans. Ne rien supprimer sans demander.
+3. Mettre les FLAC remplacés dans `.spirale/mis-de-cote`, dans le dossier de musique : Sillon et à la carte ne lisent pas les
+   dossiers qui commencent par un point. Ne rien supprimer sans demander.
 4. Ajouter une ligne par fichier déplacé ou converti à la fin de `.sillon/deplacements.jsonl` (UTF-8), **avant** de
    déplacer le fichier :
 
