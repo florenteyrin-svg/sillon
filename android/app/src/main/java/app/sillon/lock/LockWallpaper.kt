@@ -63,6 +63,7 @@ class LockWallpaper : WallpaperService() {
 
         private var exo: ExoPlayer? = null
         private var playing: String? = null
+        private var none: String? = null // the last one the server did not have: not asked for again
 
         private val screen = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
@@ -210,7 +211,7 @@ class LockWallpaper : WallpaperService() {
             val url = LockArt.cover?.takeIf { it.art == shown }?.video
             val s = videoSurface
             if (url == null || s == null || !isVisible) { if (url == null) stopVideo(); return }
-            if (playing == url) return
+            if (playing == url || url == none) return
             stopVideo()
             playing = url
             val app = application as SillonApp
@@ -227,7 +228,10 @@ class LockWallpaper : WallpaperService() {
                     addListener(object : Player.Listener {
                         override fun onRenderedFirstFrame() { renderer?.video(true) }
                         // Most albums have none: the still cover stays
-                        override fun onPlayerError(error: PlaybackException) { renderer?.video(false) }
+                        override fun onPlayerError(error: PlaybackException) {
+                            if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) none = url
+                            renderer?.video(false)
+                        }
                     })
                     setVideoSurface(s)
                     setMediaItem(MediaItem.fromUri(Uri.parse(url)))

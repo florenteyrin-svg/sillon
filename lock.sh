@@ -33,8 +33,14 @@ unlock; lockon; snap 10-verrou-sans-musique; unlock; snap 11-accueil
 film(){ # name, seconds asleep: recording starts before the screen goes off
   adb shell screenrecord --time-limit $(($2+9)) --size 720x1560 /sdcard/$1.mp4 & P=$!; sleep 1.5; adb shell input keyevent KEYCODE_SLEEP; sleep $2; adb shell input keyevent KEYCODE_WAKEUP; sleep 2; snap $1-fin; wait $P; adb pull /sdcard/$1.mp4 $1.mp4; adb shell input keyevent KEYCODE_WAKEUP
   ffmpeg -v error -y -i $1.mp4 -fps_mode passthrough -vf "scale=234:-1,drawtext=text='%{pts}':fontsize=22:fontcolor=white:box=1:boxcolor=black:y=250" shots/$1-%03d.png; cp $1.mp4 shots/; }
-play "Nuit orange"; unlock; sleep 1; film a-reveil 2
-unlock; sleep 2; snap a-accueil; film b-reveil 8
-unlock; play "Marée basse"; unlock; sleep 2; snap b-accueil; film c-autre 3
-sleep 1; adb shell screenrecord --time-limit 5 --size 720x1560 /sdcard/d.mp4 & sleep 1.5; unlock; sleep 1; snap d-fin; wait $! ; adb pull /sdcard/d.mp4 d.mp4 >/dev/null; ffmpeg -v error -y -i d.mp4 -vf "fps=3,scale=234:-1" shots/d-deverrouille-%02d.png
+nap(){ adb shell input keyevent KEYCODE_SLEEP; sleep $1; adb shell input keyevent KEYCODE_WAKEUP; }
+play "Nuit orange"; unlock; sleep 2; snap 20-accueil-musique
+nap 4; sleep 5; snap 21-anime-5s; sleep 1; snap 21-anime-6s; adb shell input keyevent KEYCODE_WAKEUP; sleep 2; snap 21-anime-9s
+unlock; sleep 2; snap 22-accueil; nap 30; sleep 5; snap 23-anime-apres-30s
+unlock; sleep 1; play "Marée basse"; nap 4; sleep 4; snap 24-autre-album; sleep 3; unlock; sleep 2; snap 25-accueil
+play "Nuit orange"; nap 4; sleep 5; snap 26-anime-retour
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 128; nap 3; sleep 3; snap 27-pause-2min; unlock; sleep 1; snap 28-accueil
+adb shell am force-stop app.sillon; adb shell "sed -i 's#</map>#<string name=\"lockStill\">1</string></map>#' /data/data/app.sillon/shared_prefs/sillon.xml"
+adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 5; play "Nuit orange"; sleep 4; nap 3; sleep 3; snap 30-fixe-a; unlock; play "Marée basse"; sleep 4; nap 3; sleep 3; snap 31-fixe-b
+unlock; adb shell am force-stop app.sillon; adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 9; nap 3; sleep 3; snap 32-fixe-relance
 adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -40; adb logcat -d > shots/log.txt; gzip shots/log.txt; true
