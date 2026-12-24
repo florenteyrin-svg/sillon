@@ -42,9 +42,12 @@ struct Moving: UIViewRepresentable {
             picture.bounds = CGRect(origin: .zero, size: size)
             picture.position = CGPoint(x: size.width * pivot.x, y: size.height * pivot.y)
             layer.addSublayer(picture)
+            NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
         }
 
         required init?(coder: NSCoder) { fatalError() }
+
+        @objc private func back() { again() }
 
         func show(_ image: UIImage?) {
             guard shown !== image else { return }
@@ -64,29 +67,38 @@ struct Moving: UIViewRepresentable {
             }
         }
 
+        /// The system may throw the movement away when the page leaves the screen, or the app does: it is given again.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { again() }
+        }
+
+        private func again() {
+            guard playing, let motion else { return }
+            switch motion {
+            case .turn(let speed): turn(speed)
+            case .dance(let side): dance(side)
+            case .swing: break
+            }
+        }
+
+        private var shownAngle: Double {
+            ((picture.presentation() ?? picture).value(forKeyPath: "transform.rotation.z") as? Double) ?? 0
+        }
+
         private func turn(_ speed: Double) {
-            if picture.animation(forKey: "turn") == nil {
-                let a = CABasicAnimation(keyPath: "transform.rotation.z")
-                a.fromValue = 0
-                a.toValue = speed < 0 ? -2 * Double.pi : 2 * Double.pi
-                a.duration = 360 / abs(speed)
-                a.repeatCount = .infinity
-                a.isRemovedOnCompletion = false // it must survive a visit to the home screen
-                picture.speed = 0
-                picture.timeOffset = 0
-                picture.add(a, forKey: "turn")
-            }
-            if playing, picture.speed == 0 { // goes on from where it stopped
-                let stopped = picture.timeOffset
-                picture.speed = 1
-                picture.timeOffset = 0
-                picture.beginTime = 0
-                picture.beginTime = picture.convertTime(CACurrentMediaTime(), from: nil) - stopped
-            } else if !playing, picture.speed != 0 {
-                let now = picture.convertTime(CACurrentMediaTime(), from: nil)
-                picture.speed = 0
-                picture.timeOffset = now
-            }
+            // from the angle where it is, so that it goes on where it stopped
+            let angle = shownAngle
+            picture.removeAnimation(forKey: "turn")
+            quietly { picture.transform = CATransform3DMakeRotation(angle, 0, 0, 1) }
+            guard playing else { return }
+            let a = CABasicAnimation(keyPath: "transform.rotation.z")
+            a.fromValue = angle
+            a.toValue = angle + (speed < 0 ? -2 : 2) * Double.pi
+            a.duration = 360 / abs(speed)
+            a.repeatCount = .infinity
+            a.isRemovedOnCompletion = false
+            picture.add(a, forKey: "turn")
         }
 
         private func swing(to degrees: Double, animated: Bool) {
