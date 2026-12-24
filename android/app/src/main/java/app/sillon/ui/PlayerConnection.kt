@@ -32,6 +32,7 @@ data class PlayerState(
     val order: List<Int> = emptyList(), // the songs of [queue] in the order they play (another one with shuffle)
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val locked: Int = -1, // on a speaker: the songs up to this one can no longer be moved or taken out
     val remote: String? = null, // Music Assistant player the music was sent to
 )
 
@@ -67,6 +68,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                 kotlinx.coroutines.withTimeoutOrNull(2000) { poke.receive() }
                 val p = MaState.activePlayer ?: run { remoteNow = null; continue }
                 val now = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ma?.nowPlaying(p.id) } }.getOrNull() ?: continue
+                readRemoteQueue(p.id, now)
                 remoteNow = now
                 remoteAt = android.os.SystemClock.elapsedRealtime()
                 val c = controller
@@ -108,6 +110,51 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     }
 
     private var remoteNow: app.sillon.data.MaNowPlaying? = null
+
+    // The speaker's own queue: read again when it has changed (it is long to send), not at every round
+    private var remoteItems: List<app.sillon.data.MaQueueItem> = emptyList()
+    private var remoteTracks: List<QueueTrack> = emptyList()
+    private var remoteOrder: List<Int> = emptyList()
+    private var remoteRead: Any? = null
+
+    private suspend fun readRemoteQueue(playerId: String, now: app.sillon.data.MaNowPlaying) {
+        val m = ma ?: return
+        val mark = listOf(playerId, now.index, now.count, now.shuffle)
+        if (mark == remoteRead) return
+        val items = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.queue(playerId, (now.index - 20).coerceAtLeast(0), 320) } }.getOrNull() ?: return
+        remoteRead = mark
+        showRemote(items)
+    }
+
+    private fun showRemote(items: List<app.sillon.data.MaQueueItem>) {
+        // What the phone knows of the songs (cover, quality) completes what the speaker says
+        val known = queueTracks.associateBy { it.id }
+        remoteItems = items
+        remoteTracks = items.map { known[it.songId] ?: QueueTrack(it.songId, it.title, it.artist, it.album, duration = it.durationSec.toInt()) }
+        remoteOrder = items.indices.toList()
+    }
+
+    /** A change in the speaker's queue: shown at once, asked for, then the queue is read again as it really is. */
+    private fun changeRemote(items: List<app.sillon.data.MaQueueItem>, ask: suspend (app.sillon.data.MusicAssistant, String) -> Unit, done: () -> Unit) {
+        val p = MaState.activePlayer ?: return
+        val m = ma ?: return
+        val first = remoteItems.firstOrNull()?.index ?: 0
+        showRemote(items.mapIndexed { i, it -> it.copy(index = first + i) })
+        refresh()
+        scope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ask(m, p.id) } }
+                .onSuccess { done() }.onFailure { toast?.invoke("Music Assistant : ${it.message}") }
+            remoteRead = null
+            poke.trySend(Unit)
+        }
+    }
+
+    /** The phone keeps the same queue, silent, to go on with it when the speaker is left. */
+    private fun phoneIndex(song: QueueTrack): Int? {
+        val c = controller ?: return null
+        val all = (0 until c.mediaItemCount).filter { c.getMediaItemAt(it).mediaId == song.id && it != c.currentMediaItemIndex }
+        return all.firstOrNull { it > c.currentMediaItemIndex } ?: all.firstOrNull()
+    }
     private var remoteAt = 0L
 
 
@@ -150,6 +197,16 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     /** Moves a song of the queue to the place of another one; both are places in the playing order. */
     fun moveInQueue(from: Int, to: Int) {
         val c = controller ?: return
+        if (MaState.activePlayer != null) {
+            val item = remoteItems.getOrNull(from) ?: return
+            val song = remoteTracks[from]
+            changeRemote(remoteItems.toMutableList().apply { add(to, removeAt(from)) }, { m, id -> m.moveItem(id, item.itemId, to - from) }) {
+                val a = phoneIndex(song)
+                val follows = remoteTracks.getOrNull(to + 1)?.let { phoneIndex(it) }
+                if (a != null) c.moveMediaItem(a, when { follows == null -> c.mediaItemCount - 1; follows > a -> follows - 1; else -> follows })
+            }
+            return
+        }
         val order = playingOrder(c).filter { !c.getMediaItemAt(it).isTransition }
         val a = order.getOrNull(from) ?: return
         val b = order.getOrNull(to) ?: return
@@ -165,6 +222,12 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     /** Takes a song out of the queue ([index] in the queue, transitions not counted). */
     fun removeFromQueue(index: Int) {
         val c = controller ?: return
+        if (MaState.activePlayer != null) {
+            val item = remoteItems.getOrNull(index) ?: return
+            val song = remoteTracks[index]
+            changeRemote(remoteItems.filterIndexed { i, _ -> i != index }, { m, id -> m.deleteItem(id, item.itemId) }) { phoneIndex(song)?.let { c.removeMediaItem(it) } }
+            return
+        }
         realIndex(c, index)?.let { c.removeMediaItem(it) }
     }
 
@@ -199,6 +262,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         ).let { st ->
             val p = MaState.activePlayer
             val now = remoteNow
+            val shownQueue = p != null && now != null && remoteItems.isNotEmpty() && (remoteRead as? List<*>)?.firstOrNull().let { it == null || it == p.id }
             if (p == null) st
             else if (now == null) st.copy(remote = p.name, isPlaying = false, isBuffering = false)
             else {
@@ -210,7 +274,10 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                 val shown = if (inQueue || now.title.isEmpty()) st.current else app.sillon.player.QueueTrack(
                     now.songId ?: "", now.title, now.artist, now.album, "", null, (durMs / 1000).toInt(),
                     st.queue.firstOrNull { it.id == now.songId }?.quality ?: "")
-                st.copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs,
+                (if (!shownQueue) st.copy(locked = Int.MAX_VALUE) else { // its queue is not known yet: nothing to change
+                    val first = remoteItems.first().index
+                    st.copy(queue = remoteTracks, order = remoteOrder, index = now.index - first, locked = now.locked - first)
+                }).copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs,
                     durationMs = if (durMs > 0) durMs else st.durationMs,
                     // Shuffle and repeat are the speaker's
                     shuffle = now.shuffle,
@@ -301,7 +368,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         if (c.mediaItemCount == 0) { play(listOf(track)); return }
         scope.launch {
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.enqueue(p.id, track.id, next) } }
-                .onSuccess { send() }.onFailure { toast?.invoke("Music Assistant : ${it.message}") }
+                .onSuccess { send(); remoteRead = null; poke.trySend(Unit) }.onFailure { toast?.invoke("Music Assistant : ${it.message}") }
         }
     }
 
@@ -355,6 +422,11 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     /** [index] counts songs only (DJ transitions are skipped). */
     fun skipTo(index: Int) {
         val c = controller ?: return
+        if (MaState.activePlayer != null) {
+            val item = remoteItems.getOrNull(index) ?: return
+            remote { m, id -> m.playItem(id, item.itemId) }
+            return
+        }
         val real = realIndex(c, index) ?: return
         c.seekTo(real, 0); c.play()
     }

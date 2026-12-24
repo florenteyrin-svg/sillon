@@ -246,7 +246,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 tint = if (s.repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f))
                         }
                     }
-                    QueueList(s.queue, s.order, s.index, editable = s.remote == null, modifier = Modifier.weight(1f))
+                    QueueList(s.queue, s.order, s.index, remote = s.remote != null, locked = s.locked, modifier = Modifier.weight(1f))
                 }
             }
 

@@ -64,6 +64,7 @@ private class QueueDrag(val list: LazyListState) {
     var rows by mutableStateOf(emptyList<QueueRow>())
     var key by mutableStateOf<String?>(null)
     var top by mutableFloatStateOf(0f) // where the finger holds the line, in the list's window
+    var locked = -1
     private var from = 0
 
     private fun shown(k: String?) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == k }
@@ -88,7 +89,7 @@ private class QueueDrag(val list: LazyListState) {
         val passed = if (over.index > me.index) middle > over.offset + over.size / 2f else middle < over.offset + over.size / 2f
         val a = rows.indexOfFirst { it.key == key }
         val b = rows.indexOfFirst { it.key == over.key }
-        if (!passed || a < 0 || b < 0) return
+        if (!passed || a < 0 || b < 0 || rows[b].song <= locked) return
         // The list holds on to its first line: when that one moves, the view must not follow it
         if (minOf(me.index, over.index) <= list.firstVisibleItemIndex) list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
         rows = rows.toMutableList().apply { add(b, removeAt(a)) }
@@ -119,10 +120,10 @@ private class QueueDrag(val list: LazyListState) {
 /**
  * The queue in the order it plays, opened at the song playing: a tap plays, the handle moves a song, the cross
  * takes it out. Apart from the player, so that the passing time does not draw it again.
- * [editable]: not while a speaker plays, whose queue is its own.
+ * [remote]: the queue is a speaker's; what it has already been given, up to [locked], stays where it is.
  */
 @Composable
-internal fun QueueList(queue: List<QueueTrack>, order: List<Int>, index: Int, editable: Boolean, modifier: Modifier) {
+internal fun QueueList(queue: List<QueueTrack>, order: List<Int>, index: Int, remote: Boolean, locked: Int, modifier: Modifier) {
     val ctx = LocalApp.current
     val touch = LocalHapticFeedback.current
     val list = rememberLazyListState(order.indexOf(index).coerceAtLeast(0))
@@ -131,6 +132,7 @@ internal fun QueueList(queue: List<QueueTrack>, order: List<Int>, index: Int, ed
     var taken by remember { mutableStateOf<List<QueueRow>?>(null) }
     // The player's queue, except while a line is carried. After a drop the list stays as it was left until the player answers.
     if (taken !== source && drag.key == null) { taken = source; drag.rows = source }
+    drag.locked = if (remote) locked else -1
     val dropped by rememberUpdatedState { drag.drop()?.let { (a, b) -> ctx.player.moveInQueue(a, b) } }
     val carried = drag.key
     LaunchedEffect(carried) {
@@ -157,7 +159,7 @@ internal fun QueueList(queue: List<QueueTrack>, order: List<Int>, index: Int, ed
                     Text(r.track.title, color = if (r.song == index) MaterialTheme.colorScheme.primary else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(r.track.artist, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                 }
-                if (editable) {
+                if (!remote || r.song > locked) {
                     // The song playing stays: "suivant" is there to leave it
                     if (r.song != index) IconButton(onClick = { ctx.player.removeFromQueue(r.song) }) {
                         Icon(Icons.Filled.Close, "Enlever ${r.track.title}", tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
