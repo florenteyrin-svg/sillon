@@ -246,7 +246,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 tint = if (s.repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f))
                         }
                     }
-                    QueueList(s.queue, s.index, Modifier.weight(1f))
+                    QueueList(s.queue, s.order, s.index, editable = s.remote == null, modifier = Modifier.weight(1f))
                 }
             }
 
@@ -343,25 +343,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         }
         }
         if (showOutput) OutputSheet { showOutput = false }
-    }
-}
-
-/** The queue, opened at the song playing. Apart from the player, so that the passing time does not draw it again. */
-@Composable
-private fun QueueList(queue: List<QueueTrack>, index: Int, modifier: Modifier) {
-    val ctx = LocalApp.current
-    val list = androidx.compose.foundation.lazy.rememberLazyListState(index.coerceIn(0, (queue.size - 1).coerceAtLeast(0)))
-    LazyColumn(modifier, state = list) {
-        itemsIndexed(queue, contentType = { _, _ -> 0 }) { i, q ->
-            Row(Modifier.fillMaxWidth().clickable { ctx.player.skipTo(i) }.padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Artwork(artFor(ctx, q, 150), Modifier.size(44.dp), corner = 6.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(q.title, color = if (i == index) MaterialTheme.colorScheme.primary else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(q.artist, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
     }
 }
 

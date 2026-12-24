@@ -29,6 +29,7 @@ data class PlayerState(
     val durationMs: Long = 0,
     val queue: List<QueueTrack> = emptyList(),
     val index: Int = 0,
+    val order: List<Int> = emptyList(), // the songs of [queue] in the order they play (another one with shuffle)
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val remote: String? = null, // Music Assistant player the music was sent to
@@ -128,16 +129,59 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     private var queueOf: androidx.media3.common.Timeline? = null
     private var queueItems: List<MediaItem> = emptyList()
     private var queueTracks: List<QueueTrack> = emptyList()
+    private var queueOrder: List<Int> = emptyList()
+    private var orderShuffled = false
+
+    /** The items' places in the order they play. */
+    private fun playingOrder(c: Player): List<Int> {
+        val n = c.mediaItemCount
+        if (!c.shuffleModeEnabled) return (0 until n).toList()
+        val t = c.currentTimeline
+        val order = ArrayList<Int>(n)
+        var i = t.getFirstWindowIndex(true)
+        while (i != androidx.media3.common.C.INDEX_UNSET && order.size < n) { order += i; i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true) }
+        return if (order.size == n) order else (0 until n).toList()
+    }
+
+    /** The place in the player of the [index]th song (DJ transitions are not songs). */
+    private fun realIndex(c: Player, index: Int): Int? =
+        (0 until c.mediaItemCount).filter { !c.getMediaItemAt(it).isTransition }.getOrNull(index)
+
+    /** Moves a song of the queue to the place of another one; both are places in the playing order. */
+    fun moveInQueue(from: Int, to: Int) {
+        val c = controller ?: return
+        val order = playingOrder(c).filter { !c.getMediaItemAt(it).isTransition }
+        val a = order.getOrNull(from) ?: return
+        val b = order.getOrNull(to) ?: return
+        if (a == b) return
+        if (!c.shuffleModeEnabled) { c.moveMediaItem(a, b); return }
+        val all = playingOrder(c).toMutableList()
+        val at = all.indexOf(b)
+        all.remove(a)
+        all.add(at, a)
+        c.sendCustomCommand(PlaybackService.CMD_ORDER, android.os.Bundle().apply { putIntArray("order", all.toIntArray()) })
+    }
+
+    /** Takes a song out of the queue ([index] in the queue, transitions not counted). */
+    fun removeFromQueue(index: Int) {
+        val c = controller ?: return
+        realIndex(c, index)?.let { c.removeMediaItem(it) }
+    }
 
     private fun refresh() {
         val c = controller ?: return
         val timeline = c.currentTimeline
-        if (queueOf !== timeline) {
+        if (queueOf !== timeline || orderShuffled != c.shuffleModeEnabled) {
             queueOf = timeline
+            orderShuffled = c.shuffleModeEnabled
             // DJ transitions are part of the player's queue but not shown as songs
             queueItems = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
             val tracks = queueItems.filter { !it.isTransition }.map { it.toQueueTrack() }
             if (tracks != queueTracks) queueTracks = tracks // the same list stays the same object: nothing is drawn again
+            val songs = HashMap<Int, Int>()
+            queueItems.forEachIndexed { i, item -> if (!item.isTransition) songs[i] = songs.size }
+            val order = playingOrder(c).mapNotNull { songs[it] }
+            if (order != queueOrder) queueOrder = order
         }
         val queue = queueTracks
         val index = queueItems.take(c.currentMediaItemIndex.coerceAtLeast(0)).count { !it.isTransition }
@@ -149,6 +193,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
             durationMs = c.duration.takeIf { it > 0 } ?: ((c.currentMediaItem?.mediaMetadata?.durationMs) ?: 0L),
             queue = queue,
             index = index,
+            order = queueOrder,
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,
         ).let { st ->
@@ -310,7 +355,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     /** [index] counts songs only (DJ transitions are skipped). */
     fun skipTo(index: Int) {
         val c = controller ?: return
-        val real = (0 until c.mediaItemCount).filter { !c.getMediaItemAt(it).isTransition }.getOrNull(index) ?: return
+        val real = realIndex(c, index) ?: return
         c.seekTo(real, 0); c.play()
     }
     fun setShuffle(on: Boolean) {

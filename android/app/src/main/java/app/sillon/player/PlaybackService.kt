@@ -93,7 +93,14 @@ class PlaybackService : MediaLibraryService() {
                 saveQueue()
                 if (!isPlaying) saveQueueToServer() else prefetchAhead()
             }
-            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { saveQueue(); refreshButtons() }
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                // The song playing opens the shuffled order: placed in its middle, the songs before it would never play
+                val cur = player.currentMediaItemIndex
+                if (shuffleModeEnabled && player.mediaItemCount > 1) player.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
+                    intArrayOf(cur) + (0 until player.mediaItemCount).filter { it != cur }.shuffled(), System.nanoTime()))
+                saveQueue()
+                refreshButtons()
+            }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) = recoverFromError()
             override fun onRepeatModeChanged(repeatMode: Int) { saveQueue(); refreshButtons() }
         })
@@ -740,7 +747,7 @@ class PlaybackService : MediaLibraryService() {
             if (controller.packageName != packageName) scope.launch { takeOverFromServer() }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(CMD_ALBUM).add(CMD_ARTIST).add(CMD_SHUFFLE).add(CMD_REPEAT).add(CMD_FAVORITE).add(CMD_QUEUE).build()
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(CMD_ALBUM).add(CMD_ARTIST).add(CMD_SHUFFLE).add(CMD_REPEAT).add(CMD_FAVORITE).add(CMD_QUEUE).add(CMD_ORDER).build()
                 ).build()
         }
 
@@ -757,6 +764,14 @@ class PlaybackService : MediaLibraryService() {
                     val ok = runCatching {
                         queueOne(kotlinx.serialization.json.Json.decodeFromString<QueueTrack>(args.getString("track")!!), args.getBoolean("next"))
                     }.onFailure { android.util.Log.w("Sillon", "queue", it) }.isSuccess
+                    return@future androidx.media3.session.SessionResult(
+                        if (ok) androidx.media3.session.SessionResult.RESULT_SUCCESS else androidx.media3.session.SessionError.ERROR_BAD_VALUE)
+                }
+                CMD_ORDER.customAction -> {
+                    // Shuffle is on and a song was moved in the queue: the playing order as the person wants it
+                    val order = args.getIntArray("order") ?: IntArray(0)
+                    val ok = order.size == player.mediaItemCount && order.sorted() == order.indices.toList()
+                    if (ok) player.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order, System.nanoTime()))
                     return@future androidx.media3.session.SessionResult(
                         if (ok) androidx.media3.session.SessionResult.RESULT_SUCCESS else androidx.media3.session.SessionError.ERROR_BAD_VALUE)
                 }
@@ -860,6 +875,7 @@ class PlaybackService : MediaLibraryService() {
         val CMD_ALBUM = androidx.media3.session.SessionCommand("sillon.album", Bundle.EMPTY)
         val CMD_ARTIST = androidx.media3.session.SessionCommand("sillon.artist", Bundle.EMPTY)
         val CMD_QUEUE = androidx.media3.session.SessionCommand("sillon.queue", Bundle.EMPTY)
+        val CMD_ORDER = androidx.media3.session.SessionCommand("sillon.order", Bundle.EMPTY)
         val CMD_SHUFFLE = androidx.media3.session.SessionCommand("sillon.shuffle", Bundle.EMPTY)
         val CMD_FAVORITE = androidx.media3.session.SessionCommand("sillon.favorite", Bundle.EMPTY)
         val CMD_REPEAT = androidx.media3.session.SessionCommand("sillon.repeat", Bundle.EMPTY)
