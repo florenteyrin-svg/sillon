@@ -71,7 +71,13 @@ class LockRenderer(private val surface: Surface, private val onVideoSurface: (Su
                 scene = Scene(texture(back), art?.let { texture(it) } ?: 0)
                 sceneAt = SystemClock.uptimeMillis()
                 videoOn = false
-                ask()
+                if (visible) ask()
+                else { // drawn at once, so that the screen comes on with it already there
+                    before?.let { drop(it) }
+                    before = null
+                    last = 0
+                    frame()
+                }
             }
         }
     }
