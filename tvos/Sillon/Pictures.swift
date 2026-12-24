@@ -39,6 +39,16 @@ final class Pictures {
         return image
     }
 
+    /// A second try: the server may be busy making the picture, or the network blinked.
+    func insist(_ url: URL, pixels: Int, as form: Form = .whole) async -> UIImage? {
+        for wait in [0, 3] {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if Task.isCancelled { return nil }
+            if let image = await load(url, pixels: pixels, as: form) { return image }
+        }
+        return nil
+    }
+
     private nonisolated static func decode(_ data: Data, pixels: Int, _ form: Form) async -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -49,7 +59,7 @@ final class Pictures {
               ] as CFDictionary) else { return nil }
         switch form {
         case .whole: return UIImage(cgImage: image)
-        case .round: return round(image)
+        case .round: return round(image) ?? UIImage(cgImage: image)
         case .blurred: return blurred(image)
         }
     }
@@ -86,7 +96,7 @@ struct SoftCover: View {
             .overlay(Color.black.opacity(0.5))
             .task(id: url) {
                 guard let url else { image = nil; return }
-                let new = await Pictures.shared.load(url, pixels: 240, as: .blurred)
+                let new = await Pictures.shared.insist(url, pixels: 240, as: .blurred)
                 if !Task.isCancelled { image = new }
             }
     }
@@ -112,15 +122,7 @@ struct Picture<Placeholder: View>: View {
         }
         .task(id: url) {
             guard let url, loaded?.url != url else { return }
-            // a second try: the server may be busy making the thumbnail, or the network blinked
-            for wait in [0, 3] {
-                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                if Task.isCancelled { return }
-                if let image = await Pictures.shared.load(url, pixels: pixels) {
-                    loaded = (url, image)
-                    return
-                }
-            }
+            if let image = await Pictures.shared.insist(url, pixels: pixels) { loaded = (url, image) }
         }
     }
 }

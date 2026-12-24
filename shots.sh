@@ -14,6 +14,7 @@ T=$(xcrun simctl create tv com.apple.CoreSimulator.SimDeviceType.Apple-TV-1080p)
 xcrun simctl bootstatus $T -b | tail -1
 KEY=$(curl -s -u test:testtest localhost:4799/api/me | python3 -c 'import json,sys;print(json.load(sys.stdin)["apiKey"])')
 xcrun simctl install $T dd/Build/Products/Release-appletvsimulator/Sillon.app
+(while sleep 3; do P=$(pgrep -f "Sillon.app/Sillon" | head -1); [ -n "$P" ] && echo "$(date +%T) $(ps -o time=,rss= -p $P)"; done > cpu.log) &
 xcodebuild test-without-building -project $V/Sillon.xcodeproj -scheme Trial -destination "id=$T" -derivedDataPath dd -resultBundlePath r.xcresult KEY=$KEY > test.log 2>&1; grep -E "MESURE|error:|passed|failed" test.log | head -30
-xcrun xcresulttool export attachments --path r.xcresult --output-path shots/ui
+cp cpu.log test.log shots/; xcrun xcresulttool export attachments --path r.xcresult --output-path shots/ui
 true

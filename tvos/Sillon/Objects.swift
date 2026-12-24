@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The "objet" player, like on the phone (RetroFull.kt) and the PC (Objects.cs): a record for Hi-Res, a CD for
 /// Lossless, a cassette for MP3 / AAC, a reel-to-reel for Dolby Atmos. It turns only while the music plays.
-/// Everything is drawn once; the turning parts are pictures moved by the graphics chip (Moving.swift).
+/// Everything is drawn once; only the angle of the turning parts changes (Moving.swift).
 struct SpinObject: View {
     let track: Track
     let playing: Bool
@@ -13,7 +13,7 @@ struct SpinObject: View {
         // by steps: what follows the progress of the song is not drawn again for nothing
         let progress = (min(max(head.position / max(head.duration, 1), 0), 1) * 400).rounded() / 400
         Group {
-            switch track.quality {
+            switch UserDefaults.standard.string(forKey: "q") ?? track.quality {
             case "hires": Vinyl(cover: track.cover, progress: progress, playing: playing, k: height / 340)
             case "cd": Disc(cover: track.cover, playing: playing, k: height / 325)
             case "atmos": Reels(progress: progress, second: Int(head.position), playing: playing, k: height / 355)
@@ -58,20 +58,6 @@ private struct Drawn: View {
     }
 }
 
-/// A drawing made once into a picture, for the parts that move.
-@MainActor
-private enum Drawings {
-    private static var made: [String: UIImage] = [:]
-    static func picture<V: View>(_ name: String, _ k: CGFloat, _ scale: CGFloat, _ view: () -> V) -> UIImage? {
-        let key = "\(name) \(k) \(scale)"
-        if let done = made[key] { return done }
-        let r = ImageRenderer(content: view())
-        r.scale = scale
-        made[key] = r.uiImage
-        return made[key]
-    }
-}
-
 /// The cover in a circle, turning.
 private struct RoundCover: View {
     let url: URL?
@@ -85,12 +71,15 @@ private struct RoundCover: View {
         let pixels = Int(side * scale)
         ZStack {
             Circle().fill(Color(hex: empty))
-            Moving(image: loaded?.url == url ? loaded?.image : Pictures.shared.ready(url, pixels: pixels, as: .round),
-                   size: CGSize(width: side, height: side), motion: .turn(speed), playing: playing)
+            Moving(size: CGSize(width: side, height: side), motion: .turn(speed), playing: playing) {
+                if let image = loaded?.url == url ? loaded?.image : Pictures.shared.ready(url, pixels: pixels, as: .round) {
+                    Image(uiImage: image).resizable()
+                }
+            }
         }
         .frame(width: side, height: side)
         .task(id: url) {
-            guard let url, loaded?.url != url, let image = await Pictures.shared.load(url, pixels: pixels, as: .round) else { return }
+            guard let url, loaded?.url != url, let image = await Pictures.shared.insist(url, pixels: pixels, as: .round) else { return }
             loaded = (url, image)
         }
     }
@@ -113,19 +102,17 @@ private struct Vinyl: View {
     let progress: Double
     let playing: Bool
     let k: CGFloat
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Circle().fill(.black.opacity(0.4)).frame(width: 330 * k, height: 330 * k).offset(y: 11 * k)
-            Moving(image: Drawings.picture("platter", k, scale) { VinylPlatter(k: k) }, size: CGSize(width: 330 * k, height: 330 * k),
-                   motion: .turn(200), playing: playing)
+            Moving(size: CGSize(width: 330 * k, height: 330 * k), motion: .turn(200), playing: playing) { VinylPlatter(k: k) }
             VinylDisc(k: k)
             RoundCover(url: cover, empty: "#7A2E2E", side: 106 * k, speed: 200, playing: playing).offset(x: 112 * k, y: 112 * k)
             VinylPin(k: k)
             // the arm turns around the point (318, 52), in the middle of the top of its picture
-            Moving(image: Drawings.picture("arm", k, scale) { VinylArm(k: k) }, size: CGSize(width: 60 * k, height: 320 * k),
-                   motion: .swing(playing ? Vinyl.angle(radius: 142 - 78 * progress) : 2), playing: playing, pivot: CGPoint(x: 0.5, y: 45.0 / 320))
+            Moving(size: CGSize(width: 60 * k, height: 320 * k),
+                   motion: .swing(playing ? Vinyl.angle(radius: 142 - 78 * progress) : 2), playing: playing, pivot: CGPoint(x: 0.5, y: 45.0 / 320)) { VinylArm(k: k) }
                 .offset(x: 288 * k, y: 7 * k)
             VinylPivot(k: k)
         }
@@ -244,11 +231,9 @@ private struct Cassette: View {
     let progress: Double
     let playing: Bool
     let k: CGFloat
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let reel = Moving(image: Drawings.picture("cassette", k, scale) { CassetteReel(k: k) }, size: CGSize(width: 82 * k, height: 82 * k),
-                          motion: .turn(-140), playing: playing)
+        let reel = Moving(size: CGSize(width: 82 * k, height: 82 * k), motion: .turn(-140), playing: playing) { CassetteReel(k: k) }
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 12 * k).fill(.black.opacity(0.4)).frame(width: 320 * k, height: 210 * k).offset(y: 10 * k)
             CassetteShell(k: k)
@@ -356,20 +341,17 @@ private struct Reels: View {
     let second: Int
     let playing: Bool
     let k: CGFloat
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let wheel = Moving(image: Drawings.picture("wheel", k, scale) { ReelWheel(k: k) }, size: CGSize(width: 128 * k, height: 128 * k),
-                           motion: .turn(90), playing: playing)
-        let needle = Drawings.picture("needle", k, scale) { Needle(k: k) }
+        let wheel = Moving(size: CGSize(width: 128 * k, height: 128 * k), motion: .turn(90), playing: playing) { ReelWheel(k: k) }
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 12 * k).fill(.black.opacity(0.4)).frame(width: 300 * k, height: 340 * k).offset(y: 10 * k)
             ReelFace(k: k, progress: progress)
             wheel.offset(x: 12 * k, y: 16 * k)
             wheel.offset(x: 160 * k, y: 16 * k)
             ForEach(0..<2, id: \.self) { side in
-                Moving(image: needle, size: CGSize(width: 96 * k, height: 51 * k), motion: .dance(side), playing: playing,
-                       pivot: CGPoint(x: 0.5, y: 56.0 / 51))
+                Moving(size: CGSize(width: 96 * k, height: 51 * k), motion: .dance(side), playing: playing,
+                       pivot: CGPoint(x: 0.5, y: 56.0 / 51)) { Needle(k: k) }
                     .offset(x: (side == 0 ? 18 : 186) * k, y: 222 * k)
             }
             Text(String(format: "%04d", max(second, 0) % 10000))
