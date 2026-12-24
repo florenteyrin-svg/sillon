@@ -1,5 +1,5 @@
 mkdir -p shots data cache; export PATH=$PATH:$ANDROID_HOME/platform-tools
-SILLON_MUSIC_DIR=$PWD/lib SILLON_DATA_DIR=$PWD/data SILLON_CACHE_DIR=$PWD/cache SILLON_LISTEN=:4799 SILLON_ADMIN_USER=test SILLON_ADMIN_PASSWORD=testtest nohup ./srv > shots/srv.log 2>&1 &
+SILLON_MUSIC_DIR=$PWD/lib SILLON_DATA_DIR=$PWD/data SILLON_CACHE_DIR=$PWD/cache SILLON_LISTEN=:4799 SILLON_ADMIN_USER=test SILLON_ADMIN_PASSWORD=testtest nohup ./srv > shots/srv.log 2>&1 & disown
 sleep 6
 KEY=$(curl -s -u test:testtest localhost:4799/api/me | python3 -c 'import json,sys;print(json.load(sys.stdin)["apiKey"])')
 snap(){ adb exec-out screencap -p > shots/$1.png; }
@@ -30,17 +30,11 @@ adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER --ecn andr
 tap 'set wallpaper|set$|apply|done'; snap 02-choix; tap 'lock screen( only)?$|home and lock|home screen and lock'; sleep 3; snap 03-apres
 adb shell dumpsys wallpaper | grep -E "mWallpaperComponent|mWhich|which|User 0|System wall|Lock wall" | head -20
 unlock; lockon; snap 10-verrou-sans-musique; unlock; snap 11-accueil
-wake(){ adb shell input keyevent KEYCODE_SLEEP; sleep 4; adb shell input keyevent KEYCODE_WAKEUP; }
-play "Nuit orange"; unlock; snap 20-accueil-musique; wake; snap 21-reveil-0s; snap 21-reveil-1s; sleep 1; snap 21-reveil-3s
-unlock; snap 21-deverrouille; play "Marée basse"; unlock; wake; snap 22-reveil-0s; sleep 1; snap 22-reveil-2s; sleep 6; snap 22-reveil-9s
-adb shell input keyevent KEYCODE_WAKEUP; sleep 1
-adb shell am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -n app.sillon/.ui.MainActivity --es query Brume >/dev/null; sleep 5; wake; snap 22b-autre-album; adb shell input keyevent KEYCODE_SLEEP; sleep 6; adb shell input keyevent KEYCODE_MEDIA_NEXT; adb shell input keyevent KEYCODE_MEDIA_PREVIOUS; sleep 5; adb shell input keyevent KEYCODE_WAKEUP; snap 22c
-adb shell input keyevent KEYCODE_SLEEP; sleep 25; echo "cpu ecran eteint:"; adb shell top -b -n 3 -d 5 | grep sillon | tail -2
-adb shell input keyevent KEYCODE_WAKEUP; sleep 2; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; snap 23-pause; sleep 125; lockon; snap 24-pause-2min; adb shell dumpsys window | grep -iE 'isKeyguardShowing|mDreamingLockscreen' | head -2
-echo "== photo fixe"; unlock; adb shell cmd wallpaper 2>/dev/null | head -3
-adb shell am force-stop app.sillon; adb shell "sed -i 's#</map>#<string name=\"lockStill\">1</string></map>#' /data/data/app.sillon/shared_prefs/sillon.xml"
-adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 5; play "Nuit orange"; sleep 4; lockon; snap 30-fixe-a; unlock; play "Marée basse"; sleep 4; lockon; snap 31-fixe-b
-unlock; adb shell am force-stop app.sillon; adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 9; lockon; snap 32-fixe-relance
-unlock; adb shell am start -n app.sillon/.ui.MainActivity > /dev/null; sleep 4; snap 40-app; for i in 1 2 3; do tap 'réglages|paramètres'; done; snap 41-reglages
-for i in 1 2 3 4 5; do has; grep -q "écran verrouillé" u.xml && break; adb shell input swipe 600 2300 600 900 300; sleep 1; done; tap 'écran verrouillé'; sleep 1; snap 42-dialogue
+film(){ # name, seconds asleep
+  adb shell input keyevent KEYCODE_SLEEP; sleep $2; adb shell screenrecord --time-limit 7 --size 720x1560 /sdcard/$1.mp4 & sleep 1; adb shell input keyevent KEYCODE_WAKEUP; wait %% 2>/dev/null; sleep 1; adb pull /sdcard/$1.mp4 $1.mp4 >/dev/null; adb shell input keyevent KEYCODE_WAKEUP
+  ffmpeg -v error -y -i $1.mp4 -vf "fps=3,scale=234:-1" shots/$1-%02d.png; }
+play "Nuit orange"; unlock; sleep 1; film a-reveil 2
+unlock; sleep 1; film b-reveil 8
+unlock; play "Marée basse"; unlock; film c-autre 3
+sleep 1; adb shell screenrecord --time-limit 5 --size 720x1560 /sdcard/d.mp4 & sleep 1; unlock; wait %% ; adb pull /sdcard/d.mp4 d.mp4 >/dev/null; ffmpeg -v error -y -i d.mp4 -vf "fps=3,scale=234:-1" shots/d-deverrouille-%02d.png
 adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -40; adb logcat -d > shots/log.txt; gzip shots/log.txt; true
