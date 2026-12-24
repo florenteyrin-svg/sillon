@@ -479,7 +479,7 @@ private fun AlbumPanel(id: String, onClose: () -> Unit) {
                     LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
                         itemsIndexed(a.song, key = { _, s -> s.id }) { i, s ->
                             TrackRow(s.title, if (s.artist != a.artist) s.artist else formatDuration(s.duration), null, s.quality.takeIf { it != a.quality },
-                                number = s.track, playing = player.current?.id == s.id) { ctx.play(a.song.map { it.toQueueTrack() }, i) }
+                                number = s.track, playing = player.current?.id == s.id, song = { s.toQueueTrack() }) { ctx.play(a.song.map { it.toQueueTrack() }, i) }
                         }
                     }
                 }

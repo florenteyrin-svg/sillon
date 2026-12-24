@@ -124,7 +124,7 @@ fun HomeScreen() {
                     itemsIndexed(rec) { i, it ->
                         val art = if (it.kind == "catalog") appleArtwork(it.artwork, 300) else api.coverUrl(it.albumId ?: it.id, 300)
                         AlbumTile(it.title, if (it.kind == "catalog") "Apple Music · ${it.artist}" else it.artist, art,
-                            it.quality, width = 132.dp) { ctx.playRecent(rec, i) }
+                            it.quality, width = 132.dp, song = { ctx.queueTrackOf(it) }) { ctx.playRecent(rec, i) }
                     }
                 }
                 Spacer(Modifier.height(18.dp))
@@ -137,7 +137,7 @@ fun HomeScreen() {
                 SectionTitle("Les plus écoutés", "Tout voir") { ctx.openPlaylist(app.sillon.data.MOST_PLAYED_ID) }
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(topSongs.take(20)) { i, s ->
-                        AlbumTile(s.title, s.artist, api.coverUrl(s.albumId, 300), s.quality, width = 132.dp) {
+                        AlbumTile(s.title, s.artist, api.coverUrl(s.albumId, 300), s.quality, width = 132.dp, song = { s.toQueueTrack() }) {
                             ctx.play(topSongs.map { it.toQueueTrack() }, i, mixable = true)
                         }
                     }

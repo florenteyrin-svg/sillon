@@ -220,17 +220,33 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         }, 800)
     }
 
-    fun playNext(track: QueueTrack) {
+    /** Puts a song right after the one playing ([next]), or at the end of the queue. */
+    fun enqueue(track: QueueTrack, next: Boolean) {
         val c = controller ?: return
-        val at = if (c.mediaItemCount == 0) 0 else c.currentMediaItemIndex + 1
-        c.addMediaItem(at, track.toMediaItem(api))
-        if (c.mediaItemCount == 1) { c.prepare(); c.play() }
-    }
-
-    fun addToQueue(track: QueueTrack) {
-        val c = controller ?: return
-        c.addMediaItem(track.toMediaItem(api))
-        if (c.mediaItemCount == 1) { c.prepare(); c.play() }
+        val done = if (next) "« ${track.title} » passera juste après" else "« ${track.title} » ajouté à la fin de la file d'attente"
+        val send = {
+            val args = android.os.Bundle().apply {
+                putString("track", kotlinx.serialization.json.Json.encodeToString(QueueTrack.serializer(), track)); putBoolean("next", next)
+            }
+            val f = c.sendCustomCommand(PlaybackService.CMD_QUEUE, args)
+            f.addListener({
+                val ok = runCatching { f.get().resultCode == androidx.media3.session.SessionResult.RESULT_SUCCESS }.getOrDefault(false)
+                toast?.invoke(if (ok) done else "« ${track.title} » n'a pas pu être ajouté")
+            }, MoreExecutors.directExecutor())
+        }
+        val p = MaState.activePlayer
+        val m = ma
+        if (p == null || m == null) { send(); return }
+        // The music is on a speaker: its queue first, the phone's own follows it
+        if (track.isCatalog) {
+            toast?.invoke("Les titres Apple Music en écoute ne peuvent pas aller sur ${p.name} : télécharge-les d'abord")
+            return
+        }
+        if (c.mediaItemCount == 0) { play(listOf(track)); return }
+        scope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.enqueue(p.id, track.id, next) } }
+                .onSuccess { send() }.onFailure { toast?.invoke("Music Assistant : ${it.message}") }
+        }
     }
 
     fun toggle() {

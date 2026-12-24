@@ -185,12 +185,15 @@ class AppContext(
     fun openCatalogArtist(id: String) = nav.navigate("catalog-artist/$id")
     fun openCatalogPlaylist(id: String) = nav.navigate("catalog-playlist/$id")
 
+    fun queueTrackOf(s: CatalogSong): QueueTrack =
+        if (s.inLibrary && s.libraryId != null) s.toQueueTrack().copy(id = s.libraryId, albumId = "", artwork = null) else s.toQueueTrack()
+
     /** Plays Apple Music songs right away: the server starts fetching the first one while the player opens. */
     fun playCatalog(songs: List<CatalogSong>, start: Int) {
         val first = songs.getOrNull(start) ?: return
         // A song already on the server plays from it: its cover then comes from the server by the song's id
         // (Apple's album number means nothing to the server)
-        val tracks = songs.map { s -> if (s.inLibrary && s.libraryId != null) s.toQueueTrack().copy(id = s.libraryId, albumId = "", artwork = null) else s.toQueueTrack() }
+        val tracks = songs.map(::queueTrackOf)
         scope.launch {
             if (!(first.inLibrary && first.libraryId != null)) {
                 runCatching { api.catalogPlay(first) }.onFailure { toast.value = "Apple Music : ${it.message}" }
@@ -212,12 +215,13 @@ class AppContext(
         player.play(list, first, false)
     }
 
+    fun queueTrackOf(it: RecentItem): QueueTrack =
+        if (it.kind == "catalog") QueueTrack(CATALOG_PREFIX + it.id, it.title, it.artist, it.album, it.albumId ?: "",
+            appleArtwork(it.artwork), it.duration.toInt())
+        else QueueTrack(it.id, it.title, it.artist, it.album, it.albumId ?: "", null, it.duration.toInt(), it.quality ?: "")
+
     fun playRecent(items: List<RecentItem>, index: Int) {
-        val tracks = items.map {
-            if (it.kind == "catalog") QueueTrack(CATALOG_PREFIX + it.id, it.title, it.artist, it.album, it.albumId ?: "",
-                appleArtwork(it.artwork), it.duration.toInt())
-            else QueueTrack(it.id, it.title, it.artist, it.album, it.albumId ?: "", null, it.duration.toInt(), it.quality ?: "")
-        }
+        val tracks = items.map { queueTrackOf(it) }
         player.play(tracks.map { it.copy(mixable = !it.isCatalog) }, index)
     }
 

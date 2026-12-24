@@ -119,7 +119,7 @@ fun SearchScreen() {
             }
             if (lib.songs.isNotEmpty()) item { SectionTitle("Titres") }
             itemsIndexed(lib.songs, key = { _, s -> "s-" + s.id }) { i, s ->
-                TrackRow(s.title, "Titre · ${s.artist}", ctx.api.coverUrl(s.albumId, 150), s.quality) {
+                TrackRow(s.title, "Titre · ${s.artist}", ctx.api.coverUrl(s.albumId, 150), s.quality, song = { s.toQueueTrack() }) {
                     ctx.play(lib.songs.map { it.toQueueTrack() }, i, mixable = true)
                 }
             }
@@ -164,7 +164,7 @@ fun SearchScreen() {
                     s.inLibrary -> DownloadState.InLibrary
                     else -> Downloads.states[s.id] ?: DownloadState.None
                 }
-                TrackRow(s.name, "Titre · ${s.artistName}", appleArtwork(s.artworkTemplate, 150), download = state,
+                TrackRow(s.name, "Titre · ${s.artistName}", appleArtwork(s.artworkTemplate, 150), download = state, song = { ctx.queueTrackOf(s) },
                     onDownload = {
                         Downloads.states[s.id] = DownloadState.Pending
                         ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }
@@ -233,7 +233,7 @@ fun CatalogAlbumScreen(id: String) {
         }
         itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
             val state = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
-            TrackRow(s.name, s.artistName, null, number = s.trackNumber ?: (i + 1), download = state,
+            TrackRow(s.name, s.artistName, null, number = s.trackNumber ?: (i + 1), download = state, song = { ctx.queueTrackOf(s) },
                 onDownload = {
                     Downloads.states[s.id] = DownloadState.Pending
                     ctx.download("song", s.id, a.id) { ok -> if (!ok) Downloads.states.remove(s.id) }
@@ -276,7 +276,7 @@ fun CatalogArtistScreen(id: String) {
         }
         itemsIndexed(shown, key = { _, s -> "top-" + s.id }) { i, s ->
             val state = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
-            TrackRow(s.name, s.albumName, appleArtwork(s.artworkTemplate, 150), download = state,
+            TrackRow(s.name, s.albumName, appleArtwork(s.artworkTemplate, 150), download = state, song = { ctx.queueTrackOf(s) },
                 onDownload = {
                     Downloads.states[s.id] = DownloadState.Pending
                     ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }
@@ -309,7 +309,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverItems(ctx: Ap
         val songs = d.topSongs.take(10)
         itemsIndexed(songs, key = { _, s -> "top-" + s.id }) { i, s ->
             val state = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
-            TrackRow(s.name, "${i + 1}. ${s.artistName}", appleArtwork(s.artworkTemplate, 150), download = state,
+            TrackRow(s.name, "${i + 1}. ${s.artistName}", appleArtwork(s.artworkTemplate, 150), download = state, song = { ctx.queueTrackOf(s) },
                 onDownload = {
                     Downloads.states[s.id] = DownloadState.Pending
                     ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }
@@ -384,7 +384,7 @@ fun CatalogPlaylistScreen(id: String) {
         }
         itemsIndexed(songs, key = { i, s -> "$i-" + s.id }) { i, s ->
             val st = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
-            TrackRow(s.name, s.artistName, appleArtwork(s.artworkTemplate, 150), download = st,
+            TrackRow(s.name, s.artistName, appleArtwork(s.artworkTemplate, 150), download = st, song = { ctx.queueTrackOf(s) },
                 onDownload = {
                     Downloads.states[s.id] = DownloadState.Pending
                     ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }

@@ -177,6 +177,13 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
         }
     }
 
+    /** One song right after the one playing, or at the end of the speaker's queue. */
+    suspend fun enqueue(playerId: String, songId: String, next: Boolean) = session { c ->
+        c.call("player_queues/play_media", buildJsonObject {
+            put("queue_id", playerId); put("media", JsonArray(listOf(uri(songId)))); put("option", if (next) "next" else "add")
+        })
+    }
+
     suspend fun setShuffle(playerId: String, on: Boolean) = session { c ->
         c.call("player_queues/shuffle", buildJsonObject { put("queue_id", playerId); put("shuffle_enabled", on) })
     }
