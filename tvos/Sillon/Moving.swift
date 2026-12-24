@@ -1,150 +1,118 @@
 import SwiftUI
 import UIKit
 
-/// A drawing that moves by itself: the movement is given once to Core Animation, which plays it on the graphics
-/// chip. It stays smooth whatever the app is doing (loading the next song, drawing the list…).
-struct Moving: UIViewRepresentable {
-    enum Motion: Equatable {
-        /// Turns without end; a negative speed turns the other way. In degrees a second.
-        case turn(Double)
-        /// Goes to this angle and stays there (the tonearm).
-        case swing(Double)
-        /// Dances like the needle of a level meter; 0 or 1 for the left or the right one.
-        case dance(Int)
-    }
+enum Motion: Equatable {
+    /// Turns without end; a negative speed turns the other way. In degrees a second.
+    case turn(Double)
+    /// Goes to this angle and stays there (the tonearm).
+    case swing(Double)
+    /// Dances like the needle of a level meter; 0 or 1 for the left or the right one.
+    case dance(Int)
+}
 
-    let image: UIImage?
+/// A drawing that moves. It is drawn once; at each frame of the screen only its angle changes, and nothing of the
+/// page around it is worked out again.
+/// (Version 0.1.9 left the movement to Core Animation: it turned in the simulator, but not on a real Apple TV.)
+struct Moving<Drawing: View>: UIViewRepresentable {
     let size: CGSize
     let motion: Motion
     let playing: Bool
     /// The point it turns around, from 0 to 1.
     var pivot = CGPoint(x: 0.5, y: 0.5)
+    @ViewBuilder let drawing: Drawing
 
-    func makeUIView(context: Context) -> Stage { Stage(size: size, pivot: pivot) }
+    func makeUIView(context: Context) -> Stage<Drawing> { Stage(drawing, size: size, pivot: pivot) }
 
-    func updateUIView(_ v: Stage, context: Context) {
-        v.show(image)
+    func updateUIView(_ v: Stage<Drawing>, context: Context) {
+        v.host.rootView = drawing
         v.move(motion, playing: playing)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Stage, context: Context) -> CGSize? { size }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Stage<Drawing>, context: Context) -> CGSize? { size }
 
-    final class Stage: UIView {
-        private let picture = CALayer()
-        private var shown: UIImage?
-        private var motion: Motion?
-        private var playing = false
+    static func dismantleUIView(_ v: Stage<Drawing>, coordinator: ()) { v.stop() }
+}
 
-        init(size: CGSize, pivot: CGPoint) {
-            super.init(frame: CGRect(origin: .zero, size: size))
-            isUserInteractionEnabled = false
-            picture.anchorPoint = pivot
-            picture.bounds = CGRect(origin: .zero, size: size)
-            picture.position = CGPoint(x: size.width * pivot.x, y: size.height * pivot.y)
-            layer.addSublayer(picture)
-            NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
-        }
+final class Stage<Drawing: View>: UIView {
+    let host: UIHostingController<Drawing>
+    private var motion: Motion?
+    private var playing = false
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+    private var angle = 0.0 // degrees
+    private var time = 0.0
 
-        required init?(coder: NSCoder) { fatalError() }
-
-        @objc private func back() { again() }
-
-        func show(_ image: UIImage?) {
-            guard shown !== image else { return }
-            shown = image
-            quietly { picture.contents = image?.cgImage }
-        }
-
-        func move(_ m: Motion, playing on: Bool) {
-            guard m != motion || on != playing else { return }
-            let first = motion == nil
-            motion = m
-            playing = on
-            switch m {
-            case .turn(let speed): turn(speed)
-            case .swing(let angle): swing(to: angle, animated: !first)
-            case .dance(let side): dance(side)
-            }
-        }
-
-        /// The system may throw the movement away when the page leaves the screen, or the app does: it is given again.
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            if window != nil { again() }
-        }
-
-        private func again() {
-            guard playing, let motion else { return }
-            switch motion {
-            case .turn(let speed): turn(speed)
-            case .dance(let side): dance(side)
-            case .swing: break
-            }
-        }
-
-        private var shownAngle: Double {
-            ((picture.presentation() ?? picture).value(forKeyPath: "transform.rotation.z") as? Double) ?? 0
-        }
-
-        private func turn(_ speed: Double) {
-            // from the angle where it is, so that it goes on where it stopped
-            let angle = shownAngle
-            picture.removeAnimation(forKey: "turn")
-            quietly { picture.transform = CATransform3DMakeRotation(angle, 0, 0, 1) }
-            guard playing else { return }
-            let a = CABasicAnimation(keyPath: "transform.rotation.z")
-            a.fromValue = angle
-            a.toValue = angle + (speed < 0 ? -2 : 2) * Double.pi
-            a.duration = 360 / abs(speed)
-            a.repeatCount = .infinity
-            a.isRemovedOnCompletion = false
-            picture.add(a, forKey: "turn")
-        }
-
-        private func swing(to degrees: Double, animated: Bool) {
-            let t = CATransform3DMakeRotation(degrees * .pi / 180, 0, 0, 1)
-            guard animated else { return quietly { picture.transform = t } }
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.9)
-            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-            picture.transform = t
-            CATransaction.commit()
-        }
-
-        private func dance(_ side: Int) {
-            clipsToBounds = true
-            let rest = -45 * Double.pi / 180
-            let from = (picture.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double) ?? rest
-            picture.removeAnimation(forKey: "dance")
-            quietly { picture.transform = CATransform3DMakeRotation(rest, 0, 0, 1) }
-            if playing {
-                // 9 seconds that end where they began: three waves with a whole number of turns
-                let seed = side == 0 ? 0.4 : 2.2, n = 180
-                let a = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-                a.values = (0...n).map { i -> Double in
-                    let t = Double(i) / Double(n) * 2 * .pi
-                    let level = 0.55 + 0.25 * sin(10 * t + seed) + 0.15 * sin(19 * t + seed * 2.3) + 0.08 * sin(3 * t + seed)
-                    return (-45 + 90 * min(max(level, 0), 1)) * .pi / 180
-                }
-                a.duration = 9
-                a.repeatCount = .infinity
-                a.isRemovedOnCompletion = false
-                picture.add(a, forKey: "dance")
-            } else {
-                let a = CABasicAnimation(keyPath: "transform.rotation.z")
-                a.fromValue = from
-                a.toValue = rest
-                a.duration = 0.4
-                a.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                picture.add(a, forKey: "dance")
-            }
-        }
-
-        private func quietly(_ change: () -> Void) {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            change()
-            CATransaction.commit()
-        }
+    init(_ drawing: Drawing, size: CGSize, pivot: CGPoint) {
+        host = UIHostingController(rootView: drawing)
+        super.init(frame: CGRect(origin: .zero, size: size))
+        isUserInteractionEnabled = false
+        host.safeAreaRegions = []
+        let v = host.view!
+        v.backgroundColor = .clear
+        v.layer.anchorPoint = pivot
+        v.bounds = CGRect(origin: .zero, size: size)
+        v.center = CGPoint(x: size.width * pivot.x, y: size.height * pivot.y)
+        addSubview(v)
     }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func move(_ m: Motion, playing on: Bool) {
+        guard m != motion || on != playing else { return }
+        let first = motion == nil
+        motion = m
+        playing = on
+        switch m {
+        case .turn: break
+        case .swing(let to):
+            angle = to
+            if first { turn() } else { UIView.animate(withDuration: 0.9, delay: 0, options: .curveEaseOut) { self.turn() } }
+        case .dance:
+            clipsToBounds = true
+            if !on {
+                angle = -45
+                if first { turn() } else { UIView.animate(withDuration: 0.4, delay: 0, options: .curveEaseOut) { self.turn() } }
+            }
+        }
+        run()
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        run()
+    }
+
+    /// Follows the screen while there is something to move, and only then.
+    private func run() {
+        var moves = playing && window != nil
+        if case .swing = motion { moves = false }
+        if !moves { return stop() }
+        guard link == nil else { return }
+        last = 0
+        let l = CADisplayLink(target: self, selector: #selector(step))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    @objc private func step(_ l: CADisplayLink) {
+        let dt = last == 0 ? 0 : min(max(l.targetTimestamp - last, 0), 0.1)
+        last = l.targetTimestamp
+        time += dt
+        switch motion {
+        case .turn(let speed): angle = (angle + speed * dt).truncatingRemainder(dividingBy: 360)
+        case .dance(let side):
+            let seed = side == 0 ? 0.4 : 2.2
+            let level = 0.55 + 0.25 * sin(time * 7.1 + seed) + 0.15 * sin(time * 13.3 + seed * 2.3) + 0.08 * sin(time * 2.1 + seed)
+            angle = -45 + 90 * min(max(level, 0), 1)
+        default: return
+        }
+        turn()
+    }
+
+    private func turn() { host.view.transform = CGAffineTransform(rotationAngle: angle * .pi / 180) }
 }
