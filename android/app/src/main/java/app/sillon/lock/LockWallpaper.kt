@@ -12,6 +12,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -64,20 +66,18 @@ class LockWallpaper : WallpaperService() {
 
         private val screen = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
-                main.removeCallbacks(settled)
-                when (i.action) {
-                    Intent.ACTION_SCREEN_OFF -> expected = true
-                    Intent.ACTION_SCREEN_ON -> main.postDelayed(settled, 1500)
-                    Intent.ACTION_USER_PRESENT -> expected = false
-                }
+                if (i.action == Intent.ACTION_USER_PRESENT) awakeAt = 0
                 refresh()
             }
         }
 
-        // The phone says it is locked only a moment after the screen comes on: from the screen going off until then,
-        // the lock screen is taken for granted, so that the cover is already there.
-        private var expected = false
-        private val settled = Runnable { expected = false; refresh() }
+        // The phone's announcements (screen off, unlocked) may come seconds late, even in the wrong order: they only
+        // make us look again, and what counts is the state of the screen at that moment.
+        private var asleep = false
+        private var awakeAt = 0L
+        private val look = object : Runnable {
+            override fun run() { refresh() }
+        }
 
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
@@ -118,6 +118,7 @@ class LockWallpaper : WallpaperService() {
                 exo?.playWhenReady = true
             } else {
                 exo?.playWhenReady = false
+                refresh() // screen off: the cover is made ready
                 main.postDelayed(sleep, 20_000) // lets the video decoder go
             }
         }
@@ -139,14 +140,23 @@ class LockWallpaper : WallpaperService() {
         private fun onLockScreen(): Boolean {
             if (isPreview) return true
             if (Build.VERSION.SDK_INT >= 34 && wallpaperFlags == WallpaperManager.FLAG_LOCK) return true
-            if (expected) return true
-            return (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+            val now = SystemClock.uptimeMillis()
+            if (!(getSystemService(POWER_SERVICE) as PowerManager).isInteractive) { // the lock screen is what comes next
+                asleep = true
+                return true
+            }
+            if (asleep) { asleep = false; awakeAt = now }
+            if ((getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked) return true
+            // It says it is locked only a moment after the screen comes on
+            return awakeAt != 0L && now - awakeAt < 1500
         }
 
         private fun refresh() {
             val r = renderer ?: return
             if (width == 0) return
             val c = LockArt.cover.takeIf { onLockScreen() }
+            main.removeCallbacks(look)
+            if (c != null && isVisible && !isPreview) main.postDelayed(look, 400) // unlocked meanwhile?
             val stamp = LockArt.photoFile(this@LockWallpaper).lastModified()
             val want: Any = c?.art ?: "photo"
             if (want != shown || (c == null && stamp != photoStamp)) {
@@ -159,7 +169,7 @@ class LockWallpaper : WallpaperService() {
                 loading = scope.launch {
                     val art = c?.let { LockArt.artwork(this@LockWallpaper, it) }
                     val back = withContext(Dispatchers.Default) {
-                        if (art != null) LockArt.backdrop(art, w, h) else LockArt.photo(this@LockWallpaper, w, h)
+                        if (art != null) LockArt.backdrop(art, w, h) else photo(w, h, stamp)
                     }
                     r.show(back, art)
                     tell(art ?: back)
@@ -167,6 +177,15 @@ class LockWallpaper : WallpaperService() {
                     video()
                 }
             } else video()
+        }
+
+        // Kept ready, so that it is back as soon as the phone is unlocked
+        private var photo: Bitmap? = null
+        private var photoOf = -1L
+
+        private fun photo(w: Int, h: Int, stamp: Long): Bitmap {
+            photo?.let { if (photoOf == stamp && it.width == w && it.height == h) return it }
+            return LockArt.photo(this@LockWallpaper, w, h).also { photo = it; photoOf = stamp }
         }
 
         /** Lets the system choose a clock that can be read over the picture. */
