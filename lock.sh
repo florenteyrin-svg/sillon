@@ -18,6 +18,7 @@ play(){ adb shell "am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -n ap
 lockon(){ adb shell input keyevent KEYCODE_SLEEP; sleep 2; adb shell input keyevent KEYCODE_WAKEUP; sleep 3; }
 unlock(){ adb shell wm dismiss-keyguard; sleep 2; adb shell input keyevent KEYCODE_HOME; sleep 2; }
 adb root; sleep 4; adb wait-for-device; adb logcat -c
+adb shell locksettings set-disabled false; adb shell svc power stayon false; adb shell settings put system screen_off_timeout 600000
 adb install -r android/app/build/outputs/apk/release/app-release.apk
 adb shell pm grant app.sillon android.permission.POST_NOTIFICATIONS; adb shell pm grant app.sillon android.permission.RECORD_AUDIO
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="server">http://10.0.2.2:4799</string><string name="user">test</string><string name="apiKey">%s</string></map>' $KEY > p.xml
@@ -32,11 +33,11 @@ unlock; lockon; snap 10-verrou-sans-musique; unlock; snap 11-accueil
 play "Nuit orange"; unlock; snap 20-accueil-musique; lockon; snap 21-verrou-anime-a; sleep 1; snap 21-verrou-anime-b; sleep 5; snap 21-verrou-anime-c
 unlock; play "Marée basse"; lockon; snap 22-verrou-fixe-a; sleep 7; snap 22-verrou-fixe-b
 echo "cpu ecran allume:"; adb shell top -b -n 1 -d 3 | grep sillon; adb shell input keyevent KEYCODE_SLEEP; sleep 25; echo "cpu ecran eteint:"; adb shell top -b -n 2 -d 5 | grep sillon | tail -1
-adb shell input keyevent KEYCODE_WAKEUP; sleep 2; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 8; snap 23-pause
+adb shell input keyevent KEYCODE_WAKEUP; sleep 2; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; snap 23-pause; sleep 125; lockon; snap 24-pause-2min; adb shell dumpsys window | grep -iE 'isKeyguardShowing|mDreamingLockscreen' | head -2
 echo "== photo fixe"; unlock; adb shell cmd wallpaper 2>/dev/null | head -3
 adb shell am force-stop app.sillon; adb shell "sed -i 's#</map>#<string name=\"lockStill\">1</string></map>#' /data/data/app.sillon/shared_prefs/sillon.xml"
 adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 5; play "Nuit orange"; sleep 4; lockon; snap 30-fixe-a; unlock; play "Marée basse"; sleep 4; lockon; snap 31-fixe-b
 unlock; adb shell am force-stop app.sillon; adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 9; lockon; snap 32-fixe-relance
 unlock; adb shell am start -n app.sillon/.ui.MainActivity > /dev/null; sleep 4; snap 40-app; for i in 1 2 3; do tap 'réglages|paramètres'; done; snap 41-reglages
 for i in 1 2 3 4 5; do has; grep -q "écran verrouillé" u.xml && break; adb shell input swipe 600 2300 600 900 300; sleep 1; done; tap 'écran verrouillé'; sleep 1; snap 42-dialogue
-adb logcat -d | grep -E "SillonLock|AndroidRuntime|FATAL|app.sillon.*(Exception|Error)" | head -40; adb logcat -d > shots/log.txt; gzip shots/log.txt; true
+adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -40; adb logcat -d > shots/log.txt; gzip shots/log.txt; true

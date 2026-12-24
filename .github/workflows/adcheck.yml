@@ -32,6 +32,7 @@ jobs:
           arch: x86_64
           profile: pixel_7_pro
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
           script: bash lock.sh
       - uses: actions/upload-artifact@v4
         if: always()
