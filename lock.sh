@@ -26,8 +26,15 @@ U=$(adb shell stat -c %u /data/data/app.sillon); adb shell mkdir -p /data/data/a
 adb push p.xml /data/data/app.sillon/shared_prefs/sillon.xml; adb push photo.jpg /data/data/app.sillon/files/lock_photo.jpg
 adb shell "chown -R $U:$U /data/data/app.sillon/shared_prefs /data/data/app.sillon/files; restorecon -R /data/data/app.sillon"
 adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 10; snap 00-app
-adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER --ecn android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT app.sillon/app.sillon.lock.LockWallpaper; sleep 5; snap 01-apercu
-sleep 5; tap 'set wallpaper|set$|apply|done'; snap 02-choix; tap 'lock screen( only)?$|home and lock|home screen and lock'; sleep 3; snap 03-apres
+sleep 25
+for n in 1 2 3 4 5; do
+  has; grep -q "responding" u.xml && tap '^wait'
+  adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER --ecn android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT app.sillon/app.sillon.lock.LockWallpaper; sleep 6
+  has; grep -q "responding" u.xml && tap '^wait'
+  tap 'set wallpaper'; tap 'home screen and lock'; sleep 3
+  adb shell dumpsys wallpaper | grep -q "mWallpaperComponent.*app.sillon" && { echo "fond en place, essai $n"; break; }
+done
+adb shell dumpsys wallpaper | grep -q "mWallpaperComponent.*app.sillon" || { snap 99-bloque; exit 1; }
 adb shell dumpsys wallpaper | grep -E "mWallpaperComponent|mWhich|which|User 0|System wall|Lock wall" | head -20
 unlock; lockon; snap 10-verrou-sans-musique; unlock; snap 11-accueil
 film(){ # name, seconds asleep: recording starts before the screen goes off
