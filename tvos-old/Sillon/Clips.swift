@@ -24,7 +24,15 @@ struct ClipsView: View {
             ScrollView {
                 // lazy: with hundreds of clips, only the artists on screen are made
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    Banner("Clips", subtitle: "\(groups.count) clip\(groups.count > 1 ? "s" : "")")
+                    Banner(title: "Clips", subtitle: "\(groups.count) clip\(groups.count > 1 ? "s" : "")") {
+                        if !groups.list.isEmpty {
+                            HStack(spacing: 30) {
+                                Button { playing = ClipPick(clips: groups.list.flatMap(\.clips)) } label: { Label("Tout lire", systemImage: "play.fill") }
+                                Button { playing = ClipPick(clips: groups.list.flatMap(\.clips).shuffled()) } label: { Label("Aléatoire", systemImage: "shuffle") }
+                            }
+                            .buttonStyle(PillStyle())
+                        }
+                    }
                     if groups.list.isEmpty {
                         Text("Aucun clip pour l'instant.\nCeux que tu télécharges avec À la carte apparaissent ici.")
                             .multilineTextAlignment(.center).foregroundStyle(look.dim)
@@ -56,7 +64,8 @@ struct ClipsView: View {
 struct ClipPick: Identifiable {
     let id = UUID()
     let clips: [Clip]
-    let start: Clip
+    /// The clip chosen; none for "Tout lire" and "Aléatoire"
+    var start: Clip? = nil
 }
 
 private struct ClipTile: View {
@@ -80,7 +89,7 @@ private struct ClipTile: View {
     }
 }
 
-/// The Apple TV's own video player; the artist's other clips follow. The music waits, then goes on.
+/// The Apple TV's own video player; the other clips follow. The music waits, then goes on.
 private struct ClipScreen: View {
     let close: () -> Void
     @StateObject private var show: ClipShow
@@ -92,14 +101,14 @@ private struct ClipScreen: View {
     }
 
     var body: some View {
-        ClipPlayer(player: show.player)
+        ClipPlayer(show: show)
             .onAppear {
                 wasPlaying = Player.shared.beginClip()
                 show.player.play()
             }
             .onDisappear {
                 show.player.pause()
-                show.player.removeAllItems()
+                show.player.replaceCurrentItem(with: nil)
                 Player.shared.endClip(resume: wasPlaying)
             }
             .onChange(of: show.finished) { _, done in if done { close() } }
@@ -109,32 +118,60 @@ private struct ClipScreen: View {
     }
 }
 
+/// Plays the clips one after the other. Only the current one is open: with hundreds of clips, opening them all
+/// would drown the Apple TV and the server.
 @MainActor
 private final class ClipShow: ObservableObject {
-    let player: AVQueuePlayer
+    let player = AVPlayer()
     @Published var finished = false
     @Published var error: String?
+    private let clips: [Clip]
+    private let chosen: Clip?
+    private var index: Int
+    private var failures = 0
     private var bag = Set<AnyCancellable>()
 
+    private var hasNext: Bool { index + 1 < clips.count }
+
     init(_ pick: ClipPick) {
-        let from = pick.clips.firstIndex(of: pick.start) ?? 0
-        let items = pick.clips[from...].map { clip -> AVPlayerItem in
-            let item = AVPlayerItem(url: Api.shared.url("/api/clips/video", [("id", clip.id)]))
-            item.externalMetadata = [ClipShow.meta(.commonIdentifierTitle, clip.title), ClipShow.meta(.iTunesMetadataTrackSubTitle, clip.artist)]
-            return item
-        }
-        player = AVQueuePlayer(items: items)
-        for (i, item) in items.enumerated() {
-            item.publisher(for: \.status).receive(on: RunLoop.main).sink { [weak self, weak item] st in
-                guard st == .failed, let self else { return }
-                let why = item?.error?.localizedDescription ?? "format inconnu"
-                self.error = "L'Apple TV n'arrive pas à lire « \(pick.clips[from + i].title) » : \(why)"
-            }.store(in: &bag)
-        }
-        if let last = items.last {
-            NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: last).receive(on: RunLoop.main)
-                .sink { [weak self] _ in self?.finished = true }.store(in: &bag)
-        }
+        clips = pick.clips
+        chosen = pick.start
+        index = pick.start.flatMap { pick.clips.firstIndex(of: $0) } ?? 0
+        open()
+    }
+
+    func next() { go(to: index + 1) }
+    func previous() { go(to: index - 1) }
+
+    private func go(to i: Int) {
+        guard clips.indices.contains(i) else { return }
+        index = i
+        open()
+        player.play()
+    }
+
+    private func open() {
+        bag.removeAll()
+        guard clips.indices.contains(index) else { finished = true; return }
+        let clip = clips[index]
+        let item = AVPlayerItem(url: Api.shared.url("/api/clips/video", [("id", clip.id)]))
+        item.externalMetadata = [ClipShow.meta(.commonIdentifierTitle, clip.title), ClipShow.meta(.iTunesMetadataTrackSubTitle, clip.artist)]
+        item.publisher(for: \.status).receive(on: RunLoop.main).sink { [weak self, weak item] st in
+            if st == .readyToPlay { self?.failures = 0 }
+            if st == .failed { self?.failed(clip, item?.error) }
+        }.store(in: &bag)
+        NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item).receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            if self.hasNext { self.next() } else { self.finished = true }
+        }.store(in: &bag)
+        player.replaceCurrentItem(with: item)
+    }
+
+    /// A clip that cannot be read is skipped, unless it is the one asked for, or nothing can be read any more.
+    private func failed(_ clip: Clip, _ why: Error?) {
+        failures += 1
+        if clip != chosen, failures < 4, hasNext { return next() }
+        error = "L'Apple TV n'arrive pas à lire « \(clip.title) » : \(why?.localizedDescription ?? "format inconnu")"
     }
 
     private static func meta(_ id: AVMetadataIdentifier, _ text: String) -> AVMetadataItem {
@@ -147,10 +184,15 @@ private final class ClipShow: ObservableObject {
 }
 
 private struct ClipPlayer: UIViewControllerRepresentable {
-    let player: AVPlayer
+    let show: ClipShow
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let v = AVPlayerViewController()
-        v.player = player
+        v.player = show.player
+        // beside the time bar: left and right on the remote keep moving inside the clip
+        v.transportBarCustomMenuItems = [
+            UIAction(title: "Clip précédent", image: UIImage(systemName: "backward.end.fill")) { [weak show] _ in show?.previous() },
+            UIAction(title: "Clip suivant", image: UIImage(systemName: "forward.end.fill")) { [weak show] _ in show?.next() },
+        ]
         return v
     }
     func updateUIViewController(_ v: AVPlayerViewController, context: Context) {}

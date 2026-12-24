@@ -32,4 +32,4 @@ targets:
 schemes:
   Trial:
     build: { targets: { Sillon: all, SillonUITests: [test] } }
-    test: { targets: [SillonUITests], environmentVariables: { KEY: "$(KEY)" } }
+    test: { config: Release, targets: [SillonUITests], environmentVariables: { KEY: "$(KEY)" } }

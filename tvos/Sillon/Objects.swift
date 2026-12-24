@@ -13,7 +13,7 @@ struct SpinObject: View {
         // by steps: what follows the progress of the song is not drawn again for nothing
         let progress = (min(max(head.position / max(head.duration, 1), 0), 1) * 400).rounded() / 400
         Group {
-            switch UserDefaults.standard.string(forKey: "q") ?? track.quality {
+            switch track.quality {
             case "hires": Vinyl(cover: track.cover, progress: progress, playing: playing, k: height / 340)
             case "cd": Disc(cover: track.cover, playing: playing, k: height / 325)
             case "atmos": Reels(progress: progress, second: Int(head.position), playing: playing, k: height / 355)

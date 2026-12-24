@@ -3,6 +3,13 @@ import Combine
 import MediaPlayer
 import UIKit
 
+/// Where the song is. Apart from the player, because it changes twice a second: only what shows the time is drawn again.
+@MainActor
+final class Playhead: ObservableObject {
+    @Published fileprivate(set) var position: Double = 0
+    @Published fileprivate(set) var duration: Double = 0
+}
+
 /// The play queue. AVQueuePlayer always holds the current song and the next one, so songs follow each other
 /// without a gap. Dolby Atmos files are passed as they are: the Apple TV sends Atmos to the amplifier.
 @MainActor
@@ -12,8 +19,9 @@ final class Player: ObservableObject {
     @Published private(set) var queue: [Track] = []
     @Published private(set) var index = 0
     @Published private(set) var isPlaying = false
-    @Published private(set) var position: Double = 0
-    @Published private(set) var duration: Double = 0
+    let head = Playhead()
+    private(set) var position: Double { get { head.position } set { head.position = newValue } }
+    private(set) var duration: Double { get { head.duration } set { if head.duration != newValue { head.duration = newValue } } }
     @Published var message: String?
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
