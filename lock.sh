@@ -34,7 +34,7 @@ film(){ # name, seconds asleep: recording starts before the screen goes off
   adb shell screenrecord --time-limit $(($2+9)) --size 720x1560 /sdcard/$1.mp4 & P=$!; sleep 1.5; adb shell input keyevent KEYCODE_SLEEP; sleep $2; adb shell input keyevent KEYCODE_WAKEUP; sleep 2; snap $1-fin; wait $P; adb pull /sdcard/$1.mp4 $1.mp4; adb shell input keyevent KEYCODE_WAKEUP
   ffmpeg -v error -y -i $1.mp4 -fps_mode passthrough -vf "scale=234:-1,drawtext=text='%{pts}':fontsize=22:fontcolor=white:box=1:boxcolor=black:y=250" shots/$1-%03d.png; cp $1.mp4 shots/; }
 play "Nuit orange"; unlock; sleep 1; film a-reveil 2
-unlock; sleep 1; film b-reveil 8
-unlock; play "Marée basse"; unlock; film c-autre 3
-sleep 1; adb shell screenrecord --time-limit 5 --size 720x1560 /sdcard/d.mp4 & sleep 1; unlock; wait $! ; adb pull /sdcard/d.mp4 d.mp4 >/dev/null; ffmpeg -v error -y -i d.mp4 -vf "fps=3,scale=234:-1" shots/d-deverrouille-%02d.png
+unlock; sleep 2; snap a-accueil; film b-reveil 8
+unlock; play "Marée basse"; unlock; sleep 2; snap b-accueil; film c-autre 3
+sleep 1; adb shell screenrecord --time-limit 5 --size 720x1560 /sdcard/d.mp4 & sleep 1.5; unlock; sleep 1; snap d-fin; wait $! ; adb pull /sdcard/d.mp4 d.mp4 >/dev/null; ffmpeg -v error -y -i d.mp4 -vf "fps=3,scale=234:-1" shots/d-deverrouille-%02d.png
 adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -40; adb logcat -d > shots/log.txt; gzip shots/log.txt; true
