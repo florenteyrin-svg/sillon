@@ -63,8 +63,21 @@ class LockWallpaper : WallpaperService() {
         private var playing: String? = null
 
         private val screen = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = refresh()
+            override fun onReceive(c: Context, i: Intent) {
+                main.removeCallbacks(settled)
+                when (i.action) {
+                    Intent.ACTION_SCREEN_OFF -> expected = true
+                    Intent.ACTION_SCREEN_ON -> main.postDelayed(settled, 1500)
+                    Intent.ACTION_USER_PRESENT -> expected = false
+                }
+                refresh()
+            }
         }
+
+        // The phone says it is locked only a moment after the screen comes on: from the screen going off until then,
+        // the lock screen is taken for granted, so that the cover is already there.
+        private var expected = false
+        private val settled = Runnable { expected = false; refresh() }
 
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
@@ -126,8 +139,7 @@ class LockWallpaper : WallpaperService() {
         private fun onLockScreen(): Boolean {
             if (isPreview) return true
             if (Build.VERSION.SDK_INT >= 34 && wallpaperFlags == WallpaperManager.FLAG_LOCK) return true
-            // Screen off: the next thing seen is the lock screen, the cover is made ready for it
-            if (!(getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive) return true
+            if (expected) return true
             return (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
         }
 
