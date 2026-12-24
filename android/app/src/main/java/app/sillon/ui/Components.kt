@@ -63,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
 
 @Composable
 fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp? = null) {
@@ -78,11 +77,12 @@ fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp? = null) {
     }
     Box(m.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         if (url != null) {
-            SubcomposeAsyncImage(
+            var failed by remember(url) { mutableStateOf(false) }
+            coil3.compose.AsyncImage(
                 model = url, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-                error = { NoteIcon() },
+                modifier = Modifier.matchParentSize(), onError = { failed = true }, onSuccess = { failed = false },
             )
+            if (failed) NoteIcon()
         } else NoteIcon()
     }
 }

@@ -124,12 +124,23 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         return true
     }
 
+    // The queue as last read: read again only when it has changed, not at every tick of the clock
+    private var queueOf: androidx.media3.common.Timeline? = null
+    private var queueItems: List<MediaItem> = emptyList()
+    private var queueTracks: List<QueueTrack> = emptyList()
+
     private fun refresh() {
         val c = controller ?: return
-        // DJ transitions are part of the player's queue but not shown as songs
-        val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
-        val queue = items.filter { !it.isTransition }.map { it.toQueueTrack() }
-        val index = items.take(c.currentMediaItemIndex.coerceAtLeast(0)).count { !it.isTransition }
+        val timeline = c.currentTimeline
+        if (queueOf !== timeline) {
+            queueOf = timeline
+            // DJ transitions are part of the player's queue but not shown as songs
+            queueItems = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+            val tracks = queueItems.filter { !it.isTransition }.map { it.toQueueTrack() }
+            if (tracks != queueTracks) queueTracks = tracks // the same list stays the same object: nothing is drawn again
+        }
+        val queue = queueTracks
+        val index = queueItems.take(c.currentMediaItemIndex.coerceAtLeast(0)).count { !it.isTransition }
         _state.value = PlayerState(
             current = c.currentMediaItem?.toQueueTrack(),
             isPlaying = c.isPlaying,
