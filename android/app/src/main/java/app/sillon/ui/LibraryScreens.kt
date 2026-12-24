@@ -554,6 +554,11 @@ fun SettingsScreen() {
                 NavRow("Pochettes animées et effets") { open = true }
             }
             run {
+                var open by remember { mutableStateOf(false) }
+                if (open) LockScreenDialog { open = false }
+                NavRow("Pochette sur l'écran verrouillé") { open = true }
+            }
+            run {
                 val style by LandscapePrefs.style(ctx)
                 NavRow("Téléphone à l'horizontale : " + if (style == "crate") "bac à disques" else "vinyles") {
                     LandscapePrefs.set(ctx, if (style == "crate") "vinyl" else "crate")

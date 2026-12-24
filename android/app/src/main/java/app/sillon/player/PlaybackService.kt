@@ -1,6 +1,7 @@
 package app.sillon.player
 
 import app.sillon.data.FavoriteStore
+import app.sillon.lock.LockArt
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -108,6 +109,7 @@ class PlaybackService : MediaLibraryService() {
         // (the app closed and play pressed on the widget)
         addSession(session)
         Widget.attach(this, player, api, scope)
+        LockArt.attach(this, player, api)
         scope.launch { androidx.compose.runtime.snapshotFlow { FavoriteStore.ids.value }.collect { refreshButtons() } }
         watchNetwork()
         linkDevice()
@@ -193,6 +195,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         saveQueue()
         Widget.detach(this)
+        LockArt.detach(this)
         handler.removeCallbacksAndMessages(null)
         session.release()
         player.release()

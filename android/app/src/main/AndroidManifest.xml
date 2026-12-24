@@ -13,6 +13,8 @@
     <!-- Live spectrum of the vinyl widget: Android's Visualizer requires it, even for the app's own audio -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- The cover on the lock screen (still picture) -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <application
         android:name=".SillonApp"
@@ -73,6 +75,17 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+        <!-- The cover, animated, on the lock screen: chosen by the user among the live wallpapers -->
+        <service
+            android:name=".lock.LockWallpaper"
+            android:exported="true"
+            android:label="@string/lock_wallpaper"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/lock_wallpaper" />
+        </service>
         <provider android:name=".widget.FrameProvider" android:authorities="app.sillon" android:exported="true" />
         <receiver android:name=".player.Widget$Receiver" android:exported="false" android:label="Sillon vinyle">
             <intent-filter>
