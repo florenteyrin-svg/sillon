@@ -30,9 +30,12 @@ adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER --ecn andr
 tap 'set wallpaper|set$|apply|done'; snap 02-choix; tap 'lock screen( only)?$|home and lock|home screen and lock'; sleep 3; snap 03-apres
 adb shell dumpsys wallpaper | grep -E "mWallpaperComponent|mWhich|which|User 0|System wall|Lock wall" | head -20
 unlock; lockon; snap 10-verrou-sans-musique; unlock; snap 11-accueil
-play "Nuit orange"; unlock; snap 20-accueil-musique; lockon; snap 21-verrou-anime-a; sleep 1; snap 21-verrou-anime-b; sleep 5; snap 21-verrou-anime-c
-unlock; play "Marée basse"; lockon; snap 22-verrou-fixe-a; sleep 7; snap 22-verrou-fixe-b
-echo "cpu ecran allume:"; adb shell top -b -n 1 -d 3 | grep sillon; adb shell input keyevent KEYCODE_SLEEP; sleep 25; echo "cpu ecran eteint:"; adb shell top -b -n 2 -d 5 | grep sillon | tail -1
+wake(){ adb shell input keyevent KEYCODE_SLEEP; sleep 4; adb shell input keyevent KEYCODE_WAKEUP; }
+play "Nuit orange"; unlock; snap 20-accueil-musique; wake; snap 21-reveil-0s; snap 21-reveil-1s; sleep 1; snap 21-reveil-3s
+unlock; snap 21-deverrouille; play "Marée basse"; unlock; wake; snap 22-reveil-0s; sleep 1; snap 22-reveil-2s; sleep 6; snap 22-reveil-9s
+adb shell input keyevent KEYCODE_WAKEUP; sleep 1
+adb shell am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -n app.sillon/.ui.MainActivity --es query Brume >/dev/null; sleep 5; wake; snap 22b-autre-album; adb shell input keyevent KEYCODE_SLEEP; sleep 6; adb shell input keyevent KEYCODE_MEDIA_NEXT; adb shell input keyevent KEYCODE_MEDIA_PREVIOUS; sleep 5; adb shell input keyevent KEYCODE_WAKEUP; snap 22c
+adb shell input keyevent KEYCODE_SLEEP; sleep 25; echo "cpu ecran eteint:"; adb shell top -b -n 3 -d 5 | grep sillon | tail -2
 adb shell input keyevent KEYCODE_WAKEUP; sleep 2; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; snap 23-pause; sleep 125; lockon; snap 24-pause-2min; adb shell dumpsys window | grep -iE 'isKeyguardShowing|mDreamingLockscreen' | head -2
 echo "== photo fixe"; unlock; adb shell cmd wallpaper 2>/dev/null | head -3
 adb shell am force-stop app.sillon; adb shell "sed -i 's#</map>#<string name=\"lockStill\">1</string></map>#' /data/data/app.sillon/shared_prefs/sillon.xml"

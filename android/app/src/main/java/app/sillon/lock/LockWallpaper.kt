@@ -126,6 +126,8 @@ class LockWallpaper : WallpaperService() {
         private fun onLockScreen(): Boolean {
             if (isPreview) return true
             if (Build.VERSION.SDK_INT >= 34 && wallpaperFlags == WallpaperManager.FLAG_LOCK) return true
+            // Screen off: the next thing seen is the lock screen, the cover is made ready for it
+            if (!(getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive) return true
             return (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
         }
 
