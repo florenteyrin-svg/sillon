@@ -365,10 +365,13 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
             toast?.invoke("Les titres Apple Music en écoute ne peuvent pas aller sur ${p.name} : télécharge-les d'abord")
             return
         }
-        if (c.mediaItemCount == 0) { play(listOf(track)); return }
         scope.launch {
+            // The phone's queue can be empty while the speaker plays (started elsewhere): only the speaker's tells
+            val empty = c.mediaItemCount == 0
+            if (empty && runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.nowPlaying(p.id)?.count } }
+                    .getOrElse { toast?.invoke("Music Assistant : ${it.message}"); return@launch } ?: 0 == 0) { play(listOf(track)); return@launch }
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.enqueue(p.id, track.id, next) } }
-                .onSuccess { send(); remoteRead = null; poke.trySend(Unit) }.onFailure { toast?.invoke("Music Assistant : ${it.message}") }
+                .onSuccess { if (empty) toast?.invoke(done) else send(); remoteRead = null; poke.trySend(Unit) }.onFailure { toast?.invoke("Music Assistant : ${it.message}") }
         }
     }
 
