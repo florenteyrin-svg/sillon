@@ -18,7 +18,7 @@ play(){ adb shell "am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -n ap
 lockon(){ adb shell input keyevent KEYCODE_SLEEP; sleep 2; adb shell input keyevent KEYCODE_WAKEUP; sleep 3; }
 unlock(){ adb shell wm dismiss-keyguard; sleep 2; adb shell input keyevent KEYCODE_HOME; sleep 2; }
 adb root; sleep 4; adb wait-for-device; adb logcat -c
-adb shell locksettings set-disabled false; adb shell svc power stayon false; adb shell settings put system screen_off_timeout 600000
+adb shell settings put global hide_error_dialogs 1; adb shell locksettings set-disabled false; adb shell svc power stayon false; adb shell settings put system screen_off_timeout 600000
 adb install -r android/app/build/outputs/apk/release/app-release.apk
 adb shell pm grant app.sillon android.permission.POST_NOTIFICATIONS; adb shell pm grant app.sillon android.permission.RECORD_AUDIO
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="server">http://10.0.2.2:4799</string><string name="user">test</string><string name="apiKey">%s</string></map>' $KEY > p.xml
@@ -27,14 +27,14 @@ adb push p.xml /data/data/app.sillon/shared_prefs/sillon.xml; adb push photo.jpg
 adb shell "chown -R $U:$U /data/data/app.sillon/shared_prefs /data/data/app.sillon/files; restorecon -R /data/data/app.sillon"
 adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 10; snap 00-app
 adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER --ecn android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT app.sillon/app.sillon.lock.LockWallpaper; sleep 5; snap 01-apercu
-tap 'set wallpaper|set$|apply|done'; snap 02-choix; tap 'lock screen( only)?$|home and lock|home screen and lock'; sleep 3; snap 03-apres
+sleep 5; tap 'set wallpaper|set$|apply|done'; snap 02-choix; tap 'lock screen( only)?$|home and lock|home screen and lock'; sleep 3; snap 03-apres
 adb shell dumpsys wallpaper | grep -E "mWallpaperComponent|mWhich|which|User 0|System wall|Lock wall" | head -20
 unlock; lockon; snap 10-verrou-sans-musique; unlock; snap 11-accueil
-film(){ # name, seconds asleep
-  adb shell input keyevent KEYCODE_SLEEP; sleep $2; adb shell screenrecord --time-limit 7 --size 720x1560 /sdcard/$1.mp4 & sleep 1; adb shell input keyevent KEYCODE_WAKEUP; wait %% 2>/dev/null; sleep 1; adb pull /sdcard/$1.mp4 $1.mp4 >/dev/null; adb shell input keyevent KEYCODE_WAKEUP
-  ffmpeg -v error -y -i $1.mp4 -vf "fps=3,scale=234:-1" shots/$1-%02d.png; }
+film(){ # name, seconds asleep: recording starts before the screen goes off
+  adb shell screenrecord --time-limit $(($2+9)) --size 720x1560 /sdcard/$1.mp4 & P=$!; sleep 1.5; adb shell input keyevent KEYCODE_SLEEP; sleep $2; adb shell input keyevent KEYCODE_WAKEUP; sleep 2; snap $1-fin; wait $P; adb pull /sdcard/$1.mp4 $1.mp4; adb shell input keyevent KEYCODE_WAKEUP
+  ffmpeg -v error -y -i $1.mp4 -fps_mode passthrough -vf "scale=234:-1,drawtext=text='%{pts}':fontsize=22:fontcolor=white:box=1:boxcolor=black:y=250" shots/$1-%03d.png; cp $1.mp4 shots/; }
 play "Nuit orange"; unlock; sleep 1; film a-reveil 2
 unlock; sleep 1; film b-reveil 8
 unlock; play "Marée basse"; unlock; film c-autre 3
-sleep 1; adb shell screenrecord --time-limit 5 --size 720x1560 /sdcard/d.mp4 & sleep 1; unlock; wait %% ; adb pull /sdcard/d.mp4 d.mp4 >/dev/null; ffmpeg -v error -y -i d.mp4 -vf "fps=3,scale=234:-1" shots/d-deverrouille-%02d.png
+sleep 1; adb shell screenrecord --time-limit 5 --size 720x1560 /sdcard/d.mp4 & sleep 1; unlock; wait $! ; adb pull /sdcard/d.mp4 d.mp4 >/dev/null; ffmpeg -v error -y -i d.mp4 -vf "fps=3,scale=234:-1" shots/d-deverrouille-%02d.png
 adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -40; adb logcat -d > shots/log.txt; gzip shots/log.txt; true
