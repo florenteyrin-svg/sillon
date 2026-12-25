@@ -18,6 +18,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.media3.common.Player
 import app.sillon.SillonApp
 import app.sillon.data.SillonApi
@@ -271,6 +273,17 @@ object LockArt {
             changed(context.applicationContext)
         }
 
+        /** The live wallpaper has just taken the lock screen: nothing more is put there, not even the photo. */
+        fun giveWay(context: Context) {
+            job?.cancel()
+            settings(context).put("lockStill", "0")
+            settings(context).put("lockShown", "")
+        }
+
+        /** The phone did not let the last cover be put there. */
+        var refused by androidx.compose.runtime.mutableStateOf(false)
+            private set
+
         private fun settings(context: Context) = (context.applicationContext as SillonApp).settings
 
         /** The app was closed for good while a cover was on the lock screen: the photo comes back. */
@@ -303,6 +316,7 @@ object LockArt {
                         }
                     }.onFailure { Log.w(TAG, "still wallpaper refused", it) }.isSuccess
                 }
+                refused = !ok
                 if (ok) s.put("lockShown", wanted)
             }
         }

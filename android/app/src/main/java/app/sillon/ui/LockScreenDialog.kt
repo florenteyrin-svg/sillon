@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -45,18 +45,24 @@ fun LockScreenDialog(onClose: () -> Unit) {
     var photo by remember { mutableStateOf(LockArt.photoFile(context).isFile) }
     var note by remember { mutableStateOf<String?>(null) }
     var still by remember { mutableStateOf(LockArt.Still.isOn(context)) }
+    var asked by remember { mutableStateOf(false) } // gone to the phone's own wallpaper screen
+    var turnOn by remember { mutableStateOf(false) } // switched on: the photo to put back is asked for first
     var use by remember { mutableStateOf(LockWallpaper.inUse(context)) }
     LifecycleResumeEffect(Unit) { // back from the phone's own wallpaper screen
         use = LockWallpaper.inUse(context)
-        if (use.first && still) { still = false; LockArt.Still.turn(context, false) }
+        if (asked && use.first) { still = false; LockArt.Still.giveWay(context) }
+        asked = false
         onPauseOrDispose {}
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val on = turnOn
+        turnOn = false
         if (uri != null) scope.launch {
             val ok = LockArt.setPhoto(context, uri)
             photo = photo || ok
             note = if (ok) null else "Cette photo n'a pas pu être lue."
-        }
+            if (ok && on) { still = true; LockArt.Still.turn(context, true) }
+        } else if (on) note = "Choisis d'abord ta photo : sans elle, ton fond actuel serait perdu."
     }
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     AlertDialog(
@@ -65,34 +71,40 @@ fun LockScreenDialog(onClose: () -> Unit) {
         title = { Text("Pochette sur l'écran verrouillé") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("1. Ta photo", fontWeight = FontWeight.SemiBold)
-                Text(if (photo) "Choisie : elle revient quand la musique est arrêtée." else "Celle à remettre quand la musique est arrêtée. Sans photo, le fond est sombre.", fontSize = 13.sp, color = grey)
-                OutlinedButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                    Text(if (photo) "Changer la photo" else "Choisir la photo")
-                }
-                Text("2. Pochette animée", fontWeight = FontWeight.SemiBold)
-                Text(when {
-                    use.first -> "Active sur l'écran verrouillé."
-                    use.second -> "Active sur l'écran d'accueil seulement : ton téléphone ne l'a pas mise sur l'écran verrouillé. Essaie la pochette fixe."
-                    else -> "Ton téléphone montre un aperçu : valide, puis choisis l'écran verrouillé (ou les deux)."
-                }, fontSize = 13.sp, color = grey)
-                Button(onClick = {
+                val images = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                val turn = { on: Boolean ->
                     note = null
+                    if (on && !photo) { turnOn = true; pick.launch(images) } else { still = on; LockArt.Still.turn(context, on) }
+                }
+                Row(Modifier.fillMaxWidth().clickable { turn(!still) }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Afficher la pochette quand j'écoute", fontWeight = FontWeight.SemiBold)
+                        Text(when {
+                            still && LockArt.Still.refused -> "Ton téléphone a refusé de changer le fond de l'écran verrouillé."
+                            still -> "Activé : la pochette change toute seule à chaque album. Ta photo revient 2 minutes après l'arrêt de la musique."
+                            else -> "La pochette se met toute seule sur l'écran verrouillé et change à chaque album."
+                        }, fontSize = 13.sp, color = if (still && LockArt.Still.refused) MaterialTheme.colorScheme.error else grey)
+                    }
+                    Switch(still, turn)
+                }
+                Text("Ta photo", fontWeight = FontWeight.SemiBold)
+                Text(if (photo) "Choisie : elle revient quand la musique est arrêtée." else "Celle à remettre quand la musique est arrêtée. Prends ton fond actuel.", fontSize = 13.sp, color = grey)
+                OutlinedButton(onClick = { pick.launch(images) }) { Text(if (photo) "Changer la photo" else "Choisir la photo") }
+                Text("Pochette animée", fontWeight = FontWeight.SemiBold)
+                Text(when {
+                    use.first && !still -> "Active sur l'écran verrouillé."
+                    use.second -> "Active sur l'écran d'accueil seulement : ton téléphone ne l'a pas mise sur l'écran verrouillé."
+                    else -> "À la place de la pochette fixe, pour les albums qui en ont une. L'aperçu montre l'album en cours : valide une seule fois, choisis l'écran verrouillé, et elle suivra ta musique."
+                }, fontSize = 13.sp, color = grey)
+                OutlinedButton(onClick = {
+                    note = null
+                    asked = true
                     val direct = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
                         .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(context, LockWallpaper::class.java))
                     if (runCatching { context.startActivity(direct) }.isFailure &&
                         runCatching { context.startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)) }.isFailure)
-                        note = "Ce téléphone n'ouvre pas les fonds animés. Essaie la pochette fixe."
-                }) { Text(if (use.first) "Choisir à nouveau" else "Activer") }
-                Text("Si ton téléphone la refuse", fontWeight = FontWeight.SemiBold)
-                val turn = { on: Boolean -> still = on; LockArt.Still.turn(context, on) }
-                Row(Modifier.fillMaxWidth().clickable { turn(!still) }, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Pochette fixe")
-                        Text("Remplace le fond de l'écran verrouillé à chaque album. Garde d'abord ton fond actuel dans ta galerie.", fontSize = 13.sp, color = grey)
-                    }
-                    Switch(still, turn)
-                }
+                        note = "Ce téléphone n'ouvre pas les fonds animés."
+                }) { Text(if (use.first && !still) "Choisir à nouveau" else "Essayer la pochette animée") }
                 note?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             }
         },
