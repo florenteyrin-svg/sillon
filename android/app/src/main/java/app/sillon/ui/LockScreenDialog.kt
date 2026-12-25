@@ -27,7 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,7 @@ fun LockScreenDialog(onClose: () -> Unit) {
     var photo by remember { mutableStateOf(LockArt.photoFile(context).isFile) }
     var note by remember { mutableStateOf<String?>(null) }
     var still by remember { mutableStateOf(LockArt.Still.isOn(context)) }
+    var stamp by remember { mutableStateOf(0) }
     var asked by remember { mutableStateOf(false) } // gone to the phone's own wallpaper screen
     var turnOn by remember { mutableStateOf(false) } // switched on: the photo to put back is asked for first
     var use by remember { mutableStateOf(LockWallpaper.inUse(context)) }
@@ -60,6 +64,7 @@ fun LockScreenDialog(onClose: () -> Unit) {
         if (uri != null) scope.launch {
             val ok = LockArt.setPhoto(context, uri)
             photo = photo || ok
+            stamp++
             note = if (ok) null else "Cette photo n'a pas pu être lue."
             if (ok && on) { still = true; LockArt.Still.turn(context, true) }
         } else if (on) note = "Choisis d'abord ta photo : sans elle, ton fond actuel serait perdu."
@@ -81,7 +86,7 @@ fun LockScreenDialog(onClose: () -> Unit) {
                         Text("Afficher la pochette quand j'écoute", fontWeight = FontWeight.SemiBold)
                         Text(when {
                             still && LockArt.Still.refused -> "Ton téléphone a refusé de changer le fond de l'écran verrouillé."
-                            still -> "Activé : la pochette change toute seule à chaque album. Ta photo revient 2 minutes après l'arrêt de la musique."
+                            still -> "Activé : la pochette change toute seule à chaque album. Ta photo revient dès que la musique est arrêtée."
                             else -> "La pochette se met toute seule sur l'écran verrouillé et change à chaque album."
                         }, fontSize = 13.sp, color = if (still && LockArt.Still.refused) MaterialTheme.colorScheme.error else grey)
                     }
@@ -89,6 +94,10 @@ fun LockScreenDialog(onClose: () -> Unit) {
                 }
                 Text("Ta photo", fontWeight = FontWeight.SemiBold)
                 Text(if (photo) "Choisie : elle revient quand la musique est arrêtée." else "Celle à remettre quand la musique est arrêtée. Prends ton fond actuel.", fontSize = 13.sp, color = grey)
+                val mine by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, photo, stamp) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { if (photo) LockArt.photo(context, 180, 390) else null }
+                }
+                mine?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Ta photo", Modifier.size(72.dp, 156.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))) }
                 OutlinedButton(onClick = { pick.launch(images) }) { Text(if (photo) "Changer la photo" else "Choisir la photo") }
                 Text("Pochette animée", fontWeight = FontWeight.SemiBold)
                 Text(when {
@@ -98,6 +107,7 @@ fun LockScreenDialog(onClose: () -> Unit) {
                 }, fontSize = 13.sp, color = grey)
                 OutlinedButton(onClick = {
                     note = null
+                    if (!photo) { note = "Choisis d'abord ta photo, juste au-dessus : c'est elle qui revient sans musique."; return@OutlinedButton }
                     asked = true
                     val direct = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
                         .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(context, LockWallpaper::class.java))

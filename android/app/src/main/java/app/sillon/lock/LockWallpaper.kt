@@ -155,6 +155,7 @@ class LockWallpaper : WallpaperService() {
         private fun refresh() {
             val r = renderer ?: return
             if (width == 0) return
+            LockArt.check(this@LockWallpaper)
             val c = LockArt.cover.takeIf { onLockScreen() }
             main.removeCallbacks(look)
             if (c != null && isVisible && !isPreview) main.postDelayed(look, 400) // unlocked meanwhile?
