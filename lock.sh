@@ -37,17 +37,13 @@ done
 adb shell dumpsys wallpaper | grep -q "mWallpaperComponent.*app.sillon" || { snap 99-bloque; exit 1; }
 adb shell dumpsys wallpaper | grep -E "mWallpaperComponent|mWhich|which|User 0|System wall|Lock wall" | head -20
 unlock; lockon; snap 10-verrou-sans-musique; unlock; snap 11-accueil
-film(){ # name, seconds asleep: recording starts before the screen goes off
-  adb shell screenrecord --time-limit $(($2+9)) --size 720x1560 /sdcard/$1.mp4 & P=$!; sleep 1.5; adb shell input keyevent KEYCODE_SLEEP; sleep $2; adb shell input keyevent KEYCODE_WAKEUP; sleep 2; snap $1-fin; wait $P; adb pull /sdcard/$1.mp4 $1.mp4; adb shell input keyevent KEYCODE_WAKEUP
-  ffmpeg -v error -y -i $1.mp4 -fps_mode passthrough -vf "scale=234:-1,drawtext=text='%{pts}':fontsize=22:fontcolor=white:box=1:boxcolor=black:y=250" shots/$1-%03d.png; cp $1.mp4 shots/; }
 nap(){ adb shell input keyevent KEYCODE_SLEEP; sleep $1; adb shell input keyevent KEYCODE_WAKEUP; }
-play "Nuit orange"; unlock; sleep 2; snap 20-accueil-musique
-nap 4; sleep 5; snap 21-anime-5s; sleep 1; snap 21-anime-6s; adb shell input keyevent KEYCODE_WAKEUP; sleep 2; snap 21-anime-9s
-unlock; sleep 2; snap 22-accueil; nap 30; sleep 5; snap 23-anime-apres-30s
-unlock; sleep 1; play "Marée basse"; nap 4; sleep 4; snap 24-autre-album; sleep 3; unlock; sleep 2; snap 25-accueil
-play "Nuit orange"; nap 4; sleep 5; snap 26-anime-retour
-adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 128; nap 3; sleep 3; snap 27-pause-2min; unlock; sleep 1; snap 28-accueil
-adb shell am force-stop app.sillon; adb shell "sed -i 's#</map>#<string name=\"lockStill\">1</string></map>#' /data/data/app.sillon/shared_prefs/sillon.xml"
-adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 5; play "Nuit orange"; sleep 4; nap 3; sleep 3; snap 30-fixe-a; unlock; play "Marée basse"; sleep 4; nap 3; sleep 3; snap 31-fixe-b
-unlock; adb shell am force-stop app.sillon; adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 9; nap 3; sleep 3; snap 32-fixe-relance
-adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -40; adb logcat -d > shots/log.txt; gzip shots/log.txt; true
+play "Nuit orange"; unlock; nap 4; sleep 5; snap 21-anime
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 1; nap 14; sleep 2; snap 22-pause-verrou; unlock; sleep 1; snap 23-accueil
+play "Marée basse"; nap 4; sleep 5; snap 24-reprise
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; adb shell input keyevent KEYCODE_MEDIA_PLAY; sleep 14; snap 25-courte-pause
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 13; snap 26-pause-ecran-allume; unlock
+adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 5; tap '^Réglages$'; for n in 1 2 3 4; do has; grep -q "écran verrouillé" u.xml && break; adb shell input swipe 700 2200 700 1300 400; sleep 1; done; tap "Pochette sur l.écran verrouillé"; sleep 2; snap 30-reglage
+tap '^Afficher la pochette'; sleep 1; tap '^OK$'; play "Nuit orange"; sleep 4; nap 3; sleep 3; snap 31-fixe
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 1; nap 16; sleep 3; snap 32-fixe-pause; unlock; snap 33-accueil
+adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -30; true

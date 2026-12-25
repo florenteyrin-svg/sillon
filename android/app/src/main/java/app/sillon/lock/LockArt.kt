@@ -18,6 +18,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.media3.common.Player
 import app.sillon.SillonApp
 import app.sillon.data.SillonApi
@@ -51,7 +53,7 @@ object LockArt {
     data class Cover(val art: List<String>, val video: String?)
 
     private const val TAG = "SillonLock"
-    private const val AFTER_PAUSE_MS = 2 * 60_000L
+    private const val AFTER_PAUSE_MS = 10_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -77,6 +79,16 @@ object LockArt {
     private var follower: Player.Listener? = null
     private var album: String? = null
     private var finding: Job? = null
+    private var pausedAt = 0L // on the clock that goes on while the phone sleeps; 0 while the music plays
+
+    /** The delay after a pause does not run while the phone sleeps: looked at again when the screen comes on. */
+    fun check(context: Context) {
+        if (pausedAt != 0L && cover != null && android.os.SystemClock.elapsedRealtime() - pausedAt >= AFTER_PAUSE_MS) stop(context.applicationContext)
+    }
+
+    private val wake = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: android.content.Intent) = check(c)
+    }
 
     fun attach(context: Context, p: Player, api: SillonApi) {
         val app = context.applicationContext
@@ -91,10 +103,14 @@ object LockArt {
         p.addListener(l)
         player = p
         follower = l
+        androidx.core.content.ContextCompat.registerReceiver(app, wake, android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_ON); addAction(android.content.Intent.ACTION_USER_PRESENT)
+        }, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     fun detach(context: Context) {
         follower?.let { player?.removeListener(it) }
+        runCatching { context.applicationContext.unregisterReceiver(wake) }
         player = null
         follower = null
         stop(context.applicationContext)
@@ -104,16 +120,19 @@ object LockArt {
         main.removeCallbacksAndMessages(null)
         finding?.cancel()
         album = null
+        pausedAt = 0
         show(app, null)
     }
 
     private fun follow(app: Context, p: Player, api: SillonApi) {
         if (!p.playWhenReady || p.playbackState == Player.STATE_ENDED || p.playbackState == Player.STATE_IDLE) {
             // Paused: the cover stays a moment, the music often goes on
+            if (pausedAt == 0L) pausedAt = android.os.SystemClock.elapsedRealtime()
             if (cover != null && !main.hasMessages(0)) main.sendMessageDelayed(android.os.Message.obtain(main) { stop(app) }.apply { what = 0 }, AFTER_PAUSE_MS)
             return
         }
         main.removeCallbacksAndMessages(null)
+        pausedAt = 0
         val item = p.currentMediaItem ?: return
         if (item.isTransition) return // a DJ transition: the next song comes in a moment
         val t = item.toQueueTrack()
@@ -271,6 +290,17 @@ object LockArt {
             changed(context.applicationContext)
         }
 
+        /** The live wallpaper has just taken the lock screen: nothing more is put there, not even the photo. */
+        fun giveWay(context: Context) {
+            job?.cancel()
+            settings(context).put("lockStill", "0")
+            settings(context).put("lockShown", "")
+        }
+
+        /** The phone did not let the last cover be put there. */
+        var refused by androidx.compose.runtime.mutableStateOf(false)
+            private set
+
         private fun settings(context: Context) = (context.applicationContext as SillonApp).settings
 
         /** The app was closed for good while a cover was on the lock screen: the photo comes back. */
@@ -303,6 +333,7 @@ object LockArt {
                         }
                     }.onFailure { Log.w(TAG, "still wallpaper refused", it) }.isSuccess
                 }
+                refused = !ok
                 if (ok) s.put("lockShown", wanted)
             }
         }

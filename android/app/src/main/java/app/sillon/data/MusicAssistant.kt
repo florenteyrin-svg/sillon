@@ -32,8 +32,19 @@ data class MaNowPlaying(
     val state: String = "", // playing | paused | idle
     val shuffle: Boolean = false,
     val repeat: String = "off", // off | one | all
+    val index: Int = 0, // place in the speaker's queue
+    val count: Int = 0, // songs in it
+    val locked: Int = 0, // up to this place the songs are played, playing or already given to the speaker
 ) {
     val songId: String? get() = songIds.firstOrNull { it.startsWith("tr-") } ?: songIds.firstOrNull()
+}
+
+/** A song in the speaker's queue. [index]: its place in it. */
+data class MaQueueItem(
+    val itemId: String, val index: Int, val songIds: List<String>,
+    val title: String, val artist: String, val album: String, val durationSec: Double,
+) {
+    val songId: String get() = songIds.firstOrNull { it.startsWith("tr-") } ?: songIds.firstOrNull().orEmpty()
 }
 
 /**
@@ -177,6 +188,13 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
         }
     }
 
+    /** One song right after the one playing, or at the end of the speaker's queue. */
+    suspend fun enqueue(playerId: String, songId: String, next: Boolean) = session { c ->
+        c.call("player_queues/play_media", buildJsonObject {
+            put("queue_id", playerId); put("media", JsonArray(listOf(uri(songId)))); put("option", if (next) "next" else "add")
+        })
+    }
+
     suspend fun setShuffle(playerId: String, on: Boolean) = session { c ->
         c.call("player_queues/shuffle", buildJsonObject { put("queue_id", playerId); put("shuffle_enabled", on) })
     }
@@ -194,18 +212,51 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
         c.call("players/cmd/seek", buildJsonObject { put("player_id", playerId); put("position", seconds) })
     }
 
+    private fun JsonObject?.str(k: String) = (this?.get(k) as? JsonPrimitive)?.content
+    private fun JsonObject?.num(k: String) = (this?.get(k) as? JsonPrimitive)?.content?.toDoubleOrNull()
+
+    /** The song's ids: in its uri, its own id, and the id at each provider (Sillon's id is the provider's one). */
+    private fun songIds(media: JsonObject?) = buildList {
+        media.str("uri")?.let { u -> if (u.contains("://track/")) add(u.substringAfterLast("/")) }
+        media.str("item_id")?.let { add(it) }
+        (media?.get("provider_mappings") as? JsonArray)?.forEach { m -> (m as? JsonObject).str("item_id")?.let { add(it) } }
+    }.distinct()
+
+    /** A stretch of the speaker's own queue. */
+    suspend fun queue(playerId: String, offset: Int, limit: Int): List<MaQueueItem> = session { c ->
+        val list = c.call("player_queues/items", buildJsonObject { put("queue_id", playerId); put("limit", limit); put("offset", offset) }) as? JsonArray
+        list.orEmpty().mapIndexedNotNull { i, e ->
+            val item = e as? JsonObject ?: return@mapIndexedNotNull null
+            val media = item["media_item"] as? JsonObject
+            MaQueueItem(
+                item.str("queue_item_id") ?: return@mapIndexedNotNull null, offset + i, songIds(media),
+                media.str("name") ?: item.str("name").orEmpty(),
+                ((media?.get("artists") as? JsonArray)?.firstOrNull() as? JsonObject).str("name").orEmpty(),
+                (media?.get("album") as? JsonObject).str("name").orEmpty(),
+                item.num("duration") ?: media.num("duration") ?: 0.0,
+            )
+        }
+    }
+
+    /** [shift]: how many places down (up when negative). */
+    suspend fun moveItem(playerId: String, itemId: String, shift: Int) = session { c ->
+        c.call("player_queues/move_item", buildJsonObject { put("queue_id", playerId); put("queue_item_id", itemId); put("pos_shift", shift) })
+    }
+
+    suspend fun deleteItem(playerId: String, itemId: String) = session { c ->
+        c.call("player_queues/delete_item", buildJsonObject { put("queue_id", playerId); put("item_id_or_index", itemId) })
+    }
+
+    suspend fun playItem(playerId: String, itemId: String) = session { c ->
+        c.call("player_queues/play_index", buildJsonObject { put("queue_id", playerId); put("index", itemId) })
+    }
+
     suspend fun nowPlaying(playerId: String): MaNowPlaying? = session { c ->
         val q = c.call("player_queues/get", buildJsonObject { put("queue_id", playerId) }) as? JsonObject ?: return@session null
-        fun JsonObject?.str(k: String) = (this?.get(k) as? JsonPrimitive)?.content
-        fun JsonObject?.num(k: String) = (this?.get(k) as? JsonPrimitive)?.content?.toDoubleOrNull()
         val item = q["current_item"] as? JsonObject
         val media = item?.get("media_item") as? JsonObject
-        // The song's ids: in its uri, its own id, and the id at each provider (Sillon's id is the provider's one)
-        val ids = buildList {
-            media.str("uri")?.let { u -> if (u.contains("://track/")) add(u.substringAfterLast("/")) }
-            media.str("item_id")?.let { add(it) }
-            (media?.get("provider_mappings") as? kotlinx.serialization.json.JsonArray)?.forEach { m -> (m as? JsonObject).str("item_id")?.let { add(it) } }
-        }.distinct()
+        val ids = songIds(media)
+        val index = q.num("current_index")?.toInt() ?: 0
         val artists = media?.get("artists") as? kotlinx.serialization.json.JsonArray
         val playing = q.str("state") == "playing"
         // elapsed_time is the position when Music Assistant last updated it: the time since is added
@@ -223,6 +274,9 @@ class MusicAssistant(private val settings: Settings, private val http: OkHttpCli
             state = q.str("state").orEmpty(),
             shuffle = q.str("shuffle_enabled") == "true",
             repeat = q.str("repeat_mode") ?: "off",
+            index = index,
+            count = q.num("items")?.toInt() ?: 0,
+            locked = maxOf(index, (q.num("last_locked_index") ?: q.num("index_in_buffer"))?.toInt() ?: index),
         )
     }
 }

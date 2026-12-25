@@ -198,7 +198,7 @@ fun SongsScreen() {
             )
         }
         itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
-            TrackRow(s.title, "${s.artist} · ${s.album}", ctx.api.coverUrl(s.albumId, 150), s.quality) {
+            TrackRow(s.title, "${s.artist} · ${s.album}", ctx.api.coverUrl(s.albumId, 150), s.quality, song = { s.toQueueTrack() }) {
                 ctx.play(songs.map { it.toQueueTrack() }, i, mixable = true)
             }
         }
@@ -261,7 +261,7 @@ fun OfflineScreen() {
         }
         if (list.isEmpty()) item { Message("Touche le téléphone entouré sur un album, une playlist ou dans le lecteur pour garder des titres sans réseau") }
         itemsIndexed(list, key = { _, t -> t.id }) { i, t ->
-            TrackRow(t.title, t.artist, ctx.api.coverUrl(t.albumId.ifEmpty { t.id }, 150), t.quality, onPhone = true) { ctx.play(list, i) }
+            TrackRow(t.title, t.artist, ctx.api.coverUrl(t.albumId.ifEmpty { t.id }, 150), t.quality, onPhone = true, song = { t }) { ctx.play(list, i) }
         }
     }
 }
@@ -293,7 +293,7 @@ fun StarredScreen() {
         val list = songs.orEmpty()
         if (list.isEmpty()) item { Message("Pas encore de favoris") }
         itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
-            TrackRow(s.title, s.artist, ctx.api.coverUrl(s.albumId, 150), s.quality) { ctx.play(list.map { it.toQueueTrack() }, i, mixable = true) }
+            TrackRow(s.title, s.artist, ctx.api.coverUrl(s.albumId, 150), s.quality, song = { s.toQueueTrack() }) { ctx.play(list.map { it.toQueueTrack() }, i, mixable = true) }
         }
     }
 }
@@ -334,7 +334,7 @@ fun AlbumScreen(id: String) {
         }
         itemsIndexed(a.song, key = { _, s -> s.id }) { i, s ->
             TrackRow(s.title, if (s.artist != a.artist) s.artist else formatDuration(s.duration), null, s.quality.takeIf { it != a.quality },
-                number = s.track, playing = player.current?.id == s.id, onPhone = app.sillon.data.Offline.has(s.id)) { ctx.play(a.song.map { it.toQueueTrack() }, i) }
+                number = s.track, playing = player.current?.id == s.id, onPhone = app.sillon.data.Offline.has(s.id), song = { s.toQueueTrack() }) { ctx.play(a.song.map { it.toQueueTrack() }, i) }
         }
         item(key = "clips") { LibraryAlbumClipsRow(a.artist, a.name, a.song.map { it.title to it.track }) }
     }
@@ -366,7 +366,7 @@ fun ArtistScreen(id: String) {
         itemsIndexed(shown, key = { _, s -> "top-" + s.id }) { i, s ->
             val state = if (s.inLibrary) DownloadState.InLibrary else Downloads.states[s.id] ?: DownloadState.None
             TrackRow(s.name, listOfNotNull(s.albumName.ifEmpty { null }, if (s.inLibrary) null else "Apple Music").joinToString(" · "),
-                appleArtwork(s.artworkTemplate, 150), download = state,
+                appleArtwork(s.artworkTemplate, 150), download = state, song = { ctx.queueTrackOf(s) },
                 onDownload = {
                     Downloads.states[s.id] = DownloadState.Pending
                     ctx.download("song", s.id, s.albumId) { ok -> if (!ok) Downloads.states.remove(s.id) }
@@ -421,7 +421,7 @@ fun PlaylistScreen(id: String) {
                 onShuffle = { ctx.play(p.entry.map { it.toQueueTrack() }, shuffle = true, mixable = true) })
         }
         itemsIndexed(p.entry, key = { i, s -> "$i-${s.id}" }) { i, s ->
-            TrackRow(s.title, s.artist, ctx.api.coverUrl(s.albumId, 150), s.quality, onPhone = app.sillon.data.Offline.has(s.id)) { ctx.play(p.entry.map { it.toQueueTrack() }, i, mixable = true) }
+            TrackRow(s.title, s.artist, ctx.api.coverUrl(s.albumId, 150), s.quality, onPhone = app.sillon.data.Offline.has(s.id), song = { s.toQueueTrack() }) { ctx.play(p.entry.map { it.toQueueTrack() }, i, mixable = true) }
         }
     }
 }

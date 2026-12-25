@@ -1,8 +1,15 @@
 package app.sillon.ui
 
 import androidx.compose.foundation.background
+import app.sillon.player.QueueTrack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.SubcomposeAsyncImage
 
 @Composable
 fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp? = null) {
@@ -71,11 +77,12 @@ fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp? = null) {
     }
     Box(m.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         if (url != null) {
-            SubcomposeAsyncImage(
+            var failed by remember(url) { mutableStateOf(false) }
+            coil3.compose.AsyncImage(
                 model = url, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-                error = { NoteIcon() },
+                modifier = Modifier.matchParentSize(), onError = { failed = true }, onSuccess = { failed = false },
             )
+            if (failed) NoteIcon()
         } else NoteIcon()
     }
 }
@@ -148,9 +155,9 @@ fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? =
 
 @Composable
 fun AlbumTile(title: String, subtitle: String?, artUrl: String?, quality: String? = null, width: Dp? = null,
-    onPlay: (() -> Unit)? = null, onClick: () -> Unit) {
-    Column(
-        (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clickable(onClick = onClick),
+    onPlay: (() -> Unit)? = null, song: (() -> QueueTrack)? = null, onClick: () -> Unit) {
+    QueueMenu(song) { press -> Column(
+        (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).then(press(onClick)),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val st = LocalStyle.current
@@ -171,6 +178,23 @@ fun AlbumTile(title: String, subtitle: String?, artUrl: String?, quality: String
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         QualityTag(quality)
+    } }
+}
+
+/** Around a song: a tap does what it did, a long press asks where to put it in the queue. Not a song: only the tap. */
+@Composable
+private fun QueueMenu(song: (() -> QueueTrack)?, content: @Composable (press: (() -> Unit) -> Modifier) -> Unit) {
+    if (song == null) { content { Modifier.clickable(onClick = it) }; return }
+    val ctx = LocalApp.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        content { Modifier.combinedClickable(onLongClickLabel = "File d'attente", onLongClick = { open = true }, onClick = it) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(20.dp, 0.dp)) {
+            DropdownMenuItem(text = { Text("Lire juste après") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, null) },
+                onClick = { open = false; ctx.player.enqueue(song(), next = true) })
+            DropdownMenuItem(text = { Text("Ajouter à la fin de la file d'attente") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
+                onClick = { open = false; ctx.player.enqueue(song(), next = false) })
+        }
     }
 }
 
@@ -189,11 +213,12 @@ fun TrackRow(
     onDownload: (() -> Unit)? = null,
     onPhone: Boolean = false,
     square: Boolean = false, // a square cover whatever the theme (beside round artists)
+    song: (() -> QueueTrack)? = null, // a song: a long press offers the queue
     onClick: () -> Unit,
 ) {
     Column {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
+        QueueMenu(song) { press -> Row(
+            Modifier.fillMaxWidth().then(press(onClick)).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (number != null) {
@@ -225,7 +250,7 @@ fun TrackRow(
                 }
                 null -> {}
             }
-        }
+        } }
         HorizontalDivider(Modifier.padding(start = if (number != null) 56.dp else 80.dp), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }

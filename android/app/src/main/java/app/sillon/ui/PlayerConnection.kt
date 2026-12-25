@@ -29,8 +29,10 @@ data class PlayerState(
     val durationMs: Long = 0,
     val queue: List<QueueTrack> = emptyList(),
     val index: Int = 0,
+    val order: List<Int> = emptyList(), // the songs of [queue] in the order they play (another one with shuffle)
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val locked: Int = -1, // on a speaker: the songs up to this one can no longer be moved or taken out
     val remote: String? = null, // Music Assistant player the music was sent to
 )
 
@@ -66,6 +68,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                 kotlinx.coroutines.withTimeoutOrNull(2000) { poke.receive() }
                 val p = MaState.activePlayer ?: run { remoteNow = null; continue }
                 val now = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ma?.nowPlaying(p.id) } }.getOrNull() ?: continue
+                readRemoteQueue(p.id, now)
                 remoteNow = now
                 remoteAt = android.os.SystemClock.elapsedRealtime()
                 val c = controller
@@ -107,6 +110,51 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     }
 
     private var remoteNow: app.sillon.data.MaNowPlaying? = null
+
+    // The speaker's own queue: read again when it has changed (it is long to send), not at every round
+    private var remoteItems: List<app.sillon.data.MaQueueItem> = emptyList()
+    private var remoteTracks: List<QueueTrack> = emptyList()
+    private var remoteOrder: List<Int> = emptyList()
+    private var remoteRead: Any? = null
+
+    private suspend fun readRemoteQueue(playerId: String, now: app.sillon.data.MaNowPlaying) {
+        val m = ma ?: return
+        val mark = listOf(playerId, now.index, now.count, now.shuffle)
+        if (mark == remoteRead) return
+        val items = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.queue(playerId, (now.index - 20).coerceAtLeast(0), 320) } }.getOrNull() ?: return
+        remoteRead = mark
+        showRemote(items)
+    }
+
+    private fun showRemote(items: List<app.sillon.data.MaQueueItem>) {
+        // What the phone knows of the songs (cover, quality) completes what the speaker says
+        val known = queueTracks.associateBy { it.id }
+        remoteItems = items
+        remoteTracks = items.map { known[it.songId] ?: QueueTrack(it.songId, it.title, it.artist, it.album, duration = it.durationSec.toInt()) }
+        remoteOrder = items.indices.toList()
+    }
+
+    /** A change in the speaker's queue: shown at once, asked for, then the queue is read again as it really is. */
+    private fun changeRemote(items: List<app.sillon.data.MaQueueItem>, ask: suspend (app.sillon.data.MusicAssistant, String) -> Unit, done: () -> Unit) {
+        val p = MaState.activePlayer ?: return
+        val m = ma ?: return
+        val first = remoteItems.firstOrNull()?.index ?: 0
+        showRemote(items.mapIndexed { i, it -> it.copy(index = first + i) })
+        refresh()
+        scope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ask(m, p.id) } }
+                .onSuccess { done() }.onFailure { toast?.invoke("Music Assistant : ${it.message}") }
+            remoteRead = null
+            poke.trySend(Unit)
+        }
+    }
+
+    /** The phone keeps the same queue, silent, to go on with it when the speaker is left. */
+    private fun phoneIndex(song: QueueTrack): Int? {
+        val c = controller ?: return null
+        val all = (0 until c.mediaItemCount).filter { c.getMediaItemAt(it).mediaId == song.id && it != c.currentMediaItemIndex }
+        return all.firstOrNull { it > c.currentMediaItemIndex } ?: all.firstOrNull()
+    }
     private var remoteAt = 0L
 
 
@@ -124,12 +172,82 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         return true
     }
 
+    // The queue as last read: read again only when it has changed, not at every tick of the clock
+    private var queueOf: androidx.media3.common.Timeline? = null
+    private var queueItems: List<MediaItem> = emptyList()
+    private var queueTracks: List<QueueTrack> = emptyList()
+    private var queueOrder: List<Int> = emptyList()
+    private var orderShuffled = false
+
+    /** The items' places in the order they play. */
+    private fun playingOrder(c: Player): List<Int> {
+        val n = c.mediaItemCount
+        if (!c.shuffleModeEnabled) return (0 until n).toList()
+        val t = c.currentTimeline
+        val order = ArrayList<Int>(n)
+        var i = t.getFirstWindowIndex(true)
+        while (i != androidx.media3.common.C.INDEX_UNSET && order.size < n) { order += i; i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true) }
+        return if (order.size == n) order else (0 until n).toList()
+    }
+
+    /** The place in the player of the [index]th song (DJ transitions are not songs). */
+    private fun realIndex(c: Player, index: Int): Int? =
+        (0 until c.mediaItemCount).filter { !c.getMediaItemAt(it).isTransition }.getOrNull(index)
+
+    /** Moves a song of the queue to the place of another one; both are places in the playing order. */
+    fun moveInQueue(from: Int, to: Int) {
+        val c = controller ?: return
+        if (MaState.activePlayer != null) {
+            val item = remoteItems.getOrNull(from) ?: return
+            val song = remoteTracks[from]
+            changeRemote(remoteItems.toMutableList().apply { add(to, removeAt(from)) }, { m, id -> m.moveItem(id, item.itemId, to - from) }) {
+                val a = phoneIndex(song)
+                val follows = remoteTracks.getOrNull(to + 1)?.let { phoneIndex(it) }
+                if (a != null) c.moveMediaItem(a, when { follows == null -> c.mediaItemCount - 1; follows > a -> follows - 1; else -> follows })
+            }
+            return
+        }
+        val order = playingOrder(c).filter { !c.getMediaItemAt(it).isTransition }
+        val a = order.getOrNull(from) ?: return
+        val b = order.getOrNull(to) ?: return
+        if (a == b) return
+        if (!c.shuffleModeEnabled) { c.moveMediaItem(a, b); return }
+        val all = playingOrder(c).toMutableList()
+        val at = all.indexOf(b)
+        all.remove(a)
+        all.add(at, a)
+        c.sendCustomCommand(PlaybackService.CMD_ORDER, android.os.Bundle().apply { putIntArray("order", all.toIntArray()) })
+    }
+
+    /** Takes a song out of the queue ([index] in the queue, transitions not counted). */
+    fun removeFromQueue(index: Int) {
+        val c = controller ?: return
+        if (MaState.activePlayer != null) {
+            val item = remoteItems.getOrNull(index) ?: return
+            val song = remoteTracks[index]
+            changeRemote(remoteItems.filterIndexed { i, _ -> i != index }, { m, id -> m.deleteItem(id, item.itemId) }) { phoneIndex(song)?.let { c.removeMediaItem(it) } }
+            return
+        }
+        realIndex(c, index)?.let { c.removeMediaItem(it) }
+    }
+
     private fun refresh() {
         val c = controller ?: return
-        // DJ transitions are part of the player's queue but not shown as songs
-        val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
-        val queue = items.filter { !it.isTransition }.map { it.toQueueTrack() }
-        val index = items.take(c.currentMediaItemIndex.coerceAtLeast(0)).count { !it.isTransition }
+        val timeline = c.currentTimeline
+        if (queueOf !== timeline || orderShuffled != c.shuffleModeEnabled) {
+            queueOf = timeline
+            orderShuffled = c.shuffleModeEnabled
+            // DJ transitions are part of the player's queue but not shown as songs
+            queueItems = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+            val tracks = queueItems.filter { !it.isTransition }.map { it.toQueueTrack() }
+            if (tracks != queueTracks) queueTracks = tracks // the same list stays the same object: nothing is drawn again
+            val songs = HashMap<Int, Int>()
+            queueItems.forEachIndexed { i, item -> if (!item.isTransition) songs[i] = songs.size }
+            val order = playingOrder(c).mapNotNull { songs[it] }
+            if (order != queueOrder) queueOrder = order
+        }
+        val queue = queueTracks
+        val index = queueItems.take(c.currentMediaItemIndex.coerceAtLeast(0)).count { !it.isTransition }
         _state.value = PlayerState(
             current = c.currentMediaItem?.toQueueTrack(),
             isPlaying = c.isPlaying,
@@ -138,11 +256,13 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
             durationMs = c.duration.takeIf { it > 0 } ?: ((c.currentMediaItem?.mediaMetadata?.durationMs) ?: 0L),
             queue = queue,
             index = index,
+            order = queueOrder,
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,
         ).let { st ->
             val p = MaState.activePlayer
             val now = remoteNow
+            val shownQueue = p != null && now != null && remoteItems.isNotEmpty() && (remoteRead as? List<*>)?.firstOrNull().let { it == null || it == p.id }
             if (p == null) st
             else if (now == null) st.copy(remote = p.name, isPlaying = false, isBuffering = false)
             else {
@@ -154,7 +274,10 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                 val shown = if (inQueue || now.title.isEmpty()) st.current else app.sillon.player.QueueTrack(
                     now.songId ?: "", now.title, now.artist, now.album, "", null, (durMs / 1000).toInt(),
                     st.queue.firstOrNull { it.id == now.songId }?.quality ?: "")
-                st.copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs,
+                (if (!shownQueue) st.copy(locked = Int.MAX_VALUE) else { // its queue is not known yet: nothing to change
+                    val first = remoteItems.first().index
+                    st.copy(queue = remoteTracks, order = remoteOrder, index = now.index - first, locked = now.locked - first)
+                }).copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs,
                     durationMs = if (durMs > 0) durMs else st.durationMs,
                     // Shuffle and repeat are the speaker's
                     shuffle = now.shuffle,
@@ -220,17 +343,36 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
         }, 800)
     }
 
-    fun playNext(track: QueueTrack) {
+    /** Puts a song right after the one playing ([next]), or at the end of the queue. */
+    fun enqueue(track: QueueTrack, next: Boolean) {
         val c = controller ?: return
-        val at = if (c.mediaItemCount == 0) 0 else c.currentMediaItemIndex + 1
-        c.addMediaItem(at, track.toMediaItem(api))
-        if (c.mediaItemCount == 1) { c.prepare(); c.play() }
-    }
-
-    fun addToQueue(track: QueueTrack) {
-        val c = controller ?: return
-        c.addMediaItem(track.toMediaItem(api))
-        if (c.mediaItemCount == 1) { c.prepare(); c.play() }
+        val done = if (next) "« ${track.title} » passera juste après" else "« ${track.title} » ajouté à la fin de la file d'attente"
+        val send = {
+            val args = android.os.Bundle().apply {
+                putString("track", kotlinx.serialization.json.Json.encodeToString(QueueTrack.serializer(), track)); putBoolean("next", next)
+            }
+            val f = c.sendCustomCommand(PlaybackService.CMD_QUEUE, args)
+            f.addListener({
+                val ok = runCatching { f.get().resultCode == androidx.media3.session.SessionResult.RESULT_SUCCESS }.getOrDefault(false)
+                toast?.invoke(if (ok) done else "« ${track.title} » n'a pas pu être ajouté")
+            }, MoreExecutors.directExecutor())
+        }
+        val p = MaState.activePlayer
+        val m = ma
+        if (p == null || m == null) { send(); return }
+        // The music is on a speaker: its queue first, the phone's own follows it
+        if (track.isCatalog) {
+            toast?.invoke("Les titres Apple Music en écoute ne peuvent pas aller sur ${p.name} : télécharge-les d'abord")
+            return
+        }
+        scope.launch {
+            // The phone's queue can be empty while the speaker plays (started elsewhere): only the speaker's tells
+            val empty = c.mediaItemCount == 0
+            if (empty && runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.nowPlaying(p.id)?.count } }
+                    .getOrElse { toast?.invoke("Music Assistant : ${it.message}"); return@launch } ?: 0 == 0) { play(listOf(track)); return@launch }
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.enqueue(p.id, track.id, next) } }
+                .onSuccess { if (empty) toast?.invoke(done) else send(); remoteRead = null; poke.trySend(Unit) }.onFailure { toast?.invoke("Music Assistant : ${it.message}") }
+        }
     }
 
     fun toggle() {
@@ -283,7 +425,12 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     /** [index] counts songs only (DJ transitions are skipped). */
     fun skipTo(index: Int) {
         val c = controller ?: return
-        val real = (0 until c.mediaItemCount).filter { !c.getMediaItemAt(it).isTransition }.getOrNull(index) ?: return
+        if (MaState.activePlayer != null) {
+            val item = remoteItems.getOrNull(index) ?: return
+            remote { m, id -> m.playItem(id, item.itemId) }
+            return
+        }
+        val real = realIndex(c, index) ?: return
         c.seekTo(real, 0); c.play()
     }
     fun setShuffle(on: Boolean) {
