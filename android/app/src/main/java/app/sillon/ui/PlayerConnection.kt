@@ -56,9 +56,9 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
 
     init {
         // Tied to the app, not to the screen: a link left by a closed screen made the app crash when the service stopped
-        val app = context.applicationContext
-        val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
-        val future = MediaController.Builder(app, token).buildAsync()
+        val whole = context.applicationContext
+        val token = SessionToken(whole, ComponentName(whole, PlaybackService::class.java))
+        val future = MediaController.Builder(whole, token).buildAsync()
         link = future
         future.addListener({
             controller = runCatching { future.get() }.getOrNull()?.also { c ->
