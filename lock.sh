@@ -9,7 +9,7 @@ import re,sys
 t=open('u.xml',encoding='utf8',errors='replace').read()
 for n in re.findall(r'<node [^>]*>',t):
     a=dict(re.findall(r'([\w-]+)="([^"]*)"',n))
-    if re.search(sys.argv[1],a.get('text','')+'|'+a.get('content-desc',''),re.I):
+    if any(re.search(sys.argv[1],a.get(k,'').replace('&#39;',"'"),re.I) for k in ('text','content-desc')):
         x0,y0,x1,y1=map(int,re.findall(r'\d+',a['bounds'])); print((x0+x1)//2,(y0+y1)//2); break
 P
 if [ -s pos ]; then echo "tap $1: $(cat pos)"; adb shell input tap $(cat pos); else echo "PAS TROUVE $1"; python3 -c "
@@ -29,6 +29,9 @@ adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 10; snap 00-
 sleep 25
 has; grep -q responding u.xml && tap '^wait'
 adb shell svc power stayon true; tap '^Réglages$'; for n in 1 2 3 4 5; do has; grep -q "écran verrouillé" u.xml && break; adb shell input swipe 700 2200 700 1300 400; sleep 1; done; tap "Pochette sur l.écran verrouillé"; sleep 3; snap 30-reglage
-tap '^Afficher la pochette'; sleep 3; snap 31-active; tap '^Essayer la pochette'; sleep 5; snap 32-apercu; adb shell input keyevent KEYCODE_BACK; sleep 3; snap 33-retour
-tap '^OK$'; play "Nuit orange"; sleep 10; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 5; adb shell input keyevent KEYCODE_MEDIA_PLAY; sleep 9; adb exec-out cat /data/system/users/0/wallpaper_lock_orig > shots/courte.jpg; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 15; adb exec-out cat /data/system/users/0/wallpaper_lock_orig > shots/longue.jpg
-adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -30; true
+tap '^Afficher la pochette'; sleep 3; snap 31-active; tap '^OK$'
+play "Nuit orange"; sleep 8; for n in 1 2 3; do adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 4; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2; done
+adb shell dumpsys media_session | grep -E "state=PlaybackState|description=" | head -2
+adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 5; snap 32-rouvert; has; tap '^Pause$'; sleep 2; adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -1
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am stopservice app.sillon/.player.PlaybackService; sleep 14; echo "processus : $(adb shell pidof app.sillon)"; snap 33-fin
+adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -30; echo FINI; true

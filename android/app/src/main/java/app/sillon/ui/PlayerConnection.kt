@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,14 +42,26 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
     private val prefs = context.getSharedPreferences("sillon", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var controller: MediaController? = null
+    private var link: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state
 
+    /** The screen is closed for good: the link to the player is given back (the music goes on). */
+    fun close() {
+        scope.cancel()
+        controller = null
+        link?.let { MediaController.releaseFuture(it) }
+        link = null
+    }
+
     init {
-        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        // Tied to the app, not to the screen: a link left by a closed screen made the app crash when the service stopped
+        val app = context.applicationContext
+        val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+        val future = MediaController.Builder(app, token).buildAsync()
+        link = future
         future.addListener({
-            controller = future.get().also { c ->
+            controller = runCatching { future.get() }.getOrNull()?.also { c ->
                 c.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) = refresh()
                 })

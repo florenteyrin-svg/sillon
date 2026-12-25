@@ -68,6 +68,12 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var connection: PlayerConnection? = null
 
+    override fun onDestroy() {
+        super.onDestroy()
+        connection?.close()
+        connection = null
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         playFromSearch(intent)
