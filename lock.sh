@@ -27,23 +27,8 @@ adb push p.xml /data/data/app.sillon/shared_prefs/sillon.xml; adb push photo.jpg
 adb shell "chown -R $U:$U /data/data/app.sillon/shared_prefs /data/data/app.sillon/files; restorecon -R /data/data/app.sillon"
 adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 10; snap 00-app
 sleep 25
-for n in 1 2 3 4 5; do
-  has; grep -q "responding" u.xml && tap '^wait'
-  adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER --ecn android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT app.sillon/app.sillon.lock.LockWallpaper; sleep 6
-  has; grep -q "responding" u.xml && tap '^wait'
-  tap 'set wallpaper'; tap 'home screen and lock'; sleep 3
-  adb shell dumpsys wallpaper | grep -q "mWallpaperComponent.*app.sillon" && { echo "fond en place, essai $n"; break; }
-done
-adb shell dumpsys wallpaper | grep -q "mWallpaperComponent.*app.sillon" || { snap 99-bloque; exit 1; }
-adb shell dumpsys wallpaper | grep -E "mWallpaperComponent|mWhich|which|User 0|System wall|Lock wall" | head -20
-unlock; lockon; snap 10-verrou-sans-musique; unlock; snap 11-accueil
-nap(){ adb shell input keyevent KEYCODE_SLEEP; sleep $1; adb shell input keyevent KEYCODE_WAKEUP; }
-play "Nuit orange"; unlock; nap 4; sleep 5; snap 21-anime
-adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 1; nap 14; sleep 2; snap 22-pause-verrou; unlock; sleep 1; snap 23-accueil
-play "Marée basse"; nap 4; sleep 5; snap 24-reprise
-adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; adb shell input keyevent KEYCODE_MEDIA_PLAY; sleep 14; snap 25-courte-pause
-adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 13; snap 26-pause-ecran-allume; unlock
-adb shell am start -n app.sillon/.ui.MainActivity >/dev/null; sleep 5; tap '^Réglages$'; for n in 1 2 3 4; do has; grep -q "écran verrouillé" u.xml && break; adb shell input swipe 700 2200 700 1300 400; sleep 1; done; tap "Pochette sur l.écran verrouillé"; sleep 2; snap 30-reglage
-tap '^Afficher la pochette'; sleep 1; tap '^OK$'; play "Nuit orange"; sleep 4; nap 3; sleep 3; snap 31-fixe
-adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 1; nap 16; sleep 3; snap 32-fixe-pause; unlock; snap 33-accueil
+has; grep -q responding u.xml && tap '^wait'
+adb shell svc power stayon true; tap '^Réglages$'; for n in 1 2 3 4 5; do has; grep -q "écran verrouillé" u.xml && break; adb shell input swipe 700 2200 700 1300 400; sleep 1; done; tap "Pochette sur l.écran verrouillé"; sleep 3; snap 30-reglage
+tap '^Afficher la pochette'; sleep 3; snap 31-active; tap '^Essayer la pochette'; sleep 5; snap 32-apercu; adb shell input keyevent KEYCODE_BACK; sleep 3; snap 33-retour
+tap '^OK$'; play "Nuit orange"; sleep 10; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 5; adb shell input keyevent KEYCODE_MEDIA_PLAY; sleep 9; adb exec-out cat /data/system/users/0/wallpaper_lock_orig > shots/courte.jpg; adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 15; adb exec-out cat /data/system/users/0/wallpaper_lock_orig > shots/longue.jpg
 adb logcat -d | grep -E "SillonLock|AndroidRuntime: (FATAL|Process|java)|FATAL|app.sillon.*(Exception|Error)" | head -30; true
