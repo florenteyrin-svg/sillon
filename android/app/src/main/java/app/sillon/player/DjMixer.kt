@@ -62,6 +62,17 @@ class DjMixer(
         val n = after(cur)
         val nextId = if (n == C.INDEX_UNSET) "" else player.getMediaItemAt(n).mediaId
         if (playing.djNext.isNotEmpty() && (playing.djNext != nextId || !on)) {
+            val b = if (n == C.INDEX_UNSET) null else player.getMediaItemAt(n)
+            val left = player.duration.takeIf { it > 0 }?.minus(player.currentPosition) ?: 0L
+            if (on && b != null && canMix(playing, b)) {
+                // Changed once only: when the way to the new next song is ready, or at the last moment without it
+                askWay(playing.mediaId, b.mediaId)
+                if (prepared(playing.mediaId, playing.djPrev, b.mediaId) && beforeEnd(playing, b.mediaId, player.currentPosition)) {
+                    replacePlaying(playing.djPrev, b.mediaId)
+                    return
+                }
+                if (left > 8_000 && !failed(key(playing.mediaId, b.mediaId))) return
+            }
             replacePlaying(playing.djPrev, "")
             return
         }

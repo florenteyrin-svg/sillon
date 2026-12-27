@@ -25,7 +25,7 @@ func TestSegment(t *testing.T) {
 		t.Skip("no ffmpeg")
 	}
 	dir := t.TempDir()
-	m := &Mixer{MusicDir: dir, Dir: dir, MaxBytes: 1 << 30, jobs: map[string]*job{}, work: make(chan struct{}, 1)}
+	m := &Mixer{MusicDir: dir, Dir: dir, MaxBytes: 1 << 30, jobs: map[string]*job{}, work: make(chan struct{}, 1), glue: make(chan struct{}, 1)}
 	tone(t, filepath.Join(dir, "song.flac"), "440", "60")
 	tone(t, filepath.Join(dir, "mx-a.flac"), "220", "8")
 	s := Song{Path: "song.flac", Size: 1, Duration: 60}
@@ -58,7 +58,7 @@ func TestTransitionFails(t *testing.T) {
 	os.Mkdir(bin, 0o755)
 	os.WriteFile(filepath.Join(bin, "python3"), []byte("#!/bin/sh\necho x >> "+runs+"\nexit 1\n"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	m := &Mixer{Script: "x", MusicDir: dir, Dir: dir, jobs: map[string]*job{}, work: make(chan struct{}, 1)}
+	m := &Mixer{Script: "x", MusicDir: dir, Dir: dir, jobs: map[string]*job{}, work: make(chan struct{}, 1), glue: make(chan struct{}, 1)}
 	a, b := Song{Path: "a"}, Song{Path: "b"}
 	deadline := time.Now().Add(10 * time.Second)
 	_, err := m.Transition(a, b)

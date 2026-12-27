@@ -34,7 +34,8 @@ type Mixer struct {
 
 	mu   sync.Mutex
 	jobs map[string]*job
-	work chan struct{} // one render at a time: the music and the downloads come first
+	work chan struct{} // one transition at a time: the music and the downloads come first
+	glue chan struct{} // the songs of the mix, quick to put together, do not wait behind the transitions
 }
 
 type job struct {
@@ -61,7 +62,7 @@ func New(script, musicDir, dir string, maxBytes int64) *Mixer {
 		log.Printf("DJ mix off: %v", err)
 		return nil
 	}
-	return &Mixer{Script: script, MusicDir: musicDir, Dir: dir, MaxBytes: maxBytes, jobs: map[string]*job{}, work: make(chan struct{}, 1)}
+	return &Mixer{Script: script, MusicDir: musicDir, Dir: dir, MaxBytes: maxBytes, jobs: map[string]*job{}, work: make(chan struct{}, 1), glue: make(chan struct{}, 1)}
 }
 
 // Song is what the mixer needs to know of a library song. Size and Mtime make a replaced file a new song.
@@ -94,8 +95,8 @@ func name(prefix string, parts ...any) string {
 
 func (m *Mixer) file(n string) string { return filepath.Join(m.Dir, n) }
 
-// start runs make once per name, in the background, one at a time. A failure is remembered for ten minutes.
-func (m *Mixer) start(n string, make func() error) *job {
+// start runs do once per name, in the background, one at a time. A failure is remembered for ten minutes.
+func (m *Mixer) start(n string, turn chan struct{}, do func() error) *job {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if j := m.jobs[n]; j != nil {
@@ -108,12 +109,12 @@ func (m *Mixer) start(n string, make func() error) *job {
 			return j
 		}
 	}
-	j := &job{done: chanOf()}
+	j := &job{done: make(chan struct{})}
 	m.jobs[n] = j
 	go func() {
-		m.work <- struct{}{}
-		j.err = make()
-		<-m.work
+		turn <- struct{}{}
+		j.err = do()
+		<-turn
 		j.at = time.Now()
 		if j.err != nil {
 			log.Printf("mix: %v", j.err)
@@ -128,8 +129,6 @@ func (m *Mixer) start(n string, make func() error) *job {
 	}()
 	return j
 }
-
-func chanOf() chan struct{} { return make(chan struct{}) }
 
 func touch(p string) { now := time.Now(); os.Chtimes(p, now, now) }
 
@@ -161,7 +160,7 @@ func (m *Mixer) Transition(a, b Song) (*Transition, error) {
 	if t := m.saved(key); t != nil {
 		return t, nil
 	}
-	j := m.start(key, func() error { return m.render(key, a, b) })
+	j := m.start(key, m.work, func() error { return m.render(key, a, b) })
 	select {
 	case <-j.done:
 		if j.err != nil {
@@ -241,7 +240,7 @@ func (m *Mixer) Segment(s Song, prev, next *Transition, wait time.Duration) (str
 		touch(p)
 		return p, nil
 	}
-	j := m.start(n, func() error { return m.join(p, s, prevKey, start, end, next != nil) })
+	j := m.start(n, m.glue, func() error { return m.join(p, s, prevKey, start, end, next != nil) })
 	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
