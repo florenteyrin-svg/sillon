@@ -9,6 +9,8 @@ import androidx.media3.session.SessionToken
 import app.sillon.data.SillonApi
 import app.sillon.player.PlaybackService
 import app.sillon.player.QueueTrack
+import app.sillon.player.djInfo
+import app.sillon.player.djShift
 import app.sillon.player.toMediaItem
 import app.sillon.player.isTransition
 import app.sillon.player.toQueueTrack
@@ -28,6 +30,8 @@ data class PlayerState(
     val isBuffering: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
+    val songShiftMs: Long = 0, // DJ mix: the file starts with a transition, the song itself is this far from positionMs
+    val mix: String? = null, // DJ mix ready at the end of this song: "Mix 96 → 120 BPM"
     val queue: List<QueueTrack> = emptyList(),
     val index: Int = 0,
     val order: List<Int> = emptyList(), // the songs of [queue] in the order they play (another one with shuffle)
@@ -35,7 +39,10 @@ data class PlayerState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val locked: Int = -1, // on a speaker: the songs up to this one can no longer be moved or taken out
     val remote: String? = null, // Music Assistant player the music was sent to
-)
+) {
+    /** The moment of the song itself (lyrics, going on elsewhere). */
+    val songMs: Long get() = (positionMs + songShiftMs).coerceAtLeast(0)
+}
 
 /** The app's link to the playback service: commands in, player state out. */
 class PlayerConnection(context: Context, private val api: SillonApi, private val ma: app.sillon.data.MusicAssistant? = null) {
@@ -267,6 +274,8 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
             positionMs = c.currentPosition.coerceAtLeast(0),
             durationMs = c.duration.takeIf { it > 0 } ?: ((c.currentMediaItem?.mediaMetadata?.durationMs) ?: 0L),
+            songShiftMs = c.currentMediaItem?.djShift ?: 0L,
+            mix = c.currentMediaItem?.djInfo,
             queue = queue,
             index = index,
             order = queueOrder,
@@ -290,7 +299,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                 (if (!shownQueue) st.copy(locked = Int.MAX_VALUE) else { // its queue is not known yet: nothing to change
                     val first = remoteItems.first().index
                     st.copy(queue = remoteTracks, order = remoteOrder, index = now.index - first, locked = now.locked - first)
-                }).copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs,
+                }).copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs, songShiftMs = 0, mix = null,
                     durationMs = if (durMs > 0) durMs else st.durationMs,
                     // Shuffle and repeat are the speaker's
                     shuffle = now.shuffle,

@@ -1,0 +1,319 @@
+// Package mix prepares the DJ mix: the transition between two library songs (rendered by dj/sillon_dj.py), and
+// each song of a mix as one continuous file, so the player goes from one to the next without any jump.
+package mix
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Version is part of every name: changing how transitions are made renders them again.
+const Version = "10"
+
+// segmentRate is shared by all the files of a mix: the player changes file without a gap only when the format stays the same.
+const segmentRate = "44100"
+
+type Mixer struct {
+	Script   string // sillon_dj.py
+	MusicDir string
+	Dir      string
+	MaxBytes int64
+
+	mu   sync.Mutex
+	jobs map[string]*job
+	work chan struct{} // one render at a time: the music and the downloads come first
+}
+
+type job struct {
+	done chan struct{}
+	err  error
+	at   time.Time
+}
+
+// New gives nil when the DJ script or its tools are missing: the apps then play as usual.
+func New(script, musicDir, dir string, maxBytes int64) *Mixer {
+	if script == "" {
+		return nil
+	}
+	if _, err := os.Stat(script); err != nil {
+		return nil
+	}
+	for _, tool := range []string{"python3", "rubberband", "ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			log.Printf("DJ mix off: %s is missing", tool)
+			return nil
+		}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		log.Printf("DJ mix off: %v", err)
+		return nil
+	}
+	return &Mixer{Script: script, MusicDir: musicDir, Dir: dir, MaxBytes: maxBytes, jobs: map[string]*job{}, work: make(chan struct{}, 1)}
+}
+
+// Song is what the mixer needs to know of a library song. Size and Mtime make a replaced file a new song.
+type Song struct {
+	Path     string
+	Size     int64
+	Mtime    int64
+	Duration float64
+}
+
+// Transition replaces the end of a song from AOut and the start of the next one up to BIn (seconds).
+type Transition struct {
+	Key     string  `json:"-"`
+	AOut    float64 `json:"aOut"`
+	BIn     float64 `json:"bIn"`
+	Length  float64 `json:"length"`
+	Style   string  `json:"style"` // glide | echo | fade
+	BPMFrom float64 `json:"bpmFrom,omitempty"`
+	BPMTo   float64 `json:"bpmTo,omitempty"`
+}
+
+func name(prefix string, parts ...any) string {
+	h := sha1.New()
+	fmt.Fprint(h, Version)
+	for _, p := range parts {
+		fmt.Fprintf(h, "\x00%v", p)
+	}
+	return prefix + hex.EncodeToString(h.Sum(nil)[:10])
+}
+
+func (m *Mixer) file(n string) string { return filepath.Join(m.Dir, n) }
+
+// start runs make once per name, in the background, one at a time. A failure is remembered for ten minutes.
+func (m *Mixer) start(n string, make func() error) *job {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if j := m.jobs[n]; j != nil {
+		select {
+		case <-j.done:
+			if j.err != nil && time.Since(j.at) < 10*time.Minute {
+				return j
+			}
+		default:
+			return j
+		}
+	}
+	j := &job{done: chanOf()}
+	m.jobs[n] = j
+	go func() {
+		m.work <- struct{}{}
+		j.err = make()
+		<-m.work
+		j.at = time.Now()
+		if j.err != nil {
+			log.Printf("mix: %v", j.err)
+		} else {
+			m.mu.Lock()
+			if m.jobs[n] == j {
+				delete(m.jobs, n)
+			}
+			m.mu.Unlock()
+		}
+		close(j.done)
+	}()
+	return j
+}
+
+func chanOf() chan struct{} { return make(chan struct{}) }
+
+func touch(p string) { now := time.Now(); os.Chtimes(p, now, now) }
+
+func (m *Mixer) saved(key string) *Transition {
+	b, err := os.ReadFile(m.file(key + ".json"))
+	if err != nil {
+		return nil
+	}
+	t := &Transition{}
+	if json.Unmarshal(b, t) != nil || t.Length <= 0 {
+		return nil
+	}
+	if _, err := os.Stat(m.file(key + ".flac")); err != nil {
+		return nil
+	}
+	t.Key = key
+	touch(m.file(key + ".flac"))
+	touch(m.file(key + ".json"))
+	return t
+}
+
+func pairKey(a, b Song) string { return name("mx-", a.Path, a.Size, a.Mtime, b.Path, b.Size, b.Mtime) }
+
+var ErrPreparing = errors.New("preparing")
+
+// Transition gives the way from a to b, or ErrPreparing while it is being made (asking starts it).
+func (m *Mixer) Transition(a, b Song) (*Transition, error) {
+	key := pairKey(a, b)
+	if t := m.saved(key); t != nil {
+		return t, nil
+	}
+	j := m.start(key, func() error { return m.render(key, a, b) })
+	select {
+	case <-j.done:
+		if j.err != nil {
+			return nil, j.err
+		}
+		if t := m.saved(key); t != nil {
+			return t, nil
+		}
+		return nil, errors.New("transition lost")
+	default:
+		return nil, ErrPreparing
+	}
+}
+
+func (m *Mixer) full(s Song) string { return filepath.Join(m.MusicDir, filepath.FromSlash(s.Path)) }
+
+func run(limit time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	if _, err := exec.LookPath("nice"); err == nil {
+		args = append([]string{"-n", "10", name}, args...)
+		name = "nice"
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 2 * time.Second
+	cmd.Env = append(os.Environ(), "OMP_NUM_THREADS=2", "OPENBLAS_NUM_THREADS=2", "PYTHONDONTWRITEBYTECODE=1")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if len(msg) > 400 {
+			msg = msg[len(msg)-400:]
+		}
+		return nil, fmt.Errorf("%w: %s", err, msg)
+	}
+	return out, nil
+}
+
+func (m *Mixer) render(key string, a, b Song) error {
+	if m.saved(key) != nil {
+		return nil
+	}
+	tmp := m.file(key + ".tmp")
+	defer os.Remove(tmp)
+	out, err := run(3*time.Minute, "python3", m.Script, "render", m.full(a), m.full(b), tmp)
+	if err != nil {
+		return fmt.Errorf("%s > %s: %w", filepath.Base(a.Path), filepath.Base(b.Path), err)
+	}
+	t := &Transition{}
+	if err := json.Unmarshal(out, t); err != nil || t.Length <= 0 {
+		return fmt.Errorf("%s > %s: bad answer %q", filepath.Base(a.Path), filepath.Base(b.Path), out)
+	}
+	if err := os.Rename(tmp, m.file(key+".flac")); err != nil {
+		return err
+	}
+	log.Printf("mix: %s > %s: %s, %.0f > %.0f BPM", filepath.Base(a.Path), filepath.Base(b.Path), t.Style, t.BPMFrom, t.BPMTo)
+	return os.WriteFile(m.file(key+".json"), bytes.TrimSpace(out), 0o644)
+}
+
+// Segment gives a song of the mix as one file: the transition that brings it in (from prev), then the song up to
+// where the transition to next starts. Both transitions must be ready; either may be nil. ErrPreparing while it is made.
+func (m *Mixer) Segment(s Song, prev, next *Transition, wait time.Duration) (string, error) {
+	start, end, prevKey := 0.0, s.Duration, ""
+	if prev != nil {
+		start, prevKey = prev.BIn, prev.Key
+	}
+	if next != nil {
+		end = next.AOut
+	}
+	if next != nil && end-start < 5 {
+		return "", errors.New("song too short to be mixed at both ends")
+	}
+	n := name("seg-", s.Path, s.Size, s.Mtime, prevKey, start, next != nil, end)
+	p := m.file(n + ".flac")
+	if _, err := os.Stat(p); err == nil {
+		touch(p)
+		return p, nil
+	}
+	j := m.start(n, func() error { return m.join(p, s, prevKey, start, end, next != nil) })
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-j.done:
+		return p, j.err
+	case <-t.C:
+		return "", ErrPreparing
+	}
+}
+
+func (m *Mixer) join(p string, s Song, prevKey string, start, end float64, cut bool) error {
+	if _, err := os.Stat(p); err == nil {
+		return nil
+	}
+	args := []string{"-v", "error", "-nostdin", "-y"}
+	if prevKey != "" {
+		args = append(args, "-i", m.file(prevKey+".flac"))
+	}
+	args = append(args, "-ss", fmt.Sprintf("%.6f", start))
+	if cut {
+		args = append(args, "-t", fmt.Sprintf("%.6f", end-start))
+	}
+	args = append(args, "-i", m.full(s))
+	norm := "aresample=" + segmentRate + ",aformat=sample_fmts=s32:channel_layouts=stereo"
+	filter := "[0:a:0]" + norm + "[out]"
+	if prevKey != "" {
+		filter = "[0:a:0]" + norm + "[t];[1:a:0]" + norm + "[s];[t][s]concat=n=2:v=0:a=1[out]"
+	}
+	tmp := p + ".tmp"
+	defer os.Remove(tmp)
+	args = append(args, "-filter_complex", filter, "-map", "[out]", "-map_metadata", "-1", "-c:a", "flac",
+		"-compression_level", "3", "-bits_per_raw_sample", "24", "-ar", segmentRate, "-f", "flac", tmp)
+	if _, err := run(3*time.Minute, "ffmpeg", args...); err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(s.Path), err)
+	}
+	return os.Rename(tmp, p)
+}
+
+// Trim keeps the folder under its limit, the files used the longest ago leaving first. Files of other versions leave too.
+func (m *Mixer) Trim() {
+	entries, err := os.ReadDir(m.Dir)
+	if err != nil {
+		return
+	}
+	type item struct {
+		path string
+		size int64
+		at   time.Time
+	}
+	var items []item
+	var total int64
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || e.IsDir() {
+			continue
+		}
+		p := m.file(e.Name())
+		age := time.Since(info.ModTime())
+		if strings.HasSuffix(p, ".tmp") && age > time.Hour || strings.HasPrefix(e.Name(), "seg-") && age > 3*24*time.Hour || age > 60*24*time.Hour {
+			os.Remove(p)
+			continue
+		}
+		items = append(items, item{p, info.Size(), info.ModTime()})
+		total += info.Size()
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].at.Before(items[j].at) })
+	for _, it := range items {
+		if total <= m.MaxBytes || time.Since(it.at) < time.Hour {
+			break
+		}
+		if os.Remove(it.path) == nil {
+			total -= it.size
+		}
+	}
+}

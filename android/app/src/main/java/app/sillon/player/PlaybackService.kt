@@ -27,6 +27,7 @@ import app.sillon.R
 import app.sillon.SillonApp
 import app.sillon.data.SillonApi
 import app.sillon.data.appleArtwork
+import app.sillon.ui.MaState
 import app.sillon.ui.MainActivity
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
@@ -47,6 +48,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var session: MediaLibrarySession
     private lateinit var api: SillonApi
     private lateinit var store: QueueStore
+    private lateinit var dj: DjMixer
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
 
@@ -78,6 +80,8 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         restoreQueue()
+        dj = DjMixer(player, api, scope) { app.settings.djMix && MaState.activePlayer == null && !offline() }
+        handler.post(djTick)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 reportDevice()
@@ -86,6 +90,9 @@ class PlaybackService : MediaLibraryService() {
                 prefetchAhead()
                 refreshFavorite()
                 scheduleScrobble(mediaItem)
+            }
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) handler.post { runCatching { dj.moved() } }
             }
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { saveQueue(); prefetchAhead() }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -231,6 +238,8 @@ class PlaybackService : MediaLibraryService() {
             }
             return
         }
+        // A mixed file that cannot be had: the plain song right away, the music never stops for the mix
+        if (dj.recover()) return
         if (id != retriedId) { retriedId = id; retries = 0 }
         if (retries >= 3) return
         retries++
@@ -288,7 +297,17 @@ class PlaybackService : MediaLibraryService() {
         val index = items.take(cur.coerceAtLeast(0)).count { !it.isTransition }
         val onTransition = items.getOrNull(cur)?.isTransition == true
         val tracks = items.filter { !it.isTransition }.map { it.toQueueTrack() }
-        store.save(SavedQueue(tracks, index, if (onTransition) 0 else player.currentPosition, player.shuffleModeEnabled, player.repeatMode))
+        store.save(SavedQueue(tracks, index, if (onTransition) 0 else songPosition(), player.shuffleModeEnabled, player.repeatMode))
+    }
+
+    /** Where it is in the song itself: a file of the DJ mix starts with a transition. */
+    private fun songPosition(): Long = (player.currentPosition + (player.currentMediaItem?.djShift ?: 0L)).coerceAtLeast(0)
+
+    private val djTick = object : Runnable {
+        override fun run() {
+            runCatching { dj.tick() }.onFailure { android.util.Log.w("Sillon", "DJ mix", it) }
+            handler.postDelayed(this, 500)
+        }
     }
 
     private var ticks = 0
@@ -309,7 +328,7 @@ class PlaybackService : MediaLibraryService() {
             .filter { !it.startsWith(CATALOG_PREFIX) && !it.startsWith(MIX_PREFIX) }
         val current = player.currentMediaItem?.mediaId ?: return
         if (current.startsWith(CATALOG_PREFIX) || current.startsWith(MIX_PREFIX) || ids.isEmpty()) return
-        val pos = player.currentPosition
+        val pos = songPosition()
         val at = System.currentTimeMillis()
         // Counted as saved only once the server has it: a failed save must not hide another device's later music
         scope.launch(Dispatchers.IO) {

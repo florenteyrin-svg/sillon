@@ -99,7 +99,7 @@ class PlayerActions(
 class FullState(
     val track: QueueTrack, val art: String?, val playing: Boolean, val positionMs: Long, val durationMs: Long,
     val index: Int, val count: Int, val shuffle: Boolean, val repeatMode: Int, val favorite: Boolean, val lyricsOk: Boolean,
-    val video: String? = null,
+    val video: String? = null, val songMs: Long = positionMs,
 ) {
     val progress get() = (positionMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
     fun info() = RetroInfo(track, art, playing, progress, positionMs, index, count, video)
@@ -193,7 +193,7 @@ fun ObjetPlayer(st: FullState, a: PlayerActions, lyrics: Boolean = false, menu: 
                 menu()
             }
             // Lyrics stay in the same look: they take the place of the object
-            if (lyrics) LyricsView(t.id, st.positionMs, st.playing, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
+            if (lyrics) LyricsView(t.id, st.songMs, st.playing, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
             else Box(Modifier.weight(1f).fillMaxWidth().swipeDownToClose(a.close), contentAlignment = Alignment.Center) {
                 val i = st.info()
                 when (o) {

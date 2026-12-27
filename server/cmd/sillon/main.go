@@ -19,6 +19,7 @@ import (
 	"github.com/florenteyrin-svg/sillon/server/internal/config"
 	"github.com/florenteyrin-svg/sillon/server/internal/db"
 	"github.com/florenteyrin-svg/sillon/server/internal/events"
+	"github.com/florenteyrin-svg/sillon/server/internal/mix"
 	"github.com/florenteyrin-svg/sillon/server/internal/scanner"
 	"github.com/florenteyrin-svg/sillon/server/internal/streamcache"
 	"github.com/florenteyrin-svg/sillon/server/internal/subsonic"
@@ -57,8 +58,15 @@ func main() {
 	cache := &streamcache.Cache{Dir: cfg.CacheDir, MaxBytes: int64(cfg.CacheMaxGB * (1 << 30))}
 	atmos := scanner.NewAtmosIndex(cfg.MusicDir, cfg.DataDir, d)
 	a := &api.API{DB: d, Hub: hub, Scanner: sc, Alacarte: ac, Subsonic: sub, Cache: cache, Atmos: atmos, MusicDir: cfg.MusicDir}
-	// The DJ mix was removed: its old transitions are deleted from the cache
-	os.RemoveAll(filepath.Join(cfg.CacheDir, "mix"))
+	// DJ mix: transitions and mixed songs, at most 4 GB, made again when needed
+	if a.Mix = mix.New(cfg.DJScript, cfg.MusicDir, filepath.Join(cfg.CacheDir, "mix"), 4<<30); a.Mix != nil {
+		go func() {
+			for {
+				a.Mix.Trim()
+				time.Sleep(time.Hour)
+			}
+		}()
+	}
 
 	// A new or changed album may have a new cover
 	go func() {

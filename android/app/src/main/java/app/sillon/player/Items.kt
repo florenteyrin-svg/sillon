@@ -83,6 +83,11 @@ object Extras {
     const val ARTIST_ID = "sillon.artistId"
     const val SPEC = "sillon.spec"
     const val SIZE = "sillon.size"
+    const val DJ_PREV = "sillon.djPrev" // DJ mix: the song whose transition opens this file
+    const val DJ_NEXT = "sillon.djNext" // DJ mix: the song this file ends into
+    const val DJ_LEAD = "sillon.djLead"
+    const val DJ_SHIFT = "sillon.djShift"
+    const val DJ_INFO = "sillon.djInfo"
 }
 
 fun QueueTrack.toMediaItem(api: SillonApi): MediaItem {

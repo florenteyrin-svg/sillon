@@ -115,7 +115,7 @@ fun OutputSheet(onDismiss: () -> Unit) {
                             if (ids.isEmpty()) { ctx.toast.value = "Les titres Apple Music ne peuvent pas être envoyés"; return@clickable }
                             busy = true
                             scope.launch {
-                                runCatching { ma.play(p.id, ids, state.positionMs / 1000) }
+                                runCatching { ma.play(p.id, ids, state.songMs / 1000) }
                                     .onSuccess { ctx.player.pause(); MaState.activePlayer = p; ctx.toast.value = "Lecture sur ${p.name}"; onDismiss() }
                                     .onFailure { ctx.toast.value = "Music Assistant : ${it.message}" }
                                 busy = false
@@ -197,7 +197,7 @@ private fun SillonDevices(onDismiss: () -> Unit) {
                     onDismiss()
                 }) { Text("Écouter ici") }
                 if (state.queue.isNotEmpty()) androidx.compose.material3.TextButton(onClick = {
-                    send(d, app.sillon.data.DeviceCommand("load", state.positionMs, state.queue, state.index), "Lecture sur ${d.name}") {
+                    send(d, app.sillon.data.DeviceCommand("load", state.songMs, state.queue, state.index), "Lecture sur ${d.name}") {
                         ctx.player.pause(); onDismiss()
                     }
                 }) { Text("Y envoyer") }

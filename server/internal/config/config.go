@@ -20,6 +20,8 @@ type Config struct {
 
 	IncludeAtmos bool // index Dolby Atmos files too (off: they duplicate the FLAC albums)
 
+	DJScript string // dj/sillon_dj.py: transitions of the DJ mix (off when missing)
+
 	AlacarteURL  string // e.g. http://alacarte-web:7373 (empty: catalog search off)
 	AlacarteUser string
 	AlacartePass string
@@ -36,6 +38,7 @@ func Load() Config {
 		CacheDir:     env("SILLON_CACHE_DIR", "/cache"),
 		CacheMaxGB:   float64(envInt("SILLON_CACHE_MAX_GB", 10)),
 		IncludeAtmos: os.Getenv("SILLON_INCLUDE_ATMOS") == "true",
+		DJScript:     env("SILLON_DJ_SCRIPT", "/dj/sillon_dj.py"),
 		AlacarteURL:  os.Getenv("ALACARTE_URL"),
 		AlacarteUser: os.Getenv("ALACARTE_USER"),
 		AlacartePass: os.Getenv("ALACARTE_PASSWORD"),

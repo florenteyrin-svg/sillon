@@ -40,7 +40,7 @@ object StreamCache {
     }
 
     fun isLibraryStream(uri: android.net.Uri): Boolean =
-        (uri.scheme == "http" || uri.scheme == "https") && uri.path?.startsWith("/rest/stream") == true
+        (uri.scheme == "http" || uri.scheme == "https") && uri.path.let { it?.startsWith("/rest/stream") == true || it == "/api/mix/segment" }
 
     /** The source for the web addresses: library songs through the cache, the rest straight from the server. */
     fun httpFactory(context: Context, http: OkHttpClient): DataSource.Factory {

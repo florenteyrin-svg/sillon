@@ -43,6 +43,11 @@ class Settings(context: Context) {
         get() = prefs.getString("landscapeStyle", "vinyl") ?: "vinyl"
         set(v) = prefs.edit().putString("landscapeStyle", v).apply()
 
+    /** The songs flow into one another as a DJ would mix them. */
+    var djMix: Boolean
+        get() = prefs.getBoolean("djMix", false)
+        set(v) = prefs.edit().putBoolean("djMix", v).apply()
+
     /** Look of the app: an id from Themes ("classic" by default). */
     var appTheme: String
         get() = prefs.getString("appTheme", "classic") ?: "classic"

@@ -3,7 +3,6 @@ docs
 mockups
 android
 windows
-dj
 *.md
 data
 alacarte/**/node_modules
