@@ -59,8 +59,17 @@ def window(auto=False):
         root.iconbitmap(os.path.join(work.HERE, "sillon.ico"))
     except tk.TclError:
         pass
-    root.geometry(f"{px(620)}x{px(620)}")
-    root.minsize(px(520), px(520))
+    # Never taller than the screen: the buttons are at the bottom
+    root.geometry(f"{px(620)}x{min(px(620), root.winfo_screenheight() - px(110))}+{px(80)}+{px(20)}")
+    root.minsize(px(520), px(420))
+
+    def trouble(kind, e, trace):
+        """Whatever goes wrong is said, never a button that does nothing."""
+        import traceback
+        from tkinter import messagebox
+        work.log("".join(traceback.format_exception(kind, e, trace)))
+        messagebox.showerror("Sillon Analyse", f"Quelque chose n'a pas marché :\n{kind.__name__} : {e}\n\nEnvoie une capture de ce message.")
+    root.report_callback_exception = trouble
     font = lambda size, bold=False: ("Segoe UI", size, "bold" if bold else "normal")
     ttk.Style().theme_use("clam")
     ttk.Style().configure("S.Horizontal.TProgressbar", troughcolor=CARD, background=RED, bordercolor=CARD, lightcolor=RED, darkcolor=RED, thickness=px(10))
@@ -110,17 +119,18 @@ def window(auto=False):
         say = label(page, message, color=RED, wraplength=px(540))
 
         def go(*_):
-            b["state"] = "disabled"
+            b.config(state="disabled", text="Connexion…")
+            say["text"] = ""
             url, user, password = (e.get() for e in fields)
             s = work.Server(url)
-            away(lambda: s.sign_in(user.strip(), password), lambda me: (save(s), state.update(server=s), lists()) if me.get("admin") else no("Il faut le compte administrateur"), no)
+            away(lambda: s.sign_in(user.strip(), password), lambda me: (save(s), state.update(server=s), lists()) if me.get("admin") else no("Ce compte n'est pas administrateur : il faut le compte administrateur de Sillon"), no)
 
         def no(e):
-            b["state"] = "normal"
+            b.config(state="normal", text="Se connecter")
             say["text"] = "Utilisateur ou mot de passe incorrect" if str(e) == "401" else "Le serveur ne répond pas à cette adresse" if isinstance(e, work.NoServer) else str(e)
         b = button(page, "Se connecter", go)
         b.pack(anchor="w", pady=px(6))
-        say.pack(fill="x")
+        say.pack(fill="x", before=b)
         fields[2].bind("<Return>", go)
 
     def lists():
@@ -140,7 +150,7 @@ def window(auto=False):
 
         def show(r):
             ps = r["playlists"]
-            info["text"] = "Chaque chanson est analysée une seule fois, même si elle est dans plusieurs playlists." if ps else "Aucune playlist sur ce compte."
+            info["text"] = "Chaque chanson est analysée une seule fois, même si elle est dans plusieurs playlists." if ps else "Il n'y a aucune playlist sur ce compte. Connecte-toi avec le compte que tu utilises sur ton téléphone."
             foot = tk.Frame(page, bg=BG)
             foot.pack(side="bottom", fill="x", pady=(px(14), 0))
             box = tk.Frame(page, bg=CARD)
@@ -169,7 +179,10 @@ def window(auto=False):
                 ids = [i for i, v in picks if v.get()]
                 if ids:
                     run(ids)
-            button(foot, "Commencer", go).pack(side="left")
+                else:
+                    info["text"], info["fg"] = "Coche au moins une playlist d'abord.", RED
+            if ps:
+                button(foot, "Commencer", go).pack(side="left")
             if auto:   # checks of the build: nobody is there to click
                 root.after(6000, go)
             button(foot, "Changer de compte", account, False).pack(side="left", padx=px(10))
@@ -246,6 +259,7 @@ def window(auto=False):
         os._exit(0)   # what is being listened to is simply done again next time
     root.protocol("WM_DELETE_WINDOW", leave)
     known = saved()
+    work.log("opened, screen", root.winfo_screenwidth(), root.winfo_screenheight(), "scale", round(k, 2))
     if known:
         state["server"] = work.Server(*known)
         lists()

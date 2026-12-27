@@ -1,6 +1,7 @@
 """The work of « Sillon Analyse »: fetches each song from the server, listens to it, sends back what a phone needs to mix it."""
 import collections
 import json
+import multiprocessing
 import os
 import queue
 import shutil
@@ -92,6 +93,24 @@ def _gentle():
         os.nice(5)
 
 
+def _try_card(folder, out):
+    """In another process: a graphics driver that hangs or falls over does not take the program with it."""
+    import numpy as np
+    import voices
+    try:
+        _gentle()
+        x = np.load(os.path.join(folder, "essai.npy"))
+        v = voices.Voices(folder, "gpu")
+        v.piece(x)   # the first one prepares the card
+        t0 = time.perf_counter()
+        y = v.piece(x)
+        t = time.perf_counter() - t0
+        np.save(os.path.join(folder, "essai-carte.npy"), y)
+        out.put(("ok", t))
+    except BaseException as e:
+        out.put(("no", f"{type(e).__name__} {e}"))
+
+
 def _stay_awake(on):
     if os.name == "nt":
         import ctypes
@@ -167,7 +186,7 @@ class Work:
         import voices
         self.message = "Je récupère le modèle qui sépare les voix (84 Mo, une seule fois)…"
         voices.fetch(HOME, lambda p: setattr(self, "message", f"Je récupère le modèle qui sépare les voix (84 Mo, une seule fois) : {p} %"))
-        self.message = "Je compare ta carte graphique et ton processeur…"
+        self.message = "Je mesure la vitesse de ton processeur…"
         t = np.arange(voices.SEGMENT) / 44100
         r = np.random.default_rng(1)
         x = np.stack([np.sin(2 * np.pi * f * t) * (0.6 + 0.4 * np.sin(5 * t)) + 0.3 * r.standard_normal(len(t)) * (t % 0.5 < 0.05) for f in (220, 331)]).astype(np.float32)
@@ -177,11 +196,28 @@ class Work:
         ref = cpu.piece(x)
         slow = time.perf_counter() - t0
         try:
-            gpu = voices.Voices(HOME, "gpu")
-            gpu.piece(x)   # the first one prepares the card
-            t0 = time.perf_counter()
-            y = gpu.piece(x)
-            fast = time.perf_counter() - t0
+            np.save(os.path.join(HOME, "essai.npy"), x)
+            out = multiprocessing.Queue()
+            p = multiprocessing.Process(target=_try_card, args=(HOME, out), daemon=True)
+            p.start()
+            t0, r = time.time(), None
+            while r is None and p.is_alive() and time.time() - t0 < 150 and not self.stopping.is_set():
+                self.message = f"J'essaie ta carte graphique ({time.time() - t0:.0f} s)…"
+                try:
+                    r = out.get(timeout=0.5)
+                except queue.Empty:
+                    pass
+            if r is None:
+                try:
+                    r = out.get(timeout=1)
+                except queue.Empty:
+                    r = ("no", f"no answer (ended: {p.exitcode})")
+            p.join(5)
+            if p.is_alive():
+                p.terminate()
+            if r[0] != "ok":
+                raise RuntimeError(r[1])
+            fast, y = r[1], np.load(os.path.join(HOME, "essai-carte.npy"))
             off = float(np.sqrt(((y - ref) ** 2).mean() / (ref ** 2).mean()))
             log(f"card {fast:.2f} s, processor {slow:.2f} s, difference {off:.5f}")
             if not off < 0.02:
@@ -190,6 +226,8 @@ class Work:
                 self.bench = f"Le processeur est plus rapide ({slow:.1f} s contre {fast:.1f} s)"
             else:
                 self.bench = f"Carte graphique {slow / fast:.0f} fois plus rapide que le processeur"
+                self.message = "Je prépare ta carte graphique…"
+                gpu = voices.Voices(HOME, "gpu")
                 self.device = "gpu"
                 del cpu
                 return gpu
@@ -216,6 +254,8 @@ class Work:
 
     def _work(self):
         import sillon_song
+        log("begins,", len(self.playlists), "playlists")
+        self.message = "Je demande la liste des chansons au serveur…"
         r = self._patient(lambda: self.server.songs(self.playlists))
         todo, self.known = r["songs"], r["known"]
         if self.only:
@@ -224,6 +264,7 @@ class Work:
         if not todo:
             return
         self.voices = self._voices()
+        log(f"{self.total} songs, {self.device}, {self.bench}")
         self.phase, self.began = "work", time.time()
         self.ends.append(time.time())
         ahead = 3 if self.device == "gpu" else 1
