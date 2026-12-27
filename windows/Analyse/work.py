@@ -236,7 +236,7 @@ class Work:
             elif fast > slow:
                 self.bench = f"Le processeur est plus rapide ({slow:.1f} s contre {fast:.1f} s)"
             else:
-                self.bench = f"Carte graphique {slow / fast:.0f} fois plus rapide que le processeur"
+                self.bench = f"Carte graphique {slow / fast:.1f} fois plus rapide que le processeur ({fast:.1f} s contre {slow:.1f} s)".replace(".", ",")
                 self.message = "Je prépare ta carte graphique…"
                 gpu = voices.Voices(HOME, "gpu")
                 self.device = "gpu"

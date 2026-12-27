@@ -91,9 +91,9 @@ def install(folder):
 
 
 class Voices:
-    """device: "gpu" (DirectML, Windows) or "cpu"."""
+    """device: "gpu" (DirectML, Windows) or "cpu". card: number of the graphics card, the best one if not given."""
 
-    def __init__(self, folder, device="cpu", threads=0):
+    def __init__(self, folder, device="cpu", threads=0, card=None):
         import onnxruntime as ort
         o = ort.SessionOptions()
         o.log_severity_level = 3
@@ -103,11 +103,14 @@ class Voices:
         if with_card:   # asked for by DirectML
             o.enable_mem_pattern = False
             o.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        want = ["DmlExecutionProvider"] if with_card else []
-        if with_card and want[0] not in ort.get_available_providers():
+            # Computed in one block, this model comes out wrong with DirectML, on any card; step by step it is exact
+            o.add_session_config_entry("ep.dml.disable_graph_fusion", "1")
+        dml = "DmlExecutionProvider"
+        want = [dml if card is None else (dml, {"device_id": str(card)})] if with_card else []
+        if with_card and dml not in ort.get_available_providers():
             raise RuntimeError("no DirectML")
         self.run = ort.InferenceSession(install(folder), o, providers=want + ["CPUExecutionProvider"])
-        if with_card and want[0] not in self.run.get_providers():
+        if with_card and dml not in self.run.get_providers():
             raise RuntimeError("the graphics card cannot be used")
         self.device = device
 
