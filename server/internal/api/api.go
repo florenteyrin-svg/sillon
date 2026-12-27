@@ -33,6 +33,7 @@ type API struct {
 	Subsonic *subsonic.Server
 	Cache    *streamcache.Cache
 	Mix      *mix.Mixer          // nil when the DJ tools are missing
+	Songs    *mix.Songs          // what is known of each song, for the mix made by the phone
 	Atmos    *scanner.AtmosIndex // Dolby Atmos versions (Apple TV app)
 	MusicDir string              // library root (Mes Clips lives under it)
 
@@ -74,6 +75,10 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/atmos/cover/{id}", a.auth(a.atmosCover))
 	mux.HandleFunc("GET /api/mix/transition", a.auth(a.mixTransition))
 	mux.HandleFunc("GET /api/mix/segment", a.auth(a.mixSegment))
+	mux.HandleFunc("GET /api/mix/playlists", a.auth(a.mixPlaylists))
+	mux.HandleFunc("GET /api/mix/songs", a.auth(a.mixSongs))
+	mux.HandleFunc("GET /api/mix/song/{id}/{part}", a.auth(a.mixSongGet))
+	mux.HandleFunc("PUT /api/mix/song/{id}/{part}", a.auth(a.mixSongPut))
 	mux.HandleFunc("GET /api/recent", a.auth(a.recent))
 	mux.HandleFunc("POST /api/import/jellyfin", a.auth(a.importJellyfin))
 	mux.HandleFunc("GET /api/devices", a.auth(a.deviceList))

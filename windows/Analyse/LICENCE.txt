@@ -1,0 +1,10 @@
+Sillon Analyse
+
+Ce programme contient :
+- Demucs / htdemucs (Meta Platforms), licence MIT : la structure du modele qui separe les voix. Ses poids sont
+  telecharges chez ses auteurs au premier lancement.
+- ONNX Runtime et DirectML (Microsoft), licence MIT et licence Microsoft DirectML
+- NumPy et SciPy, licence BSD
+- Python, licence PSF
+- FFmpeg, programme separe sous licence GPL v3 : https://ffmpeg.org (sources : https://ffmpeg.org/download.html,
+  binaire fourni par https://github.com/imageio/imageio-ffmpeg)

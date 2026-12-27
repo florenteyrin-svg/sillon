@@ -57,7 +57,8 @@ func main() {
 	}
 	cache := &streamcache.Cache{Dir: cfg.CacheDir, MaxBytes: int64(cfg.CacheMaxGB * (1 << 30))}
 	atmos := scanner.NewAtmosIndex(cfg.MusicDir, cfg.DataDir, d)
-	a := &api.API{DB: d, Hub: hub, Scanner: sc, Alacarte: ac, Subsonic: sub, Cache: cache, Atmos: atmos, MusicDir: cfg.MusicDir}
+	a := &api.API{DB: d, Hub: hub, Scanner: sc, Alacarte: ac, Subsonic: sub, Cache: cache, Atmos: atmos, MusicDir: cfg.MusicDir,
+		Songs: &mix.Songs{Dir: filepath.Join(cfg.DataDir, "dj", "songs")}}
 	// DJ mix: transitions and mixed songs, at most 4 GB, made again when needed
 	if a.Mix = mix.New(cfg.DJScript, cfg.MusicDir, filepath.Join(cfg.CacheDir, "mix"), 4<<30); a.Mix != nil {
 		a.Mix.ModelDir = filepath.Join(cfg.DataDir, "dj")

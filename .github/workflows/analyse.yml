@@ -1,0 +1,55 @@
+name: Analyse (Windows)
+
+on:
+  push:
+    branches: [main, claude/analyse-check]
+    paths: ["windows/Analyse/**", "dj/**", ".github/workflows/analyse.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: |
+          python -m pip install -q -r windows/Analyse/requirements.txt
+          mkdir -p tools
+          cp "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" tools/ffmpeg.exe
+          W=$(pwd -W)
+          pyinstaller --noconfirm --clean --windowed --onedir --name "Sillon Analyse" --icon "$W/windows/Sillon/sillon.ico" \
+            --paths dj --hidden-import sillon_song --hidden-import voices --hidden-import sillon_dj \
+            --collect-binaries onnxruntime \
+            --add-data "$W/dj/htdemucs.onnx;." --add-data "$W/dj/htdemucs.names;." --add-binary "$W/tools/ffmpeg.exe;." \
+            windows/Analyse/app.py 2>&1 | tail -5
+          cp windows/Analyse/LICENCE.txt "dist/Sillon Analyse/"
+          du -sh "dist/Sillon Analyse"
+      - name: Check the finished program
+        run: |
+          python -m pip install -q pillow
+          python -u windows/Analyse/check.py "dist/Sillon Analyse/Sillon Analyse.exe" tools/ffmpeg.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows, path: "window*.png", if-no-files-found: ignore }
+      - name: Zip
+        run: cd dist && 7z a -mx=7 ../Sillon-Analyse.zip "Sillon Analyse" > /dev/null && ls -l ../Sillon-Analyse.zip
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: analyse-v0.1.${{ github.run_number }}
+          name: Sillon Analyse 0.1.${{ github.run_number }}
+          make_latest: false
+          files: Sillon-Analyse.zip
+          body: |
+            Prépare le mix DJ depuis un PC Windows : décompresse le dossier et lance « Sillon Analyse.exe ».
