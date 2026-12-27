@@ -68,6 +68,14 @@ def feeds():
 off = lambda a, b: float(np.sqrt(((a.astype(np.float64) - b) ** 2).mean() / ((b.astype(np.float64) ** 2).mean() + 1e-30)))
 
 def one(kw):
+    g = kw.pop("g", None)
+    if g:
+        import shutil, onnx
+        voices.install(H)
+        p = os.path.join(H, "folded.onnx"); shutil.copyfile("lab/folded.onnx", p)
+        if g == "inside":
+            m = onnx.load(p); p = os.path.join(H, "inside.onnx"); onnx.save(m, p)
+        kw["graph"] = p
     ref = [np.load("ref0.npy"), np.load("ref1.npy")]
     n = allow_warp()
     t = time.time(); s = session(n, **kw); t1 = time.time()
@@ -101,7 +109,6 @@ if __name__ == "__main__":
     else:
         voices.fetch(H); t = time.time()
         r = session(None).run(None, feeds()); np.save("ref0.npy", r[0]); np.save("ref1.npy", r[1]); print("cpu %.0f s" % (time.time() - t), flush=True)
-        for kw in ({}, {"nometa": True}, {"nofuse": True}, {"level": "basic"}, {"level": "off"}):
-            try: q = subprocess.run([sys.executable, "-u", __file__, "one", json.dumps(kw)], timeout=240, capture_output=True, text=True); print(q.stdout[-600:], q.stderr[-900:] if q.returncode else "", "exit", q.returncode, flush=True)
+        for kw in [json.loads(sys.argv[2])]:
+            try: q = subprocess.run([sys.executable, "-u", __file__, "one", json.dumps(kw)], timeout=600, capture_output=True, text=True); print(q.stdout[-600:], q.stderr[-900:] if q.returncode else "", "exit", q.returncode, flush=True)
             except subprocess.TimeoutExpired as e: print("RESULT", kw, "too long", str(e.stdout)[-300:], flush=True)
-        q = subprocess.run([sys.executable, "-u", __file__, "nodes"], timeout=600, capture_output=True, text=True); print(q.stdout[-5000:], q.stderr[-1500:] if q.returncode else "", "exit", q.returncode)

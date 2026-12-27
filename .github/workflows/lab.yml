@@ -3,10 +3,16 @@ on: { push: { branches: [claude/dml-lab] } }
 jobs:
   lab:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kw: ['{"g":"folded"}', '{"g":"inside"}', '{"g":"folded","nofuse":true}', '{"g":"inside","nofuse":true}', '{"g":"folded","level":"off"}']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy==2.3.5 scipy==1.16.3 onnxruntime-directml==1.24.4 onnx
-      - run: python -u lab/lab.py all
+      - run: python -u lab/lab.py all "$KW"
+        shell: bash
+        env: { KW: '${{ matrix.kw }}' }
