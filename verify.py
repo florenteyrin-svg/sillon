@@ -25,7 +25,7 @@ for o in order:
 print("pairs",pairs)
 full={}
 for a,b in pairs:
-    t=get(f"/api/mix/transition?from={ids[a]}&to={ids[b]}"); seg=urllib.request.urlopen(urllib.request.Request(f"{U}/api/mix/segment?id={ids[b]}&prev={ids[a]}&next=",headers={"Authorization":"Bearer "+KEY})).read(); open(f"seg-{a}-{b}.flac","wb").write(seg); full[a,b]=(t,dec(f"seg-{a}-{b}.flac",44100))
+    t=get(f"/api/mix/transition?from={ids[a]}&to={ids[b]}"); seg=urllib.request.urlopen(urllib.request.Request(f"{U}/api/mix/segment?id={ids[b]}&prev={ids[a]}&next=&rate={48000 if a=='quatre' else 44100}",headers={"Authorization":"Bearer "+KEY})).read(); open(f"seg-{a}-{b}.flac","wb").write(seg); full[a,b]=(t,dec(f"seg-{a}-{b}.flac",48000 if a=="quatre" else 44100))
 for f in sorted(glob.glob("pcm/pcm-*")):
     k=int(f[-3:]); x=np.frombuffer(open(f,"rb").read(),"<i2")
     x=x[:len(x)//2*2].reshape(-1,2).astype(np.int32)

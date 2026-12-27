@@ -19,19 +19,13 @@ st(){ c state; }
 wait_mix(){ for k in $(seq 1 40); do adb logcat -d -s DJT | grep "QUEUE" | tail -1 | grep -q "$1" && { echo "pret apres $k"; return; }; sleep 1; done; echo "PAS PRET $1"; adb logcat -d -s DJT | grep QUEUE | tail -2; }
 play(){ echo "## play $*"; adb shell log -t DJT "CMD play $*"; adb shell am broadcast -a sillon.djt --es c play --es o "$1" --es m "${2:-1}" >/dev/null; }
 adb shell mkdir -p /data/data/app.sillon/files; adb shell chmod 777 /data/data/app.sillon/files
-# 1: the mix gets ready while the first song plays; then each change of song heard
-play un,deux,trois,quatre,cinq,six; wait_mix '\*un>'; sleep 4; st; c end 9000; sleep 13; st
-for k in 1 2 3; do sleep 6; c end 9000; sleep 13; st; done
-# 2: the queue changes while the song playing already has its cut; mix off and on
-adb shell log -t DJT "PHASE 2"; play six,un,deux,cinq; wait_mix '\*six>'; sleep 3; c removenext; sleep 5; st; wait_mix '\*six>'; c off; sleep 3; st; c on; sleep 4; st; c end 9000; sleep 13; st
-# 3: from each kind of file
-for f in trois quatre cinq; do adb shell log -t DJT "PHASE 3 $f"; play $f,un,deux; wait_mix "\*$f>"; sleep 2; c end 8000; sleep 12; st; done
-# 4: taken back in the last seconds
-adb shell log -t DJT "PHASE 4"; play un,deux,six; wait_mix '\*un>'; c end 2500; sleep 0; c removenext; sleep 6; st
+
+for f in cinq trois quatre un; do adb shell log -t DJT "PHASE $f"; play $f,six,deux; wait_mix "\*$f>"; sleep 2; c end 7000; sleep 11; st; done
+adb shell log -t DJT "PHASE 4"; play quatre,cinq,un,trois; wait_mix '\*quatre> cinq<>'; c end 6000; sleep 10; st; sleep 3; c end 6000; sleep 10; st
 # 5: an album is never mixed
 adb shell log -t DJT "PHASE 5"; play un,deux,six 0; sleep 12; st
 adb logcat -d -s DJT | grep -v " p [0-9]" > shots/log.txt; adb logcat -d -s DJT > shots/full.txt
 adb logcat -d | grep -E "AndroidRuntime|FATAL|Sillon  :" | head -20
 mkdir -p pcm; for f in $(adb shell ls /data/data/app.sillon/files | grep pcm- | tr -d '\r'); do adb pull -q /data/data/app.sillon/files/$f pcm/ >/dev/null; done; ls -l pcm
 cp -r data/dj/mix shots/ways 2>/dev/null; ls data/dj data/dj/mix
-KEY=$KEY python3 verify.py | tee shots/verify.txt; grep -E "CONFIG|FLUSH|PHASE|NEW AUDIO|ETAT|ERREUR|UNDERRUN|CHANGE|SINK|STATE|CMD|PCM|QUEUE" shots/log.txt | cut -c1-230; echo FINI; true
+python3 gaps.py shots/full.txt; KEY=$KEY python3 verify.py | tee shots/verify.txt; grep -E "CONFIG|FLUSH|PHASE|NEW AUDIO|ETAT|ERREUR|UNDERRUN|CHANGE|SINK|STATE|CMD|PCM|QUEUE" shots/log.txt | cut -c1-230; echo FINI; true
