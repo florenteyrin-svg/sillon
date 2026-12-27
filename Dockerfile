@@ -85,6 +85,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
   && (command -v ffmpeg >/dev/null || apt-get install -y --no-install-recommends ffmpeg) \
   && rm -rf /var/lib/apt/lists/*
 
+# DJ mix: listens to the songs (numpy, scipy) and bends their tempo (rubberband)
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-numpy python3-scipy rubberband-cli \
+  && rm -rf /var/lib/apt/lists/*
+COPY dj/sillon_dj.py /dj/sillon_dj.py
+
 # Clips: mp4decrypt (Bento4)
 RUN (apt-get update && apt-get install -y --no-install-recommends bento4) || true; \
     if ! command -v mp4decrypt >/dev/null 2>&1; then \
@@ -125,6 +130,9 @@ RUN MP4Box -version 2>&1 | grep -q 'GPAC version' \
   && s2=$(stat -c %s /tmp/md2.raw) && s4=$(stat -c %s /tmp/md4.raw) && echo "atracdenc LP2 $s2 LP4 $s4" \
   && [ "$s2" -gt 0 ] && [ $((s2 % 384)) -eq 0 ] && [ "$s4" -gt 0 ] && [ $((s4 % 192)) -eq 0 ] \
   && rm -f /tmp/md.wav /tmp/md2.raw /tmp/md4.raw \
+  && for f in 120 126; do ffmpeg -v error -f lavfi -i "aevalsrc='sin(2*PI*60*t)*exp(-12*mod(t,60/$f))+0.3*(random(0)-0.5)*exp(-40*mod(t,60/$f))':d=70:s=44100" -ac 2 /tmp/dj$f.flac || exit 1; done \
+  && python3 /dj/sillon_dj.py render /tmp/dj120.flac /tmp/dj126.flac /tmp/dj.flac | tee /dev/stderr | grep -q '"glide"' \
+  && rm -f /tmp/dj*.flac \
   && { rc=0; timeout 10 apple-music-dl --help >/dev/null 2>&1 || rc=$?; [ "$rc" != "127" ]; }
 
 ENV SILLON_MUSIC_DIR=/music \

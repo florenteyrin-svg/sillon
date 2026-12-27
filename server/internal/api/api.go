@@ -18,6 +18,7 @@ import (
 	"github.com/florenteyrin-svg/sillon/server/internal/alacarte"
 	"github.com/florenteyrin-svg/sillon/server/internal/db"
 	"github.com/florenteyrin-svg/sillon/server/internal/events"
+	"github.com/florenteyrin-svg/sillon/server/internal/mix"
 	"github.com/florenteyrin-svg/sillon/server/internal/scanner"
 	"github.com/florenteyrin-svg/sillon/server/internal/smart"
 	"github.com/florenteyrin-svg/sillon/server/internal/streamcache"
@@ -31,6 +32,7 @@ type API struct {
 	Alacarte *alacarte.Client // nil when not configured
 	Subsonic *subsonic.Server
 	Cache    *streamcache.Cache
+	Mix      *mix.Mixer          // nil when the DJ tools are missing
 	Atmos    *scanner.AtmosIndex // Dolby Atmos versions (Apple TV app)
 	MusicDir string              // library root (Mes Clips lives under it)
 
@@ -70,6 +72,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/atmos/album/{id}", a.auth(a.atmosAlbum))
 	mux.HandleFunc("GET /api/atmos/stream/{id}", a.auth(a.atmosStream))
 	mux.HandleFunc("GET /api/atmos/cover/{id}", a.auth(a.atmosCover))
+	mux.HandleFunc("GET /api/mix/transition", a.auth(a.mixTransition))
+	mux.HandleFunc("GET /api/mix/segment", a.auth(a.mixSegment))
 	mux.HandleFunc("GET /api/recent", a.auth(a.recent))
 	mux.HandleFunc("POST /api/import/jellyfin", a.auth(a.importJellyfin))
 	mux.HandleFunc("GET /api/devices", a.auth(a.deviceList))
@@ -127,7 +131,7 @@ func jsonError(w http.ResponseWriter, status int, msg string) {
 }
 
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"ok": true, "version": subsonic.Version, "alacarte": a.Alacarte != nil})
+	writeJSON(w, map[string]any{"ok": true, "version": subsonic.Version, "alacarte": a.Alacarte != nil, "dj": a.Mix != nil})
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request, u *db.User) {

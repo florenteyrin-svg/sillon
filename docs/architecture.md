@@ -61,6 +61,8 @@ Basic, ou paramètres `u`/`p` (ou `t`/`s`).
 | GET | `/api/catalog/jobs` | Téléchargements en cours et récents |
 | POST | `/api/catalog/play` | Écoute directe d'un titre Apple Music `{"id","albumId","title","artist","album","artwork","duration"}` → `{"url"}` |
 | GET | `/api/catalog/stream/{id}` | Le son du titre (MP4/ALAC), envoyé pendant qu'il se télécharge, puis depuis le cache |
+| GET | `/api/mix/transition?from=&to=` | Mix DJ : passage entre deux titres (voir « Mix DJ ») |
+| GET | `/api/mix/segment?id=&prev=&next=` | Mix DJ : un titre et son passage d'entrée, en un seul fichier |
 | GET | `/api/recent` | Récemment écoutés : titres de la bibliothèque et du catalogue mélangés |
 | GET/POST | `/api/smart-playlists` | Liste / création `{"name","rules"}` |
 | PUT | `/api/smart-playlists/{id}` | Modification |
@@ -102,3 +104,22 @@ Basic, ou paramètres `u`/`p` (ou `t`/`s`).
 4. Le cache garde sa taille sous `SILLON_CACHE_MAX_GB` (10 Go) : les titres écoutés le moins récemment
    partent en premier. Télécharger un titre avec la flèche le retire du cache.
 
+## Mix DJ (téléphone)
+
+`dj/sillon_dj.py` (numpy, scipy, rubberband, ffmpeg) est dans l'image de Sillon et lancé par `server/internal/mix`,
+un calcul à la fois, en priorité basse. `SILLON_DJ_SCRIPT` change son chemin (fichier absent : pas de mix).
+
+1. **Écoute** : tempo, battements suivis d'un bout à l'autre (un groupe qui accélère reste calé), premiers temps de
+   mesure, tonalité, niveau par blocs de 4 mesures. Vérifié sur de vrais morceaux : battements à 5 ms, et tempo
+   déformé de ±2 à 3 % toujours suivi ; un son sans rythme est reconnu comme tel.
+2. **Transition** :
+   - `glide` : 8 mesures (4 si les tonalités jurent), les deux titres ensemble, le BPM glisse de l'un à l'autre, les
+     basses s'échangent sur un premier temps, voix et aigus se croisent ; jusqu'à 30 % d'écart (demi / double temps compris) ;
+   - `echo` : écart plus grand, A s'arrête sur une mesure et s'éloigne en échos sur son propre rythme, B démarre ;
+   - `fade` : pas de rythme, simple fondu.
+3. **Un titre = un fichier** : `GET /api/mix/segment?id=&prev=&next=` (44,1 kHz / 24 bits) = transition d'entrée + titre
+   jusqu'au départ de la suivante. `prepare=1` ne donne que l'état. `GET /api/mix/transition?from=&to=` donne la transition.
+4. **Téléphone** (`DjMixer.kt`) : un titre de la file n'est remplacé que quand son fichier est prêt. Celui en cours garde sa
+   fin normale, sauf s'il est en pause ou déplacé. Au moindre problème, le titre d'origine est joué. Un album dans
+   l'ordre n'est jamais mixé, un titre Apple Music non téléchargé non plus.
+5. Fichiers dans `<cache>/mix`, 4 Go au plus.
