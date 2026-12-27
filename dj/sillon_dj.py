@@ -20,7 +20,7 @@ import numpy as np
 import scipy.signal as sg
 
 SR = 44100
-REVISION = 12        # a few millionths of a second in "length": the phones tell a mix made again from the copy they kept
+REVISION = 13        # a few millionths of a second in "length": the phones tell a mix made again from the copy they kept
 WINDOW = 110.0       # seconds looked at: the end of A, the start of B
 JOIN = 0.03          # crossfade into the untouched songs at both ends
 MAX_GLIDE = 1.30     # largest tempo change glided through (after half / double time)
@@ -697,6 +697,17 @@ class Bars:
         i = int(k - self.first) // 4
         return self.each[i] if i < len(self.each) else self.full
 
+    def beat_block(self):
+        """The first four bars where the drums play in full; None when they never do."""
+        d = self.each[:, 0] / self.full[0] if len(self.each) else np.zeros(0)
+        if self.full[0] < 0.06:   # hardly any drums in this song
+            return None
+        return next((self.first + 4 * i for i in range(len(d) - 3) if d[i:i + 4].min() > 0.55), None)
+
+    def bare(self, k):
+        """No drums to speak of over the bar at beat k."""
+        return self.parts(k)[0] < 0.25 * self.full[0]
+
     def change(self, k):
         """How much the harmony or the sound turns a page at beat k."""
         i = (k - self.first) // 4
@@ -717,9 +728,11 @@ def handover(there, agree, stop, start, sung_a, first_b):
     def come(which, at):
         return next((i / bars for i in range(max(1, int(round(at * bars))), bars) if there[i:i + 2, which].min() >= 0.25), None)
 
-    drums = come(0, 0.5)
+    # B's instruments come under A's last sentences: early enough to be heard
+    early = 0.375 if sung_a and stop > 0.5 else 0.5
+    drums = come(0, early)
     if agree:
-        return drums, come(1, 0.5)
+        return drums, come(1, early)
     at = 0.5
     if sung_a:
         at = min(max(0.5, round(stop * bars) / bars), 1 - 1 / bars)
@@ -747,7 +760,8 @@ def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch, agree):
     beats, nb = bars * 4, int(round(bars * 4 * mult))
     end = a.shape[1] / SR
     outs = []
-    for ka in range(ba.solid - beats + (LOOP if bars == 8 else 8), ba.first - 1, -4):
+    block = bb.beat_block()
+    for ka in range(ba.solid - beats + (8 if bars == 4 else LOOP), ba.first - 1, -4):
         t0, t1 = float(ga.time(ka)), float(ga.time(ka + beats))
         left = end - t1
         if t0 < pa.start / SR + 1 or left > 2 * MAX_CUT:
@@ -757,7 +771,7 @@ def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch, agree):
             continue
         s = 0.5 * min(4, max(-3, before - lev)) + 3 * ba.change(ka)
         s -= 0.05 * max(0, left) + 0.2 * max(0, left - MAX_CUT)
-        s -= 0.35 * max(0, ka + beats - ba.solid) / 4 + 0.12 * pa.sings(t1, end)
+        s -= 0.35 * max(0, ka + beats - ba.solid) / 4 + 0.5 * pa.sings(t1, end)
         outs.append((s, ka, t0, t1, np.array([ba.parts(ka + 4 * i) for i in range(bars)])))
     ins = []
     for kb in range(bb.first - nb, bb.last - nb, 4):
@@ -769,7 +783,9 @@ def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch, agree):
             continue
         rise = 0.0 if before is None else lev - before
         s = 0.5 * min(6, max(0, rise)) + 2 * bb.change(kb + nb) - 0.8 * max(0, bb.usual - lev - 4)
-        s -= 0.06 * max(0, t0 - b_first) + 0.45 * pb.sings(b_first, t0)
+        s -= 0.06 * max(0, t0 - b_first) + 0.35 * pb.sings(b_first, t0)
+        if bb.bare(kb + nb):   # the beat would stop when the mix ends
+            s -= 5
         s -= 0.3 * max(0, bb.first - kb) / (4 * mult)
         ins.append((s, kb, t0, t1, np.array([bb.parts(kb + 4 * i * mult) for i in range(bars)])))
     if not outs or not ins:
@@ -779,14 +795,17 @@ def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch, agree):
     at = (np.arange(bars) + 0.5) / bars
     for sa, ka, a_from, a_to, band_a in outs:
         stops = [(0.0, a_from)] + [((float(ga.index(e)) - ka) / beats, e) for _, e in pa.lines if a_from < e < a_to] + [(1.0, a_to)]
-        stops = [(f, pa.pause(t) + 0.15 * pa.sings(t, a_to) + 6 * stretch * easy(f) * (pa.sings(max(a_from, t - 4), t) > 0.5), t) for f, t in stops]
+        stops = [(f, pa.pause(t) + 0.6 * pa.sings(t, a_to) + 6 * stretch * easy(f) * (pa.sings(max(a_from, t - 4), t) > 0.5), t) for f, t in stops]
         for sb, kb, b_from, b_to, band_b in ins:
+            if block is not None:   # bars without drums are given the song's own (see blend)
+                band_b = band_b.copy()
+                band_b[:, 0] = np.where(band_b[:, 0] < 0.25 * bb.full[0], bb.full[0], band_b[:, 0])
             there = np.stack([band_b[:, 0] / bb.full[0], band_b[:, 1:].sum(axis=1) / bb.full[1:].sum()], axis=1)
             holes = {}
             if best is not None and sa + sb <= best[0]:
                 continue
             starts = [(0.0, b_from)] + [((float(gb.index(s)) - kb) / nb, s) for s, _ in pb.lines if b_from < s < b_to] + [(1.0, b_to)]
-            starts = [(f, pb.pause(t) + 0.45 * pb.sings(b_from, t) + 6 * stretch * (1 - easy(f)) * (pb.sings(t, t + 4) > 0.5), t) for f, t in starts]
+            starts = [(f, pb.pause(t) + 0.15 * pb.sings(b_from, t) + 6 * stretch * (1 - easy(f)) * (pb.sings(t, t + 4) > 0.5), t) for f, t in starts]
             for fa, ca, ta in stops:
                 for fb, cb, tb in starts:
                     if fb < fa - 1e-6:
@@ -830,6 +849,26 @@ def pieces_of(first, last, k):
     return out
 
 
+def with_drums(bars, k, pieces):
+    """The pieces of B's drums: where its opening has none, four bars of its own beat are lent. (pieces, bars lent)"""
+    block = bars.beat_block()
+    if block is None:
+        return pieces, 0
+    out, lent, at, end = [], 0, float(k[0]), float(k[-1])
+    while at < end - 1e-6:
+        to = min(end, at + 4 - (at - bars.first) % 4)
+        shift = next((s for a, b, s in pieces if a - 1e-6 <= at < b - 1e-6), 0)
+        if bars.bare(at):
+            shift = block + (at - bars.first) % LOOP - at
+            lent += 1
+        if out and abs(out[-1][2] - shift) < 1e-6:
+            out[-1] = (out[-1][0], to, shift)
+        else:
+            out.append((at, to, shift))
+        at = to
+    return out, lent
+
+
 def lay(cut, g, pieces, k, tail):
     """The sound of these pieces, and where beats k fall in it (seconds). cut(i, j) gives samples of the song."""
     x = int(0.008 * SR)
@@ -858,15 +897,15 @@ def blend(a, a0, ga, pa, b, b_first, gb, pb, mult, wd, info):
     if ba.last - ba.first < 32 or bb.last - bb.first < 32:
         return None
     best = None
-    for bars in (8, 4):
+    for bars, cost in ((8, 0), (12, 0.6), (16, 1.2), (4, 3)):
         if bars == 4 and (max(ratio, 1 / ratio) > 1.12 or 4 * mult * 4 < 8):
             continue
         p = plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, abs(math.log(ratio)), agree)
-        if p and (best is None or p[0] - (2.5 if bars == 4 else 0) > best[0][0]):
-            best = (p, bars)
+        if p and (best is None or p[0] - cost > best[0][0] - best[2]):
+            best = (p, bars, cost)
     if not best:
         return None
-    (score, ka, kb, stop, start, (kick, low)), bars = best
+    (score, ka, kb, stop, start, (kick, low)), bars, _ = best
     beats = bars * 4
     k = np.arange(beats + 1)
     qa, qb = (ka + k).astype(float), kb + k * mult
@@ -884,10 +923,11 @@ def blend(a, a0, ga, pa, b, b_first, gb, pb, mult, wd, info):
 
     pieces_a, pieces_b = pieces_of(-10 ** 6, ba.solid, qa), pieces_of(bb.first, 10 ** 6, qb)
     straight = lambda q: [(q[0], q[-1], 0)]
+    beat_b, lent = with_drums(bb, qb, pieces_b)
     jobs = []
     for name, g, parts, pieces, q in (("a", ga, pa, pieces_a, qa), ("b", gb, pb, pieces_b, qb)):
         for w in range(4):
-            y, t = lay(lambda i, j, w=w, parts=parts: parts.cut(w, i, j), g, straight(q) if w == VOICE else pieces, q, tail)
+            y, t = lay(lambda i, j, w=w, parts=parts: parts.cut(w, i, j), g, straight(q) if w == VOICE else beat_b if name == "b" and w == DRUMS else pieces, q, tail)
             jobs.append((y, t, out, n, wd, f"{name}{w}"))
     with ThreadPoolExecutor(4) as ex:
         res = list(ex.map(lambda j: bend(*j), jobs))
@@ -924,6 +964,10 @@ def blend(a, a0, ga, pa, b, b_first, gb, pb, mult, wd, info):
     add = lambda y, g: np.add(mix, y * g, out=mix)
     # Drums: one kick at a time, hi-hats crossing around the middle (or around the moment B's drums come in)
     fa, fb = hand_over(kick, beat / 2)
+    if lent and bb.bare(qb[-1]):   # lent to the end, and B goes on without: they leave over the last two bars
+        away = curve(n, [(1 - 8 * beat, 1), (1, 0)])
+        sb[DRUMS] = sb[DRUMS] * away
+    info["lent"] = lent
     mid = half if kick is None else kick
     lo, mi, hi = bands(sa[DRUMS])
     add(lo, fa)
