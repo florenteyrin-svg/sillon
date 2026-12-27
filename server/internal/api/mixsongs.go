@@ -7,6 +7,7 @@ import (
 
 	"github.com/florenteyrin-svg/sillon/server/internal/db"
 	"github.com/florenteyrin-svg/sillon/server/internal/mix"
+	"github.com/florenteyrin-svg/sillon/server/internal/subsonic"
 )
 
 func mixOf(t *db.Track) mix.Song {
@@ -15,14 +16,14 @@ func mixOf(t *db.Track) mix.Song {
 
 // mixPlaylists: the playlists of this account, and how many of their songs are known already (Windows tool).
 func (a *API) mixPlaylists(w http.ResponseWriter, r *http.Request, u *db.User) {
-	lists, err := a.DB.Playlists(u.ID)
+	lists, err := a.Subsonic.OwnPlaylists(u)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	out := []map[string]any{}
 	for _, p := range lists {
-		tracks, err := a.Subsonic.PlaylistTracks(p, u)
+		tracks, _, err := a.Subsonic.TracksOf(p.ID, u)
 		if err != nil || len(tracks) == 0 {
 			continue
 		}
@@ -32,7 +33,7 @@ func (a *API) mixPlaylists(w http.ResponseWriter, r *http.Request, u *db.User) {
 				known++
 			}
 		}
-		out = append(out, map[string]any{"id": p.ID, "name": p.Name, "songs": len(tracks), "known": known, "smart": p.Smart()})
+		out = append(out, map[string]any{"id": p.ID, "name": p.Name, "songs": len(tracks), "known": known, "smart": p.Smart() && p.ID != subsonic.FavoritesID && p.ID != subsonic.MostPlayedID})
 	}
 	writeJSON(w, map[string]any{"playlists": out})
 }
@@ -42,14 +43,13 @@ func (a *API) mixSongs(w http.ResponseWriter, r *http.Request, u *db.User) {
 	seen, known := map[string]bool{}, 0
 	out := []map[string]any{}
 	for _, id := range r.Form["playlist"] {
-		p, err := a.DB.PlaylistByID(id)
-		if err != nil || p == nil || p.UserID != u.ID && !p.Public {
-			jsonError(w, http.StatusNotFound, "unknown playlist")
-			return
-		}
-		tracks, err := a.Subsonic.PlaylistTracks(p, u)
+		tracks, found, err := a.Subsonic.TracksOf(id, u)
 		if err != nil {
 			jsonError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !found {
+			jsonError(w, http.StatusNotFound, "unknown playlist")
 			return
 		}
 		for _, t := range tracks {

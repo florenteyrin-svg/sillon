@@ -76,6 +76,20 @@ func TestMixSongs(t *testing.T) {
 	if _, s := ask("GET", "/api/mix/playlists", ""); !strings.Contains(s, `"Tout"`) || !strings.Contains(s, `"songs":3`) {
 		t.Error("playlists:", s)
 	}
+	// An account with hearts and no playlist: "Favoris" is listed, as in the apps
+	d.DeletePlaylist(p.ID)
+	for i, id := range ids {
+		d.Exec(`INSERT INTO stars (user_id, item_id, created_at) VALUES (?, ?, ?)`, u.ID, id, i)
+	}
+	if _, s := ask("GET", "/api/mix/playlists", ""); !strings.Contains(s, `"id":"pl-favoris","known":1,"name":"Favoris","smart":false,"songs":2`) {
+		t.Error("favourites:", s)
+	}
+	if _, s := ask("GET", "/api/mix/songs?playlist=pl-favoris", ""); strings.Count(s, `"title"`) != 1 {
+		t.Error("favourites left:", s)
+	}
+	if code, _ := ask("GET", "/api/mix/songs?playlist=nope", ""); code != 404 {
+		t.Error("unknown playlist:", code)
+	}
 	d.Exec(`UPDATE users SET admin = 0`)
 	if code, _ := ask("PUT", one+"/info", good); code != 403 {
 		t.Error("only the admin may write:", code)

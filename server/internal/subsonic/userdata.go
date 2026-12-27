@@ -162,6 +162,38 @@ func (s *Server) PlaylistTracks(p *db.Playlist, u *db.User) ([]*db.Track, error)
 	return s.DB.PlaylistTracks(p.ID)
 }
 
+// OwnPlaylists are the playlists as the apps list them, "Favoris" and "Les plus écoutés" first.
+func (s *Server) OwnPlaylists(u *db.User) ([]*db.Playlist, error) {
+	ps, err := s.DB.Playlists(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []*db.Playlist
+	for _, get := range []func(*db.User) (*favoritesList, error){s.favorites, s.mostPlayed} {
+		if l, err := get(u); err == nil && len(l.tracks) > 0 {
+			out = append(out, l.p)
+		}
+	}
+	return append(out, ps...), nil
+}
+
+// TracksOf gives the songs of a playlist the account can see, "Favoris" and "Les plus écoutés" included; nil when there is none.
+func (s *Server) TracksOf(id string, u *db.User) (tracks []*db.Track, found bool, err error) {
+	if get := map[string]func(*db.User) (*favoritesList, error){FavoritesID: s.favorites, MostPlayedID: s.mostPlayed}[id]; get != nil {
+		l, err := get(u)
+		if err != nil {
+			return nil, true, err
+		}
+		return l.tracks, true, nil
+	}
+	p, err := s.DB.PlaylistByID(id)
+	if err != nil || !s.visible(p, u) {
+		return nil, false, err
+	}
+	tracks, err = s.PlaylistTracks(p, u)
+	return tracks, true, err
+}
+
 func (s *Server) getPlaylists(w http.ResponseWriter, r *http.Request, u *db.User) (M, *apiError) {
 	ps, err := s.DB.Playlists(u.ID)
 	if err != nil {
