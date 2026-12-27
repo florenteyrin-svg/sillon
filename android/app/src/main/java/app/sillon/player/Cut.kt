@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger
 private class Cut {
     @Volatile var us = C.TIME_END_OF_SOURCE
     @Volatile var mixable = false
+    @Volatile var late = 0 // samples the decoder adds before the song, that the player does not know of
     val id = "cut:" + count.incrementAndGet()
 
     fun set(item: MediaItem) {
@@ -164,6 +165,7 @@ private class CutPeriod(val inner: MediaPeriod, private val cut: Cut) : MediaPer
             val loaded = bufferedPositionUs
             val r = child.readData(formatHolder, buffer, readFlags)
             if (r == C.RESULT_FORMAT_READ) {
+                cut.late = formatHolder.format.let { if (CutRenderers.together && it?.sampleMimeType == MimeTypes.AUDIO_MPEG && it.encoderDelay > 0) 529 else 0 }
                 formatHolder.format = formatHolder.format?.buildUpon()?.setId(cut.id)?.build()
                 return r
             }
@@ -198,7 +200,7 @@ class CutSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         rate = inputFormat.sampleRate
         frame = if (pcm) Util.getPcmFrameSize(inputFormat.pcmEncoding, inputFormat.channelCount) else 0
         // An MP3 or AAC starts with a silence the player takes away: its times are late by as much
-        delayUs = if (rate > 0) inputFormat.encoderDelay * 1_000_000L / rate else 0L
+        delayUs = if (rate > 0) (inputFormat.encoderDelay + (cut?.late ?: 0)) * 1_000_000L / rate else 0L
         // The silence at its end would be taken from the end of the cut song. A few ms, when it is not cut in the end
         val f = if (cut?.mixable == true && inputFormat.encoderPadding > 0) inputFormat.buildUpon().setEncoderPadding(0).build() else inputFormat
         super.configure(f, specifiedBufferSize, outputChannels)
@@ -235,12 +237,18 @@ class CutRenderers(context: Context) : DefaultRenderersFactory(context) {
         val usual = MediaCodecSelector.DEFAULT
         val alone = runCatching { usual.getDecoderInfos(MimeTypes.AUDIO_ALAC, false, false).isEmpty() }.getOrDefault(false) &&
             listOf(MimeTypes.AUDIO_ALAC, MimeTypes.AUDIO_FLAC).all { FfmpegLibrary.supportsFormat(it) }
+        together = alone
         if (alone) setMediaCodecSelector { mime, secure, tunneling ->
             if (mime in TOGETHER && FfmpegLibrary.supportsFormat(mime)) emptyList() else usual.getDecoderInfos(mime, secure, tunneling)
         }
     }
 
-    private companion object { val TOGETHER = setOf(MimeTypes.AUDIO_FLAC, MimeTypes.AUDIO_MPEG, MimeTypes.AUDIO_AAC) }
+    companion object {
+        private val TOGETHER = setOf(MimeTypes.AUDIO_FLAC, MimeTypes.AUDIO_MPEG, MimeTypes.AUDIO_AAC)
+        /** FFmpeg reads everything (its MP3 decoder is 529 samples late, the usual figure). */
+        @Volatile var together = false
+            private set
+    }
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
         super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { CutSink(it) }
