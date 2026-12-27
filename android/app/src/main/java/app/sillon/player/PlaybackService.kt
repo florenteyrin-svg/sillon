@@ -92,7 +92,7 @@ class PlaybackService : MediaLibraryService() {
                 scheduleScrobble(mediaItem)
             }
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) handler.post { runCatching { dj.moved() } }
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && !dj.changing) handler.post { runCatching { dj.moved() } }
             }
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { saveQueue(); prefetchAhead() }
             override fun onIsPlayingChanged(isPlaying: Boolean) {

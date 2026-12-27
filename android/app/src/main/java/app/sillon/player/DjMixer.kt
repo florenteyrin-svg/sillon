@@ -35,7 +35,10 @@ class DjMixer(
     private val ready = HashSet<String>() // files ready on the server
     private val asking = HashSet<String>()
     private val asked = HashMap<String, Long>()
-    private var changing = false
+
+    /** A file is being changed by the mix itself: not a move of the person. */
+    var changing = false
+        private set
 
     private fun key(a: String, b: String) = "$a>$b"
 
@@ -91,7 +94,7 @@ class DjMixer(
         if (n != C.INDEX_UNSET && playing.djNext.isEmpty()) {
             val b = player.getMediaItemAt(n)
             if (canMix(playing, b) && ends(playing, playing.djPrev, b) &&
-                (!player.isPlaying || player.currentPosition < 1200) && beforeEnd(playing, b.mediaId, player.currentPosition)) {
+                (!player.isPlaying || playing.djPrev.isEmpty() && player.currentPosition < 1200) && beforeEnd(playing, b.mediaId, player.currentPosition)) {
                 replacePlaying(playing.djPrev, b.mediaId)
                 return
             }
@@ -121,7 +124,6 @@ class DjMixer(
 
     /** The person moved in the song, or to another one: the sound stops for an instant, the right moment to change its file. */
     fun moved() {
-        if (changing) return
         val item = player.currentMediaItem ?: return
         val pos = player.currentPosition
         // Going to a song, or back to its start: the song itself is wanted, not the transition from the one before
