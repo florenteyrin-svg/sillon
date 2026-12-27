@@ -43,6 +43,10 @@ def log(*a):
         pass
 
 
+# Straight to the server: a proxy set in Windows (VPN, antivirus...) often cannot reach a home address
+_net = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 class Server:
     def __init__(self, url, key=""):
         url = url.strip().rstrip("/")
@@ -54,14 +58,21 @@ class Server:
         req.add_header("Authorization", auth or "Bearer " + self.key)
         if body is not None:
             req.add_header("Content-Type", "application/octet-stream")
+        t0 = time.time()
+        said = lambda what: log(f"{method} {path.split('?')[0]}: {what}, {time.time() - t0:.1f} s")
         try:
-            with urllib.request.urlopen(req, timeout=limit) as r:
-                return json.loads(r.read() or b"{}")
+            with _net.open(req, timeout=limit) as r:
+                v = json.loads(r.read() or b"{}")
+            if method == "GET":
+                said("ok")
+            return v
         except urllib.error.HTTPError as e:
+            said(e.code)
             if e.code in (502, 503, 504):
                 raise NoServer(f"réponse {e.code}") from None
             raise Refused(str(e.code)) from None
         except (OSError, ValueError) as e:
+            said(f"{type(e).__name__} {e}")
             raise NoServer(str(e)) from None
 
     def sign_in(self, user, password):

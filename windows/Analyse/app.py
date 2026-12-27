@@ -85,9 +85,9 @@ def window(auto=False):
             w.destroy()
         label(page, title, 20, bold=True).pack(fill="x", pady=(0, px(4)))
 
-    def away(do, then, fail):
-        """Network calls never freeze the window."""
-        box = {}
+    def away(do, then, fail, waiting=lambda seconds: None):
+        """Network calls never freeze the window, and the time they take is shown."""
+        box, t0 = {}, time.time()
 
         def go():
             try:
@@ -99,6 +99,7 @@ def window(auto=False):
 
         def look():
             if t.is_alive():
+                waiting(int(time.time() - t0))
                 root.after(80, look)
             elif "no" in box:
                 fail(box["no"])
@@ -123,11 +124,12 @@ def window(auto=False):
             say["text"] = ""
             url, user, password = (e.get() for e in fields)
             s = work.Server(url)
-            away(lambda: s.sign_in(user.strip(), password), lambda me: (save(s), state.update(server=s), lists()) if me.get("admin") else no("Ce compte n'est pas administrateur : il faut le compte administrateur de Sillon"), no)
+            away(lambda: s.sign_in(user.strip(), password), lambda me: (save(s), state.update(server=s), lists()) if me.get("admin") else no("Ce compte n'est pas administrateur : il faut le compte administrateur de Sillon"), no,
+                 lambda n: b.winfo_exists() and b.config(text=f"Connexion… {n} s" if n > 1 else "Connexion…"))
 
         def no(e):
             b.config(state="normal", text="Se connecter")
-            say["text"] = "Utilisateur ou mot de passe incorrect" if str(e) == "401" else "Le serveur ne répond pas à cette adresse" if isinstance(e, work.NoServer) else str(e)
+            say["text"] = "Utilisateur ou mot de passe incorrect" if str(e) == "401" else f"Le serveur ne répond pas à cette adresse ({e})" if isinstance(e, work.NoServer) else str(e)
         b = button(page, "Se connecter", go)
         b.pack(anchor="w", pady=px(6))
         say.pack(fill="x", before=b)
@@ -142,7 +144,7 @@ def window(auto=False):
             if str(e) in ("401", "403"):
                 account("Reconnecte-toi, s'il te plaît")
                 return
-            info["text"] = "Ton serveur Sillon doit d'abord être mis à jour." if str(e) == "404" else "Le serveur ne répond pas. Est-il allumé ?"
+            info["text"] = "Ton serveur Sillon doit d'abord être mis à jour." if str(e) == "404" else f"Le serveur ne donne pas tes playlists ({e})."
             row = tk.Frame(page, bg=BG)
             row.pack(anchor="w")
             button(row, "Réessayer", lists).pack(side="left")
@@ -151,6 +153,8 @@ def window(auto=False):
         def show(r):
             ps = r["playlists"]
             info["text"] = "Chaque chanson est analysée une seule fois, même si elle est dans plusieurs playlists." if ps else "Il n'y a aucune playlist sur ce compte. Connecte-toi avec le compte que tu utilises sur ton téléphone."
+            info["text"] = f"✓ Connecté à {state['server'].url}\n" + info["text"]
+            work.log(len(ps), "playlists shown")
             foot = tk.Frame(page, bg=BG)
             foot.pack(side="bottom", fill="x", pady=(px(14), 0))
             box = tk.Frame(page, bg=CARD)
@@ -177,6 +181,7 @@ def window(auto=False):
 
             def go():
                 ids = [i for i, v in picks if v.get()]
+                work.log("Commencer:", len(ids), "ticked")
                 if ids:
                     run(ids)
                 else:
@@ -186,7 +191,8 @@ def window(auto=False):
             if auto:   # checks of the build: nobody is there to click
                 root.after(6000, go)
             button(foot, "Changer de compte", account, False).pack(side="left", padx=px(10))
-        away(lambda: state["server"].call("GET", "/api/mix/playlists"), show, no)
+        away(lambda: state["server"].call("GET", "/api/mix/playlists", limit=25), show, no,
+             lambda n: n > 1 and info.winfo_exists() and info.config(text=f"Je regarde tes playlists… {n} s"))
 
     def run(ids, only=None):
         w = state["work"] = work.Work(state["server"], ids, only).start()
