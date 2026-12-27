@@ -67,7 +67,7 @@ class DjMixer(
             if (on && b != null && canMix(playing, b)) {
                 // Changed once only: when the way to the new next song is ready, or at the last moment without it
                 askWay(playing.mediaId, b.mediaId)
-                if (prepared(playing.mediaId, playing.djPrev, b.mediaId) && beforeEnd(playing, b.mediaId, player.currentPosition)) {
+                if (ends(playing, playing.djPrev, b) && beforeEnd(playing, b.mediaId, player.currentPosition)) {
                     replacePlaying(playing.djPrev, b.mediaId)
                     return
                 }
@@ -90,7 +90,7 @@ class DjMixer(
         // The song playing, ready to end into the next one, taken in when the sound is stopped or has only just started
         if (n != C.INDEX_UNSET && playing.djNext.isEmpty()) {
             val b = player.getMediaItemAt(n)
-            if (canMix(playing, b) && prepared(playing.mediaId, playing.djPrev, b.mediaId) &&
+            if (canMix(playing, b) && ends(playing, playing.djPrev, b) &&
                 (!player.isPlaying || player.currentPosition < 1200) && beforeEnd(playing, b.mediaId, player.currentPosition)) {
                 replacePlaying(playing.djPrev, b.mediaId)
                 return
@@ -100,20 +100,19 @@ class DjMixer(
         // The songs to come
         val left = player.duration.takeIf { it > 0 }?.minus(player.currentPosition) ?: Long.MAX_VALUE
         for (k in 1 until minOf(4, chain.size)) {
-            // The player already has the start of the next song in hand in the last seconds: left as it is
-            if (k == 1 && player.isPlaying && left < 12_000) continue
             val item = player.getMediaItemAt(chain[k])
             if (item.mediaId.startsWith(CATALOG_PREFIX)) continue
             val before = player.getMediaItemAt(chain[k - 1])
             val prev = if (before.djNext == item.mediaId) before.mediaId else ""
+            // In the last seconds the player already has the start of the next song in hand: left as it is when it is the right one
+            if (k == 1 && player.isPlaying && left < 12_000 && prev == item.djPrev) continue
             val follow = chain.getOrNull(k + 1)?.let { player.getMediaItemAt(it) }
             var next = ""
             if (follow != null && canMix(item, follow) && ways.containsKey(key(item.mediaId, follow.mediaId)) &&
-                prepared(item.mediaId, prev, follow.mediaId)) next = follow.mediaId
+                ends(item, prev, follow)) next = follow.mediaId
             // The song before already ends into this one: it must open with the transition (made at the same time)
             if (prev != item.djPrev || next != item.djNext) {
-                if (prev.isNotEmpty() && next.isEmpty() && !prepared(item.mediaId, prev, "")) continue
-                // The next song's end can wait when its start is right and it is about to play
+                if (prev.isNotEmpty() && next.isEmpty() && !prepared(item.mediaId, prev, "") && item.djPrev.isEmpty()) continue
                 put(chain[k], build(item, prev, next))
                 return // one change at a time: the queue is read again at the next tick
             }
@@ -135,7 +134,7 @@ class DjMixer(
         val n = after(player.currentMediaItemIndex)
         if (n == C.INDEX_UNSET) return
         val b = player.getMediaItemAt(n)
-        if (canMix(item, b) && prepared(item.mediaId, item.djPrev, b.mediaId) && beforeEnd(item, b.mediaId, pos)) replacePlaying(item.djPrev, b.mediaId)
+        if (canMix(item, b) && ends(item, item.djPrev, b) && beforeEnd(item, b.mediaId, pos)) replacePlaying(item.djPrev, b.mediaId)
     }
 
     /** The file of a mix cannot be played: the plain song at the same moment, at once. True when that was it. */
@@ -178,6 +177,12 @@ class DjMixer(
             withContext(Dispatchers.Main) { if (s == "done") ready += k else if (s != "preparing") none[k] = System.currentTimeMillis() }
         }
         return false
+    }
+
+    /** Can [a] end into [b]? Its own file and an opening for [b] must both be there: one without the other would be a jump. */
+    private fun ends(a: MediaItem, prev: String, b: MediaItem): Boolean {
+        val own = prepared(a.mediaId, prev, b.mediaId)
+        return prepared(b.mediaId, a.mediaId, "") && own
     }
 
     private fun failed(k: String) = System.currentTimeMillis() - (none[k] ?: 0) < 10 * 60_000
