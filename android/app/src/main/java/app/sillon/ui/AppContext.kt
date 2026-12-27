@@ -204,7 +204,7 @@ class AppContext(
     }
 
     /**
-     * [mixable]: played from a playlist or all songs, so the DJ mix may join the songs (never for albums).
+     * [mixable]: played from a playlist: the only songs the DJ mix joins.
      * Shuffle reorders the list here, so the DJ mix knows the real next song.
      */
     fun play(tracks: List<QueueTrack>, start: Int = 0, shuffle: Boolean = false, mixable: Boolean = false) {
@@ -222,7 +222,7 @@ class AppContext(
 
     fun playRecent(items: List<RecentItem>, index: Int) {
         val tracks = items.map { queueTrackOf(it) }
-        player.play(tracks.map { it.copy(mixable = !it.isCatalog) }, index)
+        player.play(tracks, index)
     }
 
     fun download(type: String, id: String, albumId: String? = null, onDone: (Boolean) -> Unit = {}) {

@@ -120,7 +120,7 @@ fun SearchScreen() {
             if (lib.songs.isNotEmpty()) item { SectionTitle("Titres") }
             itemsIndexed(lib.songs, key = { _, s -> "s-" + s.id }) { i, s ->
                 TrackRow(s.title, "Titre · ${s.artist}", ctx.api.coverUrl(s.albumId, 150), s.quality, song = { s.toQueueTrack() }) {
-                    ctx.play(lib.songs.map { it.toQueueTrack() }, i, mixable = true)
+                    ctx.play(lib.songs.map { it.toQueueTrack() }, i)
                 }
             }
         }

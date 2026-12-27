@@ -52,7 +52,7 @@ object DjMix {
         ctx.toast.value = when {
             !v -> "Mix DJ désactivé"
             MaState.activePlayer != null -> "Mix DJ activé (sur le téléphone seulement, pas sur l'enceinte)"
-            else -> "Mix DJ activé : les titres s'enchaînent en rythme, les albums restent intacts"
+            else -> "Mix DJ activé : dans les playlists seulement, les albums restent intacts"
         }
     }
 }

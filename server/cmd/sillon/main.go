@@ -62,6 +62,7 @@ func main() {
 	// DJ mix: transitions and mixed songs, at most 4 GB, made again when needed
 	if a.Mix = mix.New(cfg.DJScript, cfg.MusicDir, filepath.Join(cfg.CacheDir, "mix"), 4<<30); a.Mix != nil {
 		a.Mix.ModelDir = filepath.Join(cfg.DataDir, "dj")
+		a.Mix.Keep(a.Mix.ModelDir)
 		go a.Mix.KeepModel()
 		go func() {
 			for {

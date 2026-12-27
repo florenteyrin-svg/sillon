@@ -24,7 +24,7 @@ data class QueueTrack(
     val duration: Int = 0,
     val quality: String = "",
     val animatedCover: Boolean = false,
-    val mixable: Boolean = false, // played from a playlist or all songs: the DJ mix may join it to the next
+    val mixable: Boolean = false, // played from a playlist: the DJ mix may join it to the next
     val artistId: String = "",
     val spec: String = "", // "FLAC · 24 BIT · 96 KHZ": shown by the retro players
     val size: Long = 0, // bytes of the file on the server
@@ -85,6 +85,7 @@ object Extras {
     const val SIZE = "sillon.size"
     const val DJ_PREV = "sillon.djPrev" // DJ mix: the song whose transition opens this file
     const val DJ_NEXT = "sillon.djNext" // DJ mix: the song this file ends into
+    const val DJ_CUT = "sillon.djCut" // DJ mix: where the song is left (µs in the file)
     const val DJ_LEAD = "sillon.djLead"
     const val DJ_SHIFT = "sillon.djShift"
 }

@@ -62,7 +62,7 @@ class PlaybackService : MediaLibraryService() {
         api = app.api
         store = QueueStore(this)
 
-        val renderers = DefaultRenderersFactory(this)
+        val renderers = CutRenderers(this)
             // FFmpeg decoders for ALAC, APE, WavPack... when the phone has none
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         // A longer reserve than the player's default (about 50 s): two minutes ahead, within 64 MB of memory
@@ -73,7 +73,7 @@ class PlaybackService : MediaLibraryService() {
         player = ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
             // DefaultDataSource: the server through OkHttp (library songs kept in the 2 GB cache), and the files kept on the phone
-            .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, StreamCache.httpFactory(this, api.http))))
+            .setMediaSourceFactory(CutFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, StreamCache.httpFactory(this, api.http)))))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -678,7 +678,7 @@ class PlaybackService : MediaLibraryService() {
         // Kept for the car without network (same key as the app's screens)
         parentId.startsWith("pl:") -> playable(parentId, api.playlist(parentId.removePrefix("pl:")).also {
             cache.write("playlist-${it.id}", app.sillon.data.Playlist.serializer(), it)
-        }.entry.map { it.toQueueTrack() })
+        }.entry.map { it.toQueueTrack(true) })
         parentId.startsWith("al:") -> api.album(parentId.removePrefix("al:")).song.let { songs ->
             playable(parentId, songs.map { it.toQueueTrack() }, songs.map { it.track })
         }
@@ -710,7 +710,6 @@ class PlaybackService : MediaLibraryService() {
         val cur = player.currentMediaItem ?: return false
         if (cur.mediaId.startsWith(CATALOG_PREFIX)) return false
         val e = cur.mediaMetadata.extras
-        val mixable = e?.getBoolean(Extras.MIXABLE) ?: false
         val songs = kotlinx.coroutines.withContext(Dispatchers.IO) {
             if (kind == "album") {
                 val albumId = e?.getString(Extras.ALBUM_ID).orEmpty()
@@ -723,7 +722,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }.filter { it.id != cur.mediaId }
         if (songs.isEmpty()) return false
-        player.addMediaItems(player.currentMediaItemIndex + 1, songs.map { it.toQueueTrack(mixable).toMediaItem(api) })
+        player.addMediaItems(player.currentMediaItemIndex + 1, songs.map { it.toQueueTrack().toMediaItem(api) })
         return true
     }
 
@@ -735,8 +734,8 @@ class PlaybackService : MediaLibraryService() {
         val count = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         val ended = player.playbackState == Player.STATE_ENDED
-        val mixable = !track.isCatalog && player.currentMediaItem?.mediaMetadata?.extras?.getBoolean(Extras.MIXABLE) == true
-        val item = track.copy(mixable = mixable).toMediaItem(api)
+        // Mixed only when it was picked in a playlist
+        val item = track.copy(mixable = track.mixable && !track.isCatalog).toMediaItem(api)
         known[track.id] = track
         if (count == 0) {
             player.setMediaItem(item)

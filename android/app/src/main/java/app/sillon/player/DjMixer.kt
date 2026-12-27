@@ -25,11 +25,11 @@ object MixProgress {
 
 /**
  * The DJ mix on the phone. The server makes each transition, then gives every song of the mix as ONE file: the
- * transition that brings it in, then the song up to where the next transition starts. The player only goes from
- * one file to the next, so there is nothing to cut or to hurry when the music changes.
+ * transition that brings it in, then the song. Where the next transition starts, the song playing is left (see
+ * Cut.kt): this can be decided, changed or taken back while it plays, and nothing is heard of it.
  *
- * A song of the queue is replaced by such a file only once the server has it ready, and never while it plays,
- * except at a moment when the sound is interrupted anyway (paused, or moved by the person).
+ * A song of the queue is replaced by such a file only once the server has it ready, and never while it plays.
+ * Only songs played from a playlist are mixed.
  * Whatever goes wrong, the plain song is what plays.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -52,14 +52,10 @@ class DjMixer(
 
     private fun key(a: String, b: String) = "$a>$b"
 
-    /** The songs of an album played in its order are never mixed: it is made to be heard as it is. */
-    private fun canMix(a: MediaItem, b: MediaItem): Boolean {
-        if (a.mediaId == b.mediaId || listOf(a, b).any { it.mediaId.startsWith(CATALOG_PREFIX) || it.isTransition }) return false
-        val sameAlbum = album(a).isNotEmpty() && album(a) == album(b)
-        return !sameAlbum || player.shuffleModeEnabled || (mixable(a) && mixable(b))
-    }
+    /** Only from a playlist: albums, artists, searches and songs added to the queue from elsewhere are heard as they are. */
+    private fun canMix(a: MediaItem, b: MediaItem): Boolean =
+        a.mediaId != b.mediaId && listOf(a, b).none { it.mediaId.startsWith(CATALOG_PREFIX) || it.isTransition } && mixable(a) && mixable(b)
 
-    private fun album(i: MediaItem) = i.mediaMetadata.extras?.getString(Extras.ALBUM_ID).orEmpty()
     private fun mixable(i: MediaItem) = i.mediaMetadata.extras?.getBoolean(Extras.MIXABLE) == true
 
     private fun after(i: Int): Int = player.currentTimeline.getNextWindowIndex(i, player.repeatMode.takeIf { it != Player.REPEAT_MODE_ONE } ?: Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
@@ -92,12 +88,9 @@ class DjMixer(
         return when {
             a.djNext == b.mediaId -> say("Prêt", 100, true)
             listOf(a, b).any { it.mediaId.startsWith(CATALOG_PREFIX) } -> say("Pas de mix : titre pas téléchargé")
-            !canMix(a, b) -> say("Pas de mix : album dans l'ordre")
-            failed(k) || failed("${a.djPrev}/${a.mediaId}/${b.mediaId}") || failed("${a.mediaId}/${b.mediaId}/") -> say("Pas de mix pour ces deux titres")
-            // The song playing keeps its file until the sound stops for an instant
-            k in ways && first && !beforeEnd(a, b.mediaId, player.currentPosition) -> say("Trop tard pour ce titre, il finira normalement")
-            k in ways && first && "${a.djPrev}/${a.mediaId}/${b.mediaId}" in ready && "${a.mediaId}/${b.mediaId}/" in ready ->
-                say("Prêt : mets pause puis lecture pour l'avoir sur ce titre", 100)
+            !canMix(a, b) -> say("Pas de mix : pas lancé depuis une playlist")
+            failed(k) || failed("${a.mediaId}/${b.mediaId}") -> say("Pas de mix pour ces deux titres")
+            k in ways && first && !inTime(a, b.mediaId) -> say("Trop tard pour ce titre, il finira normalement")
             k in ways -> say("Presque prêt", 99)
             at?.stage == "work" -> say("${at.progress} %", at.progress)
             at?.stage == "model" -> say("Le serveur récupère de quoi séparer les voix")
@@ -111,23 +104,12 @@ class DjMixer(
         val cur = player.currentMediaItemIndex
         val on = wanted() && player.repeatMode != Player.REPEAT_MODE_ONE
 
-        // The song playing: it may end into a song that is no longer the next one (queue changed, mix turned off)
+        // The song playing: it may be left for a song that is no longer the next one (queue changed, mix turned off)
         val playing = player.getMediaItemAt(cur)
         val n = after(cur)
-        val nextId = if (n == C.INDEX_UNSET) "" else player.getMediaItemAt(n).mediaId
-        if (playing.djNext.isNotEmpty() && (playing.djNext != nextId || !on)) {
-            val b = if (n == C.INDEX_UNSET) null else player.getMediaItemAt(n)
-            val left = player.duration.takeIf { it > 0 }?.minus(player.currentPosition) ?: 0L
-            if (on && b != null && canMix(playing, b)) {
-                // Changed once only: when the way to the new next song is ready, or at the last moment without it
-                askWay(playing.mediaId, b.mediaId)
-                if (ends(playing, playing.djPrev, b) && beforeEnd(playing, b.mediaId, player.currentPosition)) {
-                    replacePlaying(playing.djPrev, b.mediaId)
-                    return
-                }
-                if (left > 8_000 && !failed(key(playing.mediaId, b.mediaId))) return
-            }
-            replacePlaying(playing.djPrev, "")
+        val b = if (n == C.INDEX_UNSET) null else player.getMediaItemAt(n)
+        if (playing.djNext.isNotEmpty() && (playing.djNext != b?.mediaId || !on || !canMix(playing, b))) {
+            leave(cur, playing, null)
             return
         }
         if (!on) { undo(cur); return }
@@ -141,15 +123,9 @@ class DjMixer(
             if (canMix(a, b)) askWay(a.mediaId, b.mediaId)
         }
 
-        // The song playing, ready to end into the next one, taken in when the sound is stopped or has only just started
-        if (n != C.INDEX_UNSET && playing.djNext.isEmpty()) {
-            val b = player.getMediaItemAt(n)
-            if (canMix(playing, b) && ends(playing, playing.djPrev, b) &&
-                (!player.isPlaying || playing.djPrev.isEmpty() && player.currentPosition < 1200) && beforeEnd(playing, b.mediaId, player.currentPosition)) {
-                replacePlaying(playing.djPrev, b.mediaId)
-                return
-            }
-        }
+        // The song playing: left for the next one as soon as the way there is ready, while it plays
+        if (b != null && playing.djNext.isEmpty() && canMix(playing, b) && prepared(b.mediaId, playing.mediaId) && inTime(playing, b.mediaId))
+            leave(cur, playing, b.mediaId)
 
         // The songs to come
         val left = player.duration.takeIf { it > 0 }?.minus(player.currentPosition) ?: Long.MAX_VALUE
@@ -162,32 +138,46 @@ class DjMixer(
             if (k == 1 && player.isPlaying && left < 5_000 && prev == item.djPrev) continue
             val follow = chain.getOrNull(k + 1)?.let { player.getMediaItemAt(it) }
             var next = ""
-            if (follow != null && canMix(item, follow) && ways.containsKey(key(item.mediaId, follow.mediaId)) &&
-                ends(item, prev, follow)) next = follow.mediaId
-            // The song before already ends into this one: it must open with the transition (made at the same time)
-            if (prev != item.djPrev || next != item.djNext) {
-                if (prev.isNotEmpty() && next.isEmpty() && !prepared(item.mediaId, prev, "") && item.djPrev.isEmpty()) continue
-                put(chain[k], build(item, prev, next))
-                return // one change at a time: the queue is read again at the next tick
-            }
+            if (follow != null && canMix(item, follow) && prepared(follow.mediaId, item.mediaId)) next = follow.mediaId
+            if (prev != item.djPrev) put(chain[k], build(item, prev, next))
+            else if (next != item.djNext) leave(chain[k], item, next.ifEmpty { null })
         }
     }
 
-    /** The person moved in the song, or to another one: the sound stops for an instant, the right moment to change its file. */
+    /** The person moved in the song, or to another one. */
     fun moved() {
         val item = player.currentMediaItem ?: return
-        val pos = player.currentPosition
         // Going to a song, or back to its start: the song itself is wanted, not the transition from the one before
-        if (item.djPrev.isNotEmpty() && pos < item.djLead) {
-            val next = item.djNext.takeIf { it.isNotEmpty() && prepared(item.mediaId, "", it) }.orEmpty()
-            replacePlaying("", next)
-            return
+        if (item.djPrev.isNotEmpty() && player.currentPosition < item.djLead) {
+            val next = item.djNext
+            put(player.currentMediaItemIndex, build(item, "", next), 0)
         }
-        if (!wanted() || item.djNext.isNotEmpty()) return
-        val n = after(player.currentMediaItemIndex)
-        if (n == C.INDEX_UNSET) return
-        val b = player.getMediaItemAt(n)
-        if (canMix(item, b) && ends(item, item.djPrev, b) && beforeEnd(item, b.mediaId, pos)) replacePlaying(item.djPrev, b.mediaId)
+    }
+
+    /** A song is left for [next], or goes on to its own end (null). Playing or not, its sound is not touched. */
+    private fun leave(i: Int, item: MediaItem, next: String?) {
+        val playing = i == player.currentMediaItemIndex
+        val late = playing && item.djCut > 0 && player.currentPosition > item.djCut / 1000 - LATE
+        val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY)
+        end(extras, item.mediaId, item.djPrev, next.orEmpty())
+        val fresh = item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+        changing = true
+        try {
+            player.replaceMediaItem(i, fresh)
+            // Its last second is already on its way to the loudspeaker: taken again from here
+            if (late) player.seekTo(player.currentPosition)
+        } finally { changing = false }
+    }
+
+    private fun end(extras: Bundle, id: String, prev: String, next: String) {
+        extras.putString(Extras.DJ_NEXT, next)
+        extras.putLong(Extras.DJ_CUT, if (next.isEmpty()) 0L else cutOf(id, prev, next))
+    }
+
+    /** Where the file of a song is left for [next], in µs of this file; 0 when it is not known. */
+    private fun cutOf(id: String, prev: String, next: String): Long {
+        val out = ways[key(id, next)] ?: return 0L
+        return Math.round((out.aOut - (ways[key(prev, id)]?.shift ?: 0.0)) * 1e6)
     }
 
     /** The file of a mix cannot be played: the plain song at the same moment, at once. True when that was it. */
@@ -197,16 +187,16 @@ class DjMixer(
         val now = System.currentTimeMillis()
         if (item.djNext.isNotEmpty()) none[key(item.mediaId, item.djNext)] = now
         ready.clear()
-        replacePlaying("", "")
+        put(player.currentMediaItemIndex, build(item, "", ""), (player.currentPosition + item.djShift).coerceAtLeast(0))
         player.prepare()
         player.play()
         return true
     }
 
-    /** Is the moment [pos] of the file playing still before the point where the song leaves for [next]? */
-    private fun beforeEnd(item: MediaItem, next: String, pos: Long): Boolean {
-        val way = ways[key(item.mediaId, next)] ?: return false
-        return pos + item.djShift < way.aOut * 1000 - 1500
+    /** Can the song playing still be left for [next]? The last seconds before the place are already on their way out. */
+    private fun inTime(item: MediaItem, next: String): Boolean {
+        val cut = cutOf(item.mediaId, item.djPrev, next)
+        return cut > 0 && player.currentPosition < cut / 1000 - LATE
     }
 
     private fun askWay(a: String, b: String) {
@@ -218,24 +208,17 @@ class DjMixer(
         }
     }
 
-    /** Is this file ready on the server? Asks for it when it is not. */
-    private fun prepared(id: String, prev: String, next: String): Boolean {
-        if (prev.isNotEmpty() && key(prev, id) !in ways || next.isNotEmpty() && key(id, next) !in ways) return false
-        if (prev.isEmpty() && next.isEmpty()) return true
-        val k = "$prev/$id/$next"
+    /** Is the file of a song that opens with the transition from [prev] ready on the server? Asks for it when it is not. */
+    private fun prepared(id: String, prev: String): Boolean {
+        if (key(prev, id) !in ways) return false
+        val k = "$prev/$id"
         if (k in ready) return true
         if (failed(k)) return false
         ask(k) {
-            val s = api.mixPrepare(id, prev, next)
+            val s = api.mixPrepare(id, prev, "")
             withContext(Dispatchers.Main) { if (s == "done") ready += k else if (s != "preparing") none[k] = System.currentTimeMillis() }
         }
         return false
-    }
-
-    /** Can [a] end into [b]? Its own file and an opening for [b] must both be there: one without the other would be a jump. */
-    private fun ends(a: MediaItem, prev: String, b: MediaItem): Boolean {
-        val own = prepared(a.mediaId, prev, b.mediaId)
-        return prepared(b.mediaId, a.mediaId, "") && own
     }
 
     private fun failed(k: String) = System.currentTimeMillis() - (none[k] ?: 0) < 10 * 60_000
@@ -256,29 +239,20 @@ class DjMixer(
         val plain = item.toQueueTrack().toMediaItem(api)
         if (prev.isEmpty() && next.isEmpty()) return plain
         val lead = ways[key(prev, item.mediaId)]
-        val out = ways[key(item.mediaId, next)]
         val extras = Bundle(plain.mediaMetadata.extras ?: Bundle.EMPTY).apply {
             putString(Extras.DJ_PREV, prev)
-            putString(Extras.DJ_NEXT, next)
             putLong(Extras.DJ_LEAD, ((lead?.length ?: 0.0) * 1000).toLong())
-            putLong(Extras.DJ_SHIFT, lead?.let { ((it.bIn - it.length) * 1000).toLong() } ?: 0L)
+            putLong(Extras.DJ_SHIFT, ((lead?.shift ?: 0.0) * 1000).toLong())
         }
-        val stamp = listOf(lead?.bIn, lead?.length, out?.aOut).joinToString("_")
-        return plain.buildUpon().setUri(api.mixSegmentUrl(item.mediaId, prev, next, stamp))
-            .setMediaMetadata(plain.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+        end(extras, item.mediaId, prev, next)
+        val b = plain.buildUpon().setMediaMetadata(plain.mediaMetadata.buildUpon().setExtras(extras).build())
+        if (prev.isNotEmpty()) b.setUri(api.mixSegmentUrl(item.mediaId, prev, "", "${lead?.bIn}_${lead?.length}"))
+        return b.build()
     }
 
-    /** The song playing, from another file, at the same moment of the song. */
-    private fun replacePlaying(prev: String, next: String) {
-        val i = player.currentMediaItemIndex
-        val item = player.getMediaItemAt(i)
-        val fresh = build(item, prev, next)
-        val at = when {
-            fresh.djPrev == item.djPrev -> player.currentPosition
-            else -> (player.currentPosition + item.djShift - fresh.djShift).coerceAtLeast(0)
-        }
-        if (item.djPrev.isNotEmpty() && prev.isEmpty() && player.currentPosition < item.djLead) put(i, fresh, 0) else put(i, fresh, at)
-    }
+    /** Added to a moment of the file that opens with this transition, gives the moment of the song (s). Its length in whole
+     *  samples: the server adds a few millionths to tell a mix made again from the one before. */
+    private val MixTransition.shift: Double get() = bIn - Math.floor(length * 44100) / 44100
 
     /** Changes the file of a song, keeping the playing order (the player alone would shuffle it again). */
     private fun put(i: Int, item: MediaItem, position: Long? = null) {
@@ -316,10 +290,18 @@ class DjMixer(
             if (k != cur && (item.djPrev.isNotEmpty() || item.djNext.isNotEmpty())) { put(k, item.toQueueTrack().toMediaItem(api)); return }
         }
     }
+
+    private companion object {
+        /** What the player has already taken to play (ms), with some room. */
+        const val LATE = 3000L
+    }
 }
 
 val MediaItem.djPrev: String get() = mediaMetadata.extras?.getString(Extras.DJ_PREV).orEmpty()
 val MediaItem.djNext: String get() = mediaMetadata.extras?.getString(Extras.DJ_NEXT).orEmpty()
+
+/** Where the song is left for the next one, in µs of the file; 0: at its own end. */
+val MediaItem.djCut: Long get() = mediaMetadata.extras?.getLong(Extras.DJ_CUT) ?: 0L
 
 /** How long the transition at the start of the file lasts (ms). */
 val MediaItem.djLead: Long get() = mediaMetadata.extras?.getLong(Extras.DJ_LEAD) ?: 0L

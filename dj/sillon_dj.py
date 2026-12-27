@@ -466,13 +466,69 @@ def kept(x):
     return np.load(p).astype(np.float32)
 
 
+STORED = 1   # to change when a separation would come out different
+
+
+def store(path, y):
+    """Drums, bass and voice in one file of six channels (the other instruments are what is left of the song).
+    Middle and sides, 13 bits: half the size, and what is lost, 78 dB down, goes to the other instruments: the sum stays exact."""
+    z = y[[DRUMS, BASS, VOICE]]
+    gain = max(1.0, float(np.abs(z).max()) * 1.001)
+    z = np.stack([z[:, 0] + z[:, 1], z[:, 0] - z[:, 1]], axis=1).reshape(6, -1).T / (2 * gain)
+    z = (np.clip(np.round(z * 4096), -4096, 4095) * 8).astype("<i2")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "s16le", "-ar", str(SR), "-ac", "6", "-i", "pipe:0", "-c:a", "flac",
+                        "-compression_level", "8", "-metadata", f"comment=sillon {STORED} {y.shape[2]} {gain:.6f}", "-f", "flac", tmp],
+                       input=z.tobytes(), check=True, capture_output=True)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def stored(path, x):
+    """What store() kept of this very excerpt, or None."""
+    if not os.path.exists(path):
+        return None
+    try:
+        tag = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=comment", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, check=True).stdout.split()
+        if tag[:3] != ["sillon", str(STORED), str(x.shape[1])]:
+            return None
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-f", "f32le", "pipe:1"], capture_output=True, check=True).stdout
+        z = np.frombuffer(raw, np.float32).reshape(-1, 6).T.reshape(3, 2, -1) * float(tag[3])
+        z = np.stack([z[:, 0] + z[:, 1], z[:, 0] - z[:, 1]], axis=1)
+        if z.shape[2] != x.shape[1]:
+            return None
+        y = np.empty((4, *x.shape), np.float32)
+        y[[DRUMS, BASS, VOICE]] = z
+        y[OTHER] = x - z.sum(axis=0)
+        os.utime(path)
+        return y
+    except (OSError, ValueError, IndexError, subprocess.CalledProcessError):
+        return None   # damaged: made again
+
+
 class Parts:
     """The four parts of an excerpt, and the moments when somebody sings."""
 
-    def __init__(self, x, start, length, begin=0, end=0):
+    def __init__(self, x, start, length, begin=0, end=0, path=""):
         self.start = max(0, int(start * SR))
         x = x[:, self.start: self.start + int(length * SR)]
-        self.stems = kept(x) if os.environ.get("SILLON_DJ_KEEP") else separate(x, begin, end)
+        self.known = True
+        self.stems = stored(path, x) if path else None
+        if self.stems is None:
+            self.known = False
+            self.stems = kept(x) if os.environ.get("SILLON_DJ_KEEP") else separate(x, begin, end)
+            if path:
+                try:
+                    store(path, self.stems)
+                except (OSError, subprocess.CalledProcessError) as e:   # disk full...: the mix is made all the same
+                    print("not kept:", e, file=sys.stderr)
+        tell(end)
         self.lines = [(a + self.start / SR, b + self.start / SR) for a, b in sung(self.stems[VOICE], x)]
 
     def cut(self, which, i, j):
@@ -620,7 +676,10 @@ def render(a_path, b_path, wd):
     try:
         t0 = time.time()
         end = a.shape[1] / SR
-        pa, pb = Parts(a, end - SPLIT_A, SPLIT_A, 12, 48), Parts(b, b_first, SPLIT_B, 48, 78)
+        keep = os.environ.get
+        pa = Parts(a, end - SPLIT_A, SPLIT_A, 12, 48, keep("SILLON_DJ_END", ""))
+        pb = Parts(b, b_first, SPLIT_B, 48, 78, keep("SILLON_DJ_START", ""))
+        info["known"] = [pa.known, pb.known]
         info["voices"] = "apart"
         info["split_s"] = round(time.time() - t0, 1)
     except (Exception, SystemExit) as e:  # no Demucs here, or not enough memory: the mix without it

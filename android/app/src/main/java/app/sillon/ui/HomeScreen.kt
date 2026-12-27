@@ -137,7 +137,7 @@ fun HomeScreen() {
                 SectionTitle("Les plus écoutés", "Tout voir") { ctx.openPlaylist(app.sillon.data.MOST_PLAYED_ID) }
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(topSongs.take(20)) { i, s ->
-                        AlbumTile(s.title, s.artist, api.coverUrl(s.albumId, 300), s.quality, width = 132.dp, song = { s.toQueueTrack() }) {
+                        AlbumTile(s.title, s.artist, api.coverUrl(s.albumId, 300), s.quality, width = 132.dp, song = { s.toQueueTrack(true) }) {
                             ctx.play(topSongs.map { it.toQueueTrack() }, i, mixable = true)
                         }
                     }

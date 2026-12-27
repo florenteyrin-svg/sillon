@@ -193,13 +193,13 @@ fun SongsScreen() {
         item {
             BackBar(); ScreenTitle("Titres")
             PlayButtons(
-                onPlay = { ctx.play(songs.map { it.toQueueTrack() }, mixable = true) },
+                onPlay = { ctx.play(songs.map { it.toQueueTrack() }) },
                 onShuffle = { ctx.scope.launchShuffleAll(ctx) },
             )
         }
         itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
             TrackRow(s.title, "${s.artist} · ${s.album}", ctx.api.coverUrl(s.albumId, 150), s.quality, song = { s.toQueueTrack() }) {
-                ctx.play(songs.map { it.toQueueTrack() }, i, mixable = true)
+                ctx.play(songs.map { it.toQueueTrack() }, i)
             }
         }
     }
@@ -208,7 +208,7 @@ fun SongsScreen() {
 /** Shuffle the whole library: a random selection from the server, so it starts at once. */
 private fun CoroutineScope.launchShuffleAll(ctx: AppContext) {
     launch {
-        runCatching { ctx.api.randomSongs(300) }.onSuccess { ctx.play(it.map { s -> s.toQueueTrack() }, mixable = true) }
+        runCatching { ctx.api.randomSongs(300) }.onSuccess { ctx.play(it.map { s -> s.toQueueTrack() }) }
             .onFailure { ctx.toast.value = it.message }
     }
 }
@@ -293,7 +293,7 @@ fun StarredScreen() {
         val list = songs.orEmpty()
         if (list.isEmpty()) item { Message("Pas encore de favoris") }
         itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
-            TrackRow(s.title, s.artist, ctx.api.coverUrl(s.albumId, 150), s.quality, song = { s.toQueueTrack() }) { ctx.play(list.map { it.toQueueTrack() }, i, mixable = true) }
+            TrackRow(s.title, s.artist, ctx.api.coverUrl(s.albumId, 150), s.quality, song = { s.toQueueTrack(true) }) { ctx.play(list.map { it.toQueueTrack() }, i, mixable = true) }
         }
     }
 }
@@ -421,7 +421,7 @@ fun PlaylistScreen(id: String) {
                 onShuffle = { ctx.play(p.entry.map { it.toQueueTrack() }, shuffle = true, mixable = true) })
         }
         itemsIndexed(p.entry, key = { i, s -> "$i-${s.id}" }) { i, s ->
-            TrackRow(s.title, s.artist, ctx.api.coverUrl(s.albumId, 150), s.quality, onPhone = app.sillon.data.Offline.has(s.id), song = { s.toQueueTrack() }) { ctx.play(p.entry.map { it.toQueueTrack() }, i, mixable = true) }
+            TrackRow(s.title, s.artist, ctx.api.coverUrl(s.albumId, 150), s.quality, onPhone = app.sillon.data.Offline.has(s.id), song = { s.toQueueTrack(true) }) { ctx.play(p.entry.map { it.toQueueTrack() }, i, mixable = true) }
         }
     }
 }

@@ -77,6 +77,53 @@ func TestTransitionFails(t *testing.T) {
 	}
 }
 
+// What took long to make is kept away from the cache, found again, and never leaves because it is old.
+func TestKeep(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	os.Mkdir(bin, 0o755)
+	os.WriteFile(filepath.Join(bin, "python3"), []byte("#!/bin/sh\necho \"$SILLON_DJ_END $SILLON_DJ_START\" >> "+dir+"/runs\necho sound > \"$5\"\necho '{\"aOut\":10,\"bIn\":5,\"length\":8}'\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	cache, data := filepath.Join(dir, "cache"), filepath.Join(dir, "data")
+	os.Mkdir(cache, 0o755)
+	mixer := func() *Mixer {
+		return &Mixer{Script: "x", MusicDir: dir, Dir: cache, MaxBytes: 1, jobs: map[string]*job{}, work: make(chan struct{}, 1), glue: make(chan struct{}, 1)}
+	}
+	a, b, c := Song{Path: "a", Size: 1}, Song{Path: "b", Size: 2}, Song{Path: "c", Size: 3}
+	made := func(m *Mixer, x, y Song) {
+		t.Helper()
+		_, err := m.Transition(x, y)
+		for end := time.Now().Add(10 * time.Second); errors.Is(err, ErrPreparing) && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			_, err = m.Transition(x, y)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	made(mixer(), a, b) // before: in the cache
+	m := mixer()
+	m.Keep(data)
+	made(m, a, b)
+	made(m, b, c)
+	long := time.Now().AddDate(-3, 0, 0)
+	files, _ := filepath.Glob(filepath.Join(data, "mix", "*"))
+	for _, f := range files {
+		os.Chtimes(f, long, long)
+	}
+	m.Trim()
+	made(m, a, b)
+	made(m, b, c)
+	runs, _ := os.ReadFile(filepath.Join(dir, "runs"))
+	lines := strings.Split(strings.TrimRight(string(runs), "\n"), "\n")
+	if len(files) != 4 || len(lines) != 2 {
+		t.Fatalf("%d files, runs: %q", len(files), lines)
+	}
+	b.Path = "moved/b"
+	if want := m.voicesOf(b, "end") + " " + m.voicesOf(c, "start"); lines[1] != want || !strings.HasPrefix(want, data) {
+		t.Errorf("voices kept in %q, want %q", lines[1], want)
+	}
+}
+
 // A transition nobody wants any more when its turn comes is not made, and can be asked for again.
 func TestForgotten(t *testing.T) {
 	m := &Mixer{jobs: map[string]*job{}}

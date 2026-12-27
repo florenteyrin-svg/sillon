@@ -32,6 +32,7 @@ type Mixer struct {
 	MusicDir string
 	Dir      string
 	MaxBytes int64
+	KeepDir  string // where what took long to make stays: transitions, and each song taken apart (empty: transitions in Dir)
 	ModelDir string // where the model that takes voices apart is kept (see model.go); empty: simpler mixes
 
 	mu     sync.Mutex
@@ -103,6 +104,43 @@ func name(prefix string, parts ...any) string {
 
 func (m *Mixer) file(n string) string { return filepath.Join(m.Dir, n) }
 
+// way is a file of a transition.
+func (m *Mixer) way(n string) string {
+	if m.KeepDir == "" {
+		return m.file(n)
+	}
+	return filepath.Join(m.KeepDir, "mix", n)
+}
+
+// Keep says where to keep things for good. The transitions made before are moved there.
+func (m *Mixer) Keep(dir string) {
+	if err := os.MkdirAll(filepath.Join(dir, "mix"), 0o755); err != nil {
+		log.Printf("mix: nothing kept: %v", err)
+		return
+	}
+	m.KeepDir = dir
+	old, _ := filepath.Glob(m.file("mx-*"))
+	for _, p := range old {
+		if strings.HasSuffix(p, ".tmp") {
+			continue
+		}
+		to := m.way(filepath.Base(p))
+		if os.Rename(p, to) != nil { // another disk
+			if b, err := os.ReadFile(p); err == nil && write(to, b) == nil {
+				os.Remove(p)
+			}
+		}
+	}
+}
+
+// voicesOf is where a song taken apart is kept: its start and its end, once and for all.
+func (m *Mixer) voicesOf(s Song, end string) string {
+	if m.KeepDir == "" {
+		return ""
+	}
+	return (&Songs{Dir: filepath.Join(m.KeepDir, "voices")}).file(s, "-"+end+".flac")
+}
+
 // start runs do once per name, in the background, one at a time. A failure is remembered for ten minutes.
 func (m *Mixer) start(n string, turn chan struct{}, do func() error) *job {
 	m.mu.Lock()
@@ -154,7 +192,7 @@ func (m *Mixer) start(n string, turn chan struct{}, do func() error) *job {
 func touch(p string) { now := time.Now(); os.Chtimes(p, now, now) }
 
 func (m *Mixer) saved(key string) *Transition {
-	b, err := os.ReadFile(m.file(key + ".json"))
+	b, err := os.ReadFile(m.way(key + ".json"))
 	if err != nil {
 		return nil
 	}
@@ -162,12 +200,12 @@ func (m *Mixer) saved(key string) *Transition {
 	if json.Unmarshal(b, t) != nil || t.Length <= 0 {
 		return nil
 	}
-	if _, err := os.Stat(m.file(key + ".flac")); err != nil {
+	if _, err := os.Stat(m.way(key + ".flac")); err != nil {
 		return nil
 	}
 	t.Key = key
-	touch(m.file(key + ".flac"))
-	touch(m.file(key + ".json"))
+	touch(m.way(key + ".flac"))
+	touch(m.way(key + ".json"))
 	return t
 }
 
@@ -285,9 +323,9 @@ func (m *Mixer) render(key string, a, b Song) error {
 	if m.saved(key) != nil {
 		return nil
 	}
-	tmp := m.file(key + ".tmp")
+	tmp := m.way(key + ".tmp")
 	defer os.Remove(tmp)
-	out, err := run(10*time.Minute, []string{"SILLON_DJ_MODEL=" + m.model()}, func(p int) { m.advance(key, p) }, "python3", m.Script, "render", m.full(a), m.full(b), tmp)
+	out, err := run(10*time.Minute, []string{"SILLON_DJ_MODEL=" + m.model(), "SILLON_DJ_END=" + m.voicesOf(a, "end"), "SILLON_DJ_START=" + m.voicesOf(b, "start")}, func(p int) { m.advance(key, p) }, "python3", m.Script, "render", m.full(a), m.full(b), tmp)
 	if err != nil {
 		return fmt.Errorf("%s > %s: %w", filepath.Base(a.Path), filepath.Base(b.Path), err)
 	}
@@ -295,11 +333,11 @@ func (m *Mixer) render(key string, a, b Song) error {
 	if err := json.Unmarshal(out, t); err != nil || t.Length <= 0 {
 		return fmt.Errorf("%s > %s: bad answer %q", filepath.Base(a.Path), filepath.Base(b.Path), out)
 	}
-	if err := os.Rename(tmp, m.file(key+".flac")); err != nil {
+	if err := os.Rename(tmp, m.way(key+".flac")); err != nil {
 		return err
 	}
 	log.Printf("mix: %s > %s: %s, %.0f > %.0f BPM, voices %s, %.0f s of work", filepath.Base(a.Path), filepath.Base(b.Path), t.Style, t.BPMFrom, t.BPMTo, t.Voices, t.Seconds)
-	return os.WriteFile(m.file(key+".json"), bytes.TrimSpace(out), 0o644)
+	return os.WriteFile(m.way(key+".json"), bytes.TrimSpace(out), 0o644)
 }
 
 // Segment gives a song of the mix as one file: the transition that brings it in (from prev), then the song up to
@@ -338,7 +376,7 @@ func (m *Mixer) join(p string, s Song, prevKey string, start, end float64, cut b
 	}
 	args := []string{"-v", "error", "-nostdin", "-y"}
 	if prevKey != "" {
-		args = append(args, "-i", m.file(prevKey+".flac"))
+		args = append(args, "-i", m.way(prevKey+".flac"))
 	}
 	args = append(args, "-ss", fmt.Sprintf("%.6f", start))
 	if cut {
@@ -360,9 +398,20 @@ func (m *Mixer) join(p string, s Song, prevKey string, start, end float64, cut b
 	return os.Rename(tmp, p)
 }
 
-// Trim keeps the folder under its limit, the files used the longest ago leaving first. Files of other versions leave too.
+// Trim keeps the folders under their limits, the files used the longest ago leaving first.
 func (m *Mixer) Trim() {
-	entries, err := os.ReadDir(m.Dir)
+	trim(m.Dir, m.MaxBytes, 60*24*time.Hour)
+	if m.KeepDir != "" {
+		// No limit of age. Past the size, the transitions heard the longest ago leave: with their songs already taken
+		// apart (these never leave), they are quickly made again.
+		trim(filepath.Join(m.KeepDir, "mix"), keptBytes, 100*365*24*time.Hour)
+	}
+}
+
+const keptBytes = 20 << 30
+
+func trim(dir string, maxBytes int64, maxAge time.Duration) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
@@ -378,9 +427,9 @@ func (m *Mixer) Trim() {
 		if err != nil || e.IsDir() {
 			continue
 		}
-		p := m.file(e.Name())
+		p := filepath.Join(dir, e.Name())
 		age := time.Since(info.ModTime())
-		if strings.HasSuffix(p, ".tmp") && age > time.Hour || strings.HasPrefix(e.Name(), "seg-") && age > 3*24*time.Hour || age > 60*24*time.Hour {
+		if strings.HasSuffix(p, ".tmp") && age > time.Hour || strings.HasPrefix(e.Name(), "seg-") && age > 3*24*time.Hour || age > maxAge {
 			os.Remove(p)
 			continue
 		}
@@ -389,7 +438,7 @@ func (m *Mixer) Trim() {
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].at.Before(items[j].at) })
 	for _, it := range items {
-		if total <= m.MaxBytes || time.Since(it.at) < time.Hour {
+		if total <= maxBytes || time.Since(it.at) < time.Hour {
 			break
 		}
 		if os.Remove(it.path) == nil {

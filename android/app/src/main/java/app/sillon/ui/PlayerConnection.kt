@@ -9,6 +9,7 @@ import androidx.media3.session.SessionToken
 import app.sillon.data.SillonApi
 import app.sillon.player.PlaybackService
 import app.sillon.player.QueueTrack
+import app.sillon.player.djCut
 import app.sillon.player.djLead
 import app.sillon.player.djShift
 import app.sillon.player.toMediaItem
@@ -273,7 +274,9 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
             isPlaying = c.isPlaying,
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
             positionMs = c.currentPosition.coerceAtLeast(0),
-            durationMs = c.duration.takeIf { it > 0 } ?: ((c.currentMediaItem?.mediaMetadata?.durationMs) ?: 0L),
+            // Left before its end by the DJ mix: its own length is what is shown, it does not change when the mix gets ready
+            durationMs = c.duration.takeIf { it > 0 && (c.currentMediaItem?.djCut ?: 0L) == 0L }
+                ?: ((c.currentMediaItem?.mediaMetadata?.durationMs) ?: 0L).minus(c.currentMediaItem?.djShift ?: 0L).coerceAtLeast(0L),
             songShiftMs = c.currentMediaItem?.djShift ?: 0L,
             mixing = c.currentMediaItem?.djLead?.takeIf { it > 0 && c.currentPosition < it }?.let { (c.currentPosition.toFloat() / it).coerceIn(0f, 1f) },
             queue = queue,
