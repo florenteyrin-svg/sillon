@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.decoder.DecoderInputBuffer
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.LoadingInfo
@@ -15,6 +17,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.ForwardingTimeline
 import androidx.media3.exoplayer.source.MediaPeriod
 import androidx.media3.exoplayer.source.MediaSource
@@ -190,7 +193,7 @@ class CutSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         val c = inputFormat.id?.let { Cut.known[it] }
-        val pcm = inputFormat.sampleMimeType == androidx.media3.common.MimeTypes.AUDIO_RAW
+        val pcm = inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW
         cut = c.takeIf { pcm }
         rate = inputFormat.sampleRate
         frame = if (pcm) Util.getPcmFrameSize(inputFormat.pcmEncoding, inputFormat.channelCount) else 0
@@ -222,9 +225,23 @@ class CutSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     override fun reset() { held = null; super.reset() }
 }
 
-/** The usual decoders, into a [CutSink]. */
+/**
+ * The usual decoders, into a [CutSink]. Going from the phone's decoder to FFmpeg's stops the sound for a tenth of a second:
+ * when the phone cannot read ALAC, FFmpeg reads all the usual formats, as the songs of a mix (FLAC) often follow an ALAC one.
+ */
 @UnstableApi
 class CutRenderers(context: Context) : DefaultRenderersFactory(context) {
+    init {
+        val usual = MediaCodecSelector.DEFAULT
+        val alone = runCatching { usual.getDecoderInfos(MimeTypes.AUDIO_ALAC, false, false).isEmpty() }.getOrDefault(false) &&
+            listOf(MimeTypes.AUDIO_ALAC, MimeTypes.AUDIO_FLAC).all { FfmpegLibrary.supportsFormat(it) }
+        if (alone) setMediaCodecSelector { mime, secure, tunneling ->
+            if (mime in TOGETHER && FfmpegLibrary.supportsFormat(mime)) emptyList() else usual.getDecoderInfos(mime, secure, tunneling)
+        }
+    }
+
+    private companion object { val TOGETHER = setOf(MimeTypes.AUDIO_FLAC, MimeTypes.AUDIO_MPEG, MimeTypes.AUDIO_AAC) }
+
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
         super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { CutSink(it) }
 }

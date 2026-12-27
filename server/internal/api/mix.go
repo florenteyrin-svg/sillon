@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/florenteyrin-svg/sillon/server/internal/db"
@@ -88,7 +89,8 @@ func (a *API) mixSegment(w http.ResponseWriter, r *http.Request, u *db.User) {
 	if prepare {
 		wait = 0
 	}
-	p, err := a.Mix.Segment(song, ends[0], ends[1], wait)
+	rate, _ := strconv.Atoi(r.FormValue("rate"))
+	p, err := a.Mix.Segment(song, ends[0], ends[1], rate, wait)
 	if prepare {
 		status := "done"
 		if errors.Is(err, mix.ErrPreparing) {

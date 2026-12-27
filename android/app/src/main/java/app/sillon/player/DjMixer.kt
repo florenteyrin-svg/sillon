@@ -124,7 +124,7 @@ class DjMixer(
         }
 
         // The song playing: left for the next one as soon as the way there is ready, while it plays
-        if (b != null && playing.djNext.isEmpty() && canMix(playing, b) && prepared(b.mediaId, playing.mediaId) && inTime(playing, b.mediaId))
+        if (b != null && playing.djNext.isEmpty() && canMix(playing, b) && prepared(b.mediaId, playing) && inTime(playing, b.mediaId))
             leave(cur, playing, b.mediaId)
 
         // The songs to come
@@ -138,8 +138,9 @@ class DjMixer(
             if (k == 1 && player.isPlaying && left < 5_000 && prev == item.djPrev) continue
             val follow = chain.getOrNull(k + 1)?.let { player.getMediaItemAt(it) }
             var next = ""
-            if (follow != null && canMix(item, follow) && prepared(follow.mediaId, item.mediaId)) next = follow.mediaId
-            if (prev != item.djPrev) put(chain[k], build(item, prev, next))
+            if (follow != null && canMix(item, follow) && prepared(follow.mediaId, item)) next = follow.mediaId
+            val other = prev.isNotEmpty() && item.djRate != rateOf(before) && prepared(item.mediaId, before)
+            if (prev != item.djPrev || other) put(chain[k], build(item, prev, next, rateOf(before)))
             else if (next != item.djNext) leave(chain[k], item, next.ifEmpty { null })
         }
     }
@@ -208,17 +209,27 @@ class DjMixer(
         }
     }
 
-    /** Is the file of a song that opens with the transition from [prev] ready on the server? Asks for it when it is not. */
-    private fun prepared(id: String, prev: String): Boolean {
+    /** Is the file of a song that opens with the transition from [before] ready on the server? Asks for it when it is not. */
+    private fun prepared(id: String, before: MediaItem): Boolean {
+        val prev = before.mediaId
         if (key(prev, id) !in ways) return false
-        val k = "$prev/$id"
+        if (failed("$prev/$id")) return false
+        val rate = rateOf(before)
+        val k = "$prev/$id/$rate"
         if (k in ready) return true
-        if (failed(k)) return false
         ask(k) {
-            val s = api.mixPrepare(id, prev, "")
-            withContext(Dispatchers.Main) { if (s == "done") ready += k else if (s != "preparing") none[k] = System.currentTimeMillis() }
+            val s = api.mixPrepare(id, prev, rate)
+            withContext(Dispatchers.Main) { if (s == "done") ready += k else if (s != "preparing") none["$prev/$id"] = System.currentTimeMillis() }
         }
         return false
+    }
+
+    /** Samples per second of the file of a song: the next one has as many, or the sound would stop for a tenth of a second between them. */
+    private fun rateOf(item: MediaItem): Int {
+        if (item.djPrev.isNotEmpty()) return item.djRate
+        val told = Regex("([\\d.]+) KHZ").find(item.mediaMetadata.extras?.getString(Extras.SPEC).orEmpty())?.groupValues?.get(1)?.toDoubleOrNull()?.let { Math.round(it * 1000).toInt() }
+        val heard = if (told == null && item === player.currentMediaItem) player.audioFormat?.sampleRate else null
+        return (told ?: heard).takeIf { it in RATES } ?: 44100
     }
 
     private fun failed(k: String) = System.currentTimeMillis() - (none[k] ?: 0) < 10 * 60_000
@@ -235,18 +246,19 @@ class DjMixer(
         }
     }
 
-    private fun build(item: MediaItem, prev: String, next: String): MediaItem {
+    private fun build(item: MediaItem, prev: String, next: String, rate: Int = 44100): MediaItem {
         val plain = item.toQueueTrack().toMediaItem(api)
         if (prev.isEmpty() && next.isEmpty()) return plain
         val lead = ways[key(prev, item.mediaId)]
         val extras = Bundle(plain.mediaMetadata.extras ?: Bundle.EMPTY).apply {
             putString(Extras.DJ_PREV, prev)
+            putInt(Extras.DJ_RATE, rate)
             putLong(Extras.DJ_LEAD, ((lead?.length ?: 0.0) * 1000).toLong())
             putLong(Extras.DJ_SHIFT, ((lead?.shift ?: 0.0) * 1000).toLong())
         }
         end(extras, item.mediaId, prev, next)
         val b = plain.buildUpon().setMediaMetadata(plain.mediaMetadata.buildUpon().setExtras(extras).build())
-        if (prev.isNotEmpty()) b.setUri(api.mixSegmentUrl(item.mediaId, prev, "", "${lead?.bIn}_${lead?.length}"))
+        if (prev.isNotEmpty()) b.setUri(api.mixSegmentUrl(item.mediaId, prev, rate, "${lead?.bIn}_${lead?.length}"))
         return b.build()
     }
 
@@ -294,11 +306,14 @@ class DjMixer(
     private companion object {
         /** What the player has already taken to play (ms), with some room. */
         const val LATE = 3000L
+        val RATES = setOf(44100, 48000, 88200, 96000, 176400, 192000)
     }
 }
 
 val MediaItem.djPrev: String get() = mediaMetadata.extras?.getString(Extras.DJ_PREV).orEmpty()
 val MediaItem.djNext: String get() = mediaMetadata.extras?.getString(Extras.DJ_NEXT).orEmpty()
+
+val MediaItem.djRate: Int get() = mediaMetadata.extras?.getInt(Extras.DJ_RATE) ?: 0
 
 /** Where the song is left for the next one, in µs of the file; 0: at its own end. */
 val MediaItem.djCut: Long get() = mediaMetadata.extras?.getLong(Extras.DJ_CUT) ?: 0L

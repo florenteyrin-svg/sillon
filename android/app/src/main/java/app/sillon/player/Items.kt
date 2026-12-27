@@ -86,6 +86,7 @@ object Extras {
     const val DJ_PREV = "sillon.djPrev" // DJ mix: the song whose transition opens this file
     const val DJ_NEXT = "sillon.djNext" // DJ mix: the song this file ends into
     const val DJ_CUT = "sillon.djCut" // DJ mix: where the song is left (µs in the file)
+    const val DJ_RATE = "sillon.djRate" // DJ mix: samples per second of this file
     const val DJ_LEAD = "sillon.djLead"
     const val DJ_SHIFT = "sillon.djShift"
 }

@@ -25,7 +25,7 @@ import (
 const Version = "13"
 
 // segmentRate is shared by all the files of a mix: the player changes file without a gap only when the format stays the same.
-const segmentRate = "44100"
+const segmentRate = 44100
 
 type Mixer struct {
 	Script   string // sillon_dj.py
@@ -342,7 +342,8 @@ func (m *Mixer) render(key string, a, b Song) error {
 
 // Segment gives a song of the mix as one file: the transition that brings it in (from prev), then the song up to
 // where the transition to next starts. Both transitions must be ready; either may be nil. ErrPreparing while it is made.
-func (m *Mixer) Segment(s Song, prev, next *Transition, wait time.Duration) (string, error) {
+// rate: samples per second of the file (0: 44100), the ones of the song before, so that the player does not stop between them.
+func (m *Mixer) Segment(s Song, prev, next *Transition, rate int, wait time.Duration) (string, error) {
 	start, end, prevKey := 0.0, s.Duration, ""
 	if prev != nil {
 		start, prevKey = prev.BIn, prev.Key
@@ -353,13 +354,22 @@ func (m *Mixer) Segment(s Song, prev, next *Transition, wait time.Duration) (str
 	if next != nil && end-start < 5 {
 		return "", errors.New("song too short to be mixed at both ends")
 	}
-	n := name("seg-", s.Path, s.Size, s.Mtime, prevKey, start, next != nil, end)
+	switch rate {
+	case 48000, 88200, 96000, 176400, 192000:
+	default:
+		rate = segmentRate
+	}
+	parts := []any{s.Path, s.Size, s.Mtime, prevKey, start, next != nil, end}
+	if rate != segmentRate {
+		parts = append(parts, rate)
+	}
+	n := name("seg-", parts...)
 	p := m.file(n + ".flac")
 	if _, err := os.Stat(p); err == nil {
 		touch(p)
 		return p, nil
 	}
-	j := m.start(n, m.glue, func() error { return m.join(p, s, prevKey, start, end, next != nil) })
+	j := m.start(n, m.glue, func() error { return m.join(p, s, prevKey, start, end, next != nil, rate) })
 	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
@@ -370,7 +380,7 @@ func (m *Mixer) Segment(s Song, prev, next *Transition, wait time.Duration) (str
 	}
 }
 
-func (m *Mixer) join(p string, s Song, prevKey string, start, end float64, cut bool) error {
+func (m *Mixer) join(p string, s Song, prevKey string, start, end float64, cut bool, rate int) error {
 	if _, err := os.Stat(p); err == nil {
 		return nil
 	}
@@ -383,15 +393,18 @@ func (m *Mixer) join(p string, s Song, prevKey string, start, end float64, cut b
 		args = append(args, "-t", fmt.Sprintf("%.6f", end-start))
 	}
 	args = append(args, "-i", m.full(s))
-	norm := "aresample=" + segmentRate + ",aformat=sample_fmts=s32:channel_layouts=stereo"
+	norm := "aresample=" + strconv.Itoa(segmentRate) + ",aformat=sample_fmts=s32:channel_layouts=stereo"
 	filter := "[0:a:0]" + norm + "[out]"
 	if prevKey != "" {
 		filter = "[0:a:0]" + norm + "[t];[1:a:0]" + norm + "[s];[t][s]concat=n=2:v=0:a=1[out]"
 	}
+	if rate != segmentRate {
+		filter = strings.TrimSuffix(filter, "[out]") + ",aresample=" + strconv.Itoa(rate) + "[out]"
+	}
 	tmp := p + ".tmp"
 	defer os.Remove(tmp)
 	args = append(args, "-filter_complex", filter, "-map", "[out]", "-map_metadata", "-1", "-c:a", "flac",
-		"-compression_level", "3", "-bits_per_raw_sample", "24", "-ar", segmentRate, "-f", "flac", tmp)
+		"-compression_level", "3", "-bits_per_raw_sample", "24", "-ar", strconv.Itoa(rate), "-f", "flac", tmp)
 	if _, err := run(3*time.Minute, nil, nil, "ffmpeg", args...); err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(s.Path), err)
 	}

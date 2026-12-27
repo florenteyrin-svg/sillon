@@ -200,12 +200,12 @@ class SillonApi(private val settings: Settings) {
         json.decodeFromString(api("GET", "/api/mix/transition?from=$from&to=$to"))
 
     /** Status of a song of the mix as one file: done, preparing or failed. */
-    suspend fun mixPrepare(id: String, prev: String, next: String): String =
-        json.decodeFromString<MixTransition>(api("GET", "/api/mix/segment?prepare=1&id=$id&prev=$prev&next=$next")).status
+    suspend fun mixPrepare(id: String, prev: String, rate: Int): String =
+        json.decodeFromString<MixTransition>(api("GET", "/api/mix/segment?prepare=1&id=$id&prev=$prev&rate=$rate")).status
 
     /** [stamp] changes when the transitions do: the copy kept on the phone is then no longer used. */
-    fun mixSegmentUrl(id: String, prev: String, next: String, stamp: String): String = withKey("$base/api/mix/segment".toHttpUrl().newBuilder()
-        .addQueryParameter("id", id).addQueryParameter("prev", prev).addQueryParameter("next", next).addQueryParameter("v", "$prev/$next/$stamp"))
+    fun mixSegmentUrl(id: String, prev: String, rate: Int, stamp: String): String = withKey("$base/api/mix/segment".toHttpUrl().newBuilder()
+        .addQueryParameter("id", id).addQueryParameter("prev", prev).addQueryParameter("rate", "$rate").addQueryParameter("v", "$prev/$rate/$stamp"))
 
     suspend fun recent(limit: Int = 30): List<RecentItem> = json.decodeFromString(api("GET", "/api/recent?limit=$limit"))
 
