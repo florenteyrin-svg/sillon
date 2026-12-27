@@ -23,6 +23,7 @@ JOIN = 0.03          # crossfade into the untouched songs at both ends
 MAX_GLIDE = 1.30     # largest tempo change glided through (after half / double time)
 MIN_STEADY = 0.7     # share of the excerpt where the beat must be found to be followed
 CLEAR = 2.75         # how sharply the hits gather on the beat (random notes: about 1.7)
+MIN_SHARP = 2.2      # under this, no beat at all
 MIN_OVER = 1.5       # a bending beat must be this much better than the same hits in disorder
 MAX_CUT = 32.0       # seconds of A that may go unheard (up to twice that when it ends nearly silent)
 MAX_INTRO = 32.0     # seconds of B's opening at most that are skipped
@@ -203,6 +204,8 @@ def find_beat(x):
     near = lambda i: bass[[(i - 1) % 24, i, i + 1]].max()
     if near(12) > near(0) * 1.3:
         grid.phase += grid.period / 2
+    if grid.sharp < MIN_SHARP:
+        grid.steady = 0.0
     find_bars(mono, grid)
     return grid
 
