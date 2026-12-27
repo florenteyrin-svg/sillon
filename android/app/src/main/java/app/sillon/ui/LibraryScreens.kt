@@ -554,6 +554,7 @@ fun SettingsScreen() {
                 NavRow("Pochettes animées et effets") { open = true }
             }
             NavRow("Mix DJ entre les titres : " + if (DjMix.on(ctx)) "activé" else "désactivé") { DjMix.toggle(ctx) }
+            if (DjMix.on(ctx)) MixSteps()
             run {
                 var open by remember { mutableStateOf(false) }
                 if (open) LockScreenDialog { open = false }

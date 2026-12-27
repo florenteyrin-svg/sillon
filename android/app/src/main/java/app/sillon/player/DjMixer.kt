@@ -11,8 +11,17 @@ import app.sillon.data.MixTransition
 import app.sillon.data.SillonApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** A change of song to come, as shown in the settings. [percent]: null when there is nothing to measure. */
+data class MixStep(val from: String, val to: String, val label: String, val percent: Int? = null, val ready: Boolean = false)
+
+/** How far the next mixes are; empty when nothing plays. */
+object MixProgress {
+    val steps = MutableStateFlow<List<MixStep>>(emptyList())
+}
 
 /**
  * The DJ mix on the phone. The server makes each transition, then gives every song of the mix as ONE file: the
@@ -32,6 +41,7 @@ class DjMixer(
 ) {
     private val ways = HashMap<String, MixTransition>() // "a>b": ready
     private val none = HashMap<String, Long>() // "a>b" or segment: could not be made, at
+    private val making = HashMap<String, MixTransition>() // "a>b": how far the server is
     private val ready = HashSet<String>() // files ready on the server
     private val asking = HashSet<String>()
     private val asked = HashMap<String, Long>()
@@ -56,6 +66,47 @@ class DjMixer(
 
     /** Called twice a second by the playback service. */
     fun tick() {
+        try { follow() } finally { MixProgress.steps.value = steps() }
+    }
+
+    /** The next three changes of song, and how far their mixes are. */
+    private fun steps(): List<MixStep> {
+        if (player.mediaItemCount == 0 || player.currentTimeline.isEmpty || !wanted() || player.repeatMode == Player.REPEAT_MODE_ONE) return emptyList()
+        val out = ArrayList<MixStep>()
+        var i = player.currentMediaItemIndex
+        val seen = hashSetOf(i)
+        while (out.size < 3) {
+            val k = after(i)
+            if (k == C.INDEX_UNSET || !seen.add(k)) break
+            out += step(player.getMediaItemAt(i), player.getMediaItemAt(k), out.isEmpty())
+            i = k
+        }
+        return out
+    }
+
+    private fun step(a: MediaItem, b: MediaItem, first: Boolean): MixStep {
+        val k = key(a.mediaId, b.mediaId)
+        val at = making[k]
+        fun say(label: String, percent: Int? = null, ready: Boolean = false) =
+            MixStep(a.mediaMetadata.title?.toString().orEmpty(), b.mediaMetadata.title?.toString().orEmpty(), label, percent, ready)
+        return when {
+            a.djNext == b.mediaId -> say("Prêt", 100, true)
+            listOf(a, b).any { it.mediaId.startsWith(CATALOG_PREFIX) } -> say("Pas de mix : titre pas téléchargé")
+            !canMix(a, b) -> say("Pas de mix : album dans l'ordre")
+            failed(k) || failed("${a.djPrev}/${a.mediaId}/${b.mediaId}") || failed("${a.mediaId}/${b.mediaId}/") -> say("Pas de mix pour ces deux titres")
+            // The song playing keeps its file until the sound stops for an instant
+            k in ways && first && !beforeEnd(a, b.mediaId, player.currentPosition) -> say("Trop tard pour ce titre, il finira normalement")
+            k in ways && first && "${a.djPrev}/${a.mediaId}/${b.mediaId}" in ready && "${a.mediaId}/${b.mediaId}/" in ready ->
+                say("Prêt : mets pause puis lecture pour l'avoir sur ce titre", 100)
+            k in ways -> say("Presque prêt", 99)
+            at?.stage == "work" -> say("${at.progress} %", at.progress)
+            at?.stage == "model" -> say("Le serveur récupère de quoi séparer les voix")
+            at?.stage == "queue" -> say("En attente", 0)
+            else -> say("En préparation")
+        }
+    }
+
+    private fun follow() {
         if (player.mediaItemCount == 0 || player.currentTimeline.isEmpty) return
         val cur = player.currentMediaItemIndex
         val on = wanted() && player.repeatMode != Player.REPEAT_MODE_ONE
@@ -163,7 +214,7 @@ class DjMixer(
         if (k in ways || failed(k)) return
         ask(k) {
             val t = api.mixTransition(a, b)
-            withContext(Dispatchers.Main) { if (t.status == "done") ways[k] = t else if (t.status != "preparing") none[k] = System.currentTimeMillis() }
+            withContext(Dispatchers.Main) { making[k] = t; if (t.status == "done") ways[k] = t else if (t.status != "preparing") none[k] = System.currentTimeMillis() }
         }
     }
 

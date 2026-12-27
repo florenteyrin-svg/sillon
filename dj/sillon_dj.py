@@ -412,8 +412,20 @@ def free_mb():
         return 10 ** 6
 
 
-def separate(x):
-    """The song in four: drums, bass, other instruments, voice (they add up to the song exactly)."""
+_told = -1
+
+
+def tell(percent):
+    """How far the work is, for the server (a line "@42" on stderr); never goes back."""
+    global _told
+    if int(percent) > _told:
+        _told = int(percent)
+        print(f"@{_told}", file=sys.stderr, flush=True)
+
+
+def separate(x, begin=0, end=0):
+    """The song in four: drums, bass, other instruments, voice (they add up to the song exactly).
+    begin, end: the percents of the whole work this stands for."""
     global _model
     import pathlib
     if not any(f.startswith(MODEL_NAME) for f in (os.listdir(MODEL) if os.path.isdir(MODEL) else ())):
@@ -430,8 +442,14 @@ def separate(x):
             raise RuntimeError("unexpected model")
     w = torch.from_numpy(np.ascontiguousarray(x))
     mean, std = float(x.mean()), float(x.mean(axis=0).std()) + 1e-8
+    stride = 0.85 * float(_model.segment if hasattr(_model, "segment") else _model.models[0].segment) * SR
+
+    def step(d):
+        if end and d.get("state") == "end":
+            tell(begin + (end - begin) * min(1.0, (d.get("segment_offset", 0) + stride) / x.shape[1]))
+
     with torch.inference_mode():
-        y = apply_model(_model, ((w - mean) / std)[None], shifts=0, overlap=0.15)[0]
+        y = apply_model(_model, ((w - mean) / std)[None], shifts=0, overlap=0.15, callback=step)[0]
     y = y.numpy().astype(np.float32) * std
     if not np.isfinite(y).all():
         raise RuntimeError("bad separation")
@@ -451,10 +469,10 @@ def kept(x):
 class Parts:
     """The four parts of an excerpt, and the moments when somebody sings."""
 
-    def __init__(self, x, start, length):
+    def __init__(self, x, start, length, begin=0, end=0):
         self.start = max(0, int(start * SR))
         x = x[:, self.start: self.start + int(length * SR)]
-        self.stems = kept(x) if os.environ.get("SILLON_DJ_KEEP") else separate(x)
+        self.stems = kept(x) if os.environ.get("SILLON_DJ_KEEP") else separate(x, begin, end)
         self.lines = [(a + self.start / SR, b + self.start / SR) for a, b in sung(self.stems[VOICE], x)]
 
     def cut(self, which, i, j):
@@ -584,11 +602,13 @@ def render(a_path, b_path, wd):
     b_first, _ = sound_bounds(b)
     b_first /= SR
     info = {}
+    tell(4)
 
     ga, gb = find_beat(a), find_beat(b[:, int(b_first * SR):])
     if gb:
         gb.shift = b_first
     steady_a, steady_b = (g is not None and g.steady >= MIN_STEADY for g in (ga, gb))
+    tell(10)
     if steady_a:
         info["bpmFrom"] = round(ga.bpm, 1)
     if steady_b:
@@ -600,12 +620,13 @@ def render(a_path, b_path, wd):
     try:
         t0 = time.time()
         end = a.shape[1] / SR
-        pa, pb = Parts(a, end - SPLIT_A, SPLIT_A), Parts(b, b_first, SPLIT_B)
+        pa, pb = Parts(a, end - SPLIT_A, SPLIT_A, 12, 48), Parts(b, b_first, SPLIT_B, 48, 78)
         info["voices"] = "apart"
         info["split_s"] = round(time.time() - t0, 1)
     except (Exception, SystemExit) as e:  # no Demucs here, or not enough memory: the mix without it
         pa = pb = None
         info["voices"] = f"off: {type(e).__name__} {e}"[:200]
+    tell(80)
     if steady_a and steady_b:
         # A 70 BPM rap over a 140 BPM track: one beat for two, as a DJ counts it
         mult = min((0.5, 1.0, 2.0), key=lambda m: abs(math.log(gb.period * m / ga.period)))
@@ -1181,6 +1202,7 @@ def main():
         mix, a_out, b_in, info = render(sys.argv[2], sys.argv[3], wd)
     if not np.isfinite(mix).all():
         sys.exit("bad samples")
+    tell(95)
     encode(mix, sys.argv[4], ["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24", "-f", "flac"])
     info.update(aOut=round(a_out, 5), bIn=round(b_in, 5), length=round(mix.shape[1] / SR, 5) + REVISION * 1e-6, seconds=round(time.time() - t0, 1))
     print(json.dumps(info))

@@ -122,3 +122,34 @@ func TestModel(t *testing.T) {
 		t.Error("model not kept")
 	}
 }
+
+// The percents the script tells reach the apps, and stay out of its error message.
+func TestProgress(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	os.Mkdir(bin, 0o755)
+	os.WriteFile(filepath.Join(bin, "python3"), []byte("#!/bin/sh\nprintf '@4' >&2\nprintf '2\\nwarning\\n@20\\n' >&2\nwhile [ ! -e "+dir+"/go ]; do sleep 0.02; done\necho broken >&2\nexit 1\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	m := &Mixer{Script: "x", MusicDir: dir, Dir: dir, jobs: map[string]*job{}, work: make(chan struct{}, 1), glue: make(chan struct{}, 1)}
+	a, b, c := Song{Path: "a"}, Song{Path: "b"}, Song{Path: "c"}
+	m.Transition(a, b)
+	stage, pct := "", 0
+	for end := time.Now().Add(10 * time.Second); pct != 42 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		stage, pct = m.Progress(a, b)
+	}
+	if stage != "work" || pct != 42 {
+		t.Errorf("got %s %d", stage, pct)
+	}
+	m.Transition(b, c)
+	if stage, pct = m.Progress(b, c); stage != "queue" || pct != 0 {
+		t.Errorf("behind another: got %s %d", stage, pct)
+	}
+	m.mu.Lock()
+	j := m.jobs[m.pairKey(a, b)]
+	m.mu.Unlock()
+	os.WriteFile(filepath.Join(dir, "go"), nil, 0o644)
+	<-j.done
+	if s := j.err.Error(); !strings.Contains(s, "warning") || !strings.Contains(s, "broken") || strings.Contains(s, "@") {
+		t.Errorf("message: %s", s)
+	}
+}

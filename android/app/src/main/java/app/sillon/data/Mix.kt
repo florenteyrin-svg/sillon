@@ -9,4 +9,6 @@ data class MixTransition(
     val aOut: Double = 0.0,
     val bIn: Double = 0.0,
     val length: Double = 0.0,
+    val stage: String = "", // while preparing: model, queue or work ("" with an older server)
+    val progress: Int = 0, // percent of the work
 )

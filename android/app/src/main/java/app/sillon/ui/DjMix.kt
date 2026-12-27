@@ -7,7 +7,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import app.sillon.player.MixProgress
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +53,30 @@ object DjMix {
             !v -> "Mix DJ désactivé"
             MaState.activePlayer != null -> "Mix DJ activé (sur le téléphone seulement, pas sur l'enceinte)"
             else -> "Mix DJ activé : les titres s'enchaînent en rythme, les albums restent intacts"
+        }
+    }
+}
+
+/** Under the switch, in the settings: the next changes of song and how far their mixes are. */
+@Composable
+internal fun MixSteps() {
+    val steps by MixProgress.steps.collectAsState()
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    val main = MaterialTheme.colorScheme.primary
+    Column(Modifier.fillMaxWidth().padding(start = 58.dp, end = 20.dp, top = 4.dp, bottom = 14.dp)) {
+        if (steps.isEmpty()) Text(
+            if (MaState.activePlayer != null) "Pas de mix sur l'enceinte, seulement sur le téléphone"
+            else "Lance une playlist pour voir ici les prochains mix se préparer", color = soft, fontSize = 13.sp)
+        steps.forEachIndexed { i, s ->
+            if (i > 0) Spacer(Modifier.height(12.dp))
+            Text("${s.from}  →  ${s.to}", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            s.percent?.let {
+                val p by animateFloatAsState(it / 100f, tween(700), label = "ready")
+                Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(soft.copy(alpha = 0.25f))) {
+                    Box(Modifier.fillMaxWidth(p).height(4.dp).background(main, CircleShape))
+                }
+            }
+            Text(if (s.ready) "✓ ${s.label}" else s.label, Modifier.padding(top = 3.dp), color = if (s.ready) main else soft, fontSize = 12.sp)
         }
     }
 }

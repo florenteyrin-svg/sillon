@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,8 @@ type job struct {
 	err  error
 	at   time.Time // when it ended
 	want time.Time // when it was last asked for
+	busy bool      // its turn has come
+	pct  int       // how far the work is
 }
 
 // New gives nil when the DJ script or its tools are missing: the apps then play as usual.
@@ -129,6 +132,7 @@ func (m *Mixer) start(n string, turn chan struct{}, do func() error) *job {
 			close(j.done)
 			return
 		}
+		j.busy = true
 		m.mu.Unlock()
 		j.err = do()
 		<-turn
@@ -198,12 +202,62 @@ func (m *Mixer) Transition(a, b Song) (*Transition, error) {
 	}
 }
 
+// Progress tells where a transition being made is: "model" (the voice model is still on its way), "queue" (behind
+// another one) or "work", with how much of the work is done, in percent.
+func (m *Mixer) Progress(a, b Song) (stage string, percent int) {
+	if m.waiting() {
+		return "model", 0
+	}
+	key := m.pairKey(a, b)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if j := m.jobs[key]; j != nil && j.busy {
+		return "work", j.pct
+	}
+	return "queue", 0
+}
+
+func (m *Mixer) advance(key string, percent int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if j := m.jobs[key]; j != nil && percent > j.pct {
+		j.pct = min(percent, 99)
+	}
+}
+
+// messages keeps what a tool says on stderr, except the lines "@42", which tell how far its work is.
+type messages struct {
+	said bytes.Buffer // not embedded: its ReadFrom would be used in place of Write
+	line []byte
+	tell func(percent int)
+}
+
+func (w *messages) Write(b []byte) (int, error) {
+	w.line = append(w.line, b...)
+	for {
+		i := bytes.IndexByte(w.line, '\n')
+		if i < 0 {
+			break
+		}
+		l := w.line[:i+1]
+		if n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(string(l), "@"))); l[0] == '@' && err == nil {
+			if w.tell != nil {
+				w.tell(n)
+			}
+		} else {
+			w.said.Write(l)
+		}
+		w.line = w.line[i+1:]
+	}
+	return len(b), nil
+}
+
 func (m *Mixer) full(s Song) string { return filepath.Join(m.MusicDir, filepath.FromSlash(s.Path)) }
 
 // forgotten: the apps ask every two seconds for what they need.
 const forgotten = 40 * time.Second
 
-func run(limit time.Duration, env []string, name string, args ...string) ([]byte, error) {
+func run(limit time.Duration, env []string, tell func(int), name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	if _, err := exec.LookPath("nice"); err == nil {
@@ -214,11 +268,11 @@ func run(limit time.Duration, env []string, name string, args ...string) ([]byte
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Env = append(os.Environ(), "OMP_NUM_THREADS=2", "OPENBLAS_NUM_THREADS=2", "PYTHONDONTWRITEBYTECODE=1")
 	cmd.Env = append(cmd.Env, env...)
-	var stderr bytes.Buffer
+	stderr := messages{tell: tell}
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(stderr.said.String() + string(stderr.line))
 		if len(msg) > 400 {
 			msg = msg[len(msg)-400:]
 		}
@@ -233,7 +287,7 @@ func (m *Mixer) render(key string, a, b Song) error {
 	}
 	tmp := m.file(key + ".tmp")
 	defer os.Remove(tmp)
-	out, err := run(10*time.Minute, []string{"SILLON_DJ_MODEL=" + m.model()}, "python3", m.Script, "render", m.full(a), m.full(b), tmp)
+	out, err := run(10*time.Minute, []string{"SILLON_DJ_MODEL=" + m.model()}, func(p int) { m.advance(key, p) }, "python3", m.Script, "render", m.full(a), m.full(b), tmp)
 	if err != nil {
 		return fmt.Errorf("%s > %s: %w", filepath.Base(a.Path), filepath.Base(b.Path), err)
 	}
@@ -300,7 +354,7 @@ func (m *Mixer) join(p string, s Song, prevKey string, start, end float64, cut b
 	defer os.Remove(tmp)
 	args = append(args, "-filter_complex", filter, "-map", "[out]", "-map_metadata", "-1", "-c:a", "flac",
 		"-compression_level", "3", "-bits_per_raw_sample", "24", "-ar", segmentRate, "-f", "flac", tmp)
-	if _, err := run(3*time.Minute, nil, "ffmpeg", args...); err != nil {
+	if _, err := run(3*time.Minute, nil, nil, "ffmpeg", args...); err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(s.Path), err)
 	}
 	return os.Rename(tmp, p)

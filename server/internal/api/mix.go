@@ -33,7 +33,8 @@ func (a *API) mixTransition(w http.ResponseWriter, r *http.Request, u *db.User) 
 	t, err := a.Mix.Transition(from, to)
 	switch {
 	case errors.Is(err, mix.ErrPreparing):
-		writeJSON(w, map[string]any{"status": "preparing"})
+		stage, percent := a.Mix.Progress(from, to)
+		writeJSON(w, map[string]any{"status": "preparing", "stage": stage, "progress": percent})
 	case err != nil:
 		writeJSON(w, map[string]any{"status": "failed"})
 	default:
