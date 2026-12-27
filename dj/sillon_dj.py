@@ -415,6 +415,8 @@ def separate(x):
     """The song in four: drums, bass, other instruments, voice (they add up to the song exactly)."""
     global _model
     import pathlib
+    if not any(f.startswith(MODEL_NAME) for f in (os.listdir(MODEL) if os.path.isdir(MODEL) else ())):
+        raise FileNotFoundError("no model")
     if _model is None and free_mb() < NEEDED_MB:
         raise MemoryError(f"only {free_mb()} MB free")
     import torch
@@ -600,7 +602,7 @@ def render(a_path, b_path, wd):
         pa, pb = Parts(a, end - SPLIT_A, SPLIT_A), Parts(b, b_first, SPLIT_B)
         info["voices"] = "apart"
         info["split_s"] = round(time.time() - t0, 1)
-    except Exception as e:  # no Demucs here, or not enough memory: the mix without it
+    except (Exception, SystemExit) as e:  # no Demucs here, or not enough memory: the mix without it
         pa = pb = None
         info["voices"] = f"off: {type(e).__name__} {e}"[:200]
     if steady_a and steady_b:
