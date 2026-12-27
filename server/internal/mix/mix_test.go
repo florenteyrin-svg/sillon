@@ -37,19 +37,24 @@ func TestSegment(t *testing.T) {
 	for _, c := range []struct {
 		prev, next *Transition
 		want       float64
-	}{{prev, next, 8 + 50.25 - 10.5}, {nil, next, 50.25}, {prev, nil, 8 + 49.5}} {
-		p, err := m.Segment(s, c.prev, c.next, time.Minute)
+		rate       int
+	}{{prev, next, 8 + 50.25 - 10.5, 0}, {nil, next, 50.25, 44100}, {prev, nil, 8 + 49.5, 12345}, {prev, nil, 8 + 49.5, 96000}} {
+		p, err := m.Segment(s, c.prev, c.next, c.rate, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
 		out, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration:stream=sample_rate", "-of", "csv=p=0", p).Output()
 		f := strings.Fields(string(out))
 		got, _ := strconv.ParseFloat(f[len(f)-1], 64)
-		if f[0] != segmentRate || got < c.want-0.002 || got > c.want+0.002 {
-			t.Errorf("got %v, want %s Hz and %.3f s", f, segmentRate, c.want)
+		rate := "44100"
+		if c.rate == 96000 {
+			rate = "96000"
+		}
+		if f[0] != rate || got < c.want-0.002 || got > c.want+0.002 {
+			t.Errorf("got %v, want %s Hz and %.3f s", f, rate, c.want)
 		}
 	}
-	if _, err := m.Segment(s, &Transition{BIn: 48}, next, time.Minute); err == nil {
+	if _, err := m.Segment(s, &Transition{BIn: 48}, next, 0, time.Minute); err == nil {
 		t.Error("a song left before it is entered must be refused")
 	}
 }
