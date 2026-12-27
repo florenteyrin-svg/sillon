@@ -55,6 +55,10 @@ def window(auto=False):
     px = lambda v: int(v * k)
     root.title("Sillon Analyse")
     root.configure(bg=BG)
+    try:
+        root.iconbitmap(os.path.join(work.HERE, "sillon.ico"))
+    except tk.TclError:
+        pass
     root.geometry(f"{px(620)}x{px(620)}")
     root.minsize(px(520), px(520))
     font = lambda size, bold=False: ("Segoe UI", size, "bold" if bold else "normal")

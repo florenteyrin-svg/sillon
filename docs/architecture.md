@@ -134,3 +134,8 @@ Sillon et lancé par `server/internal/mix`, un calcul à la fois, en priorité b
    fin normale, sauf s'il est en pause ou déplacé. Au moindre problème, le titre d'origine est joué. Un album dans
    l'ordre n'est jamais mixé, un titre Apple Music non téléchargé non plus.
 6. Fichiers dans `<cache>/mix`, 4 Go au plus.
+7. **Analyse par chanson** (`dj/sillon_song.py`, pour le mix fait par le téléphone, à venir) : battements, tonalité, niveaux,
+   phrases chantées des 70 premières et 80 dernières secondes, et les 60 premières secondes sans la voix (FLAC). Faite sur
+   un PC Windows par « Sillon Analyse » (`windows/Analyse`, carte graphique via DirectML ou processeur ; `dj/voices.py` lit
+   le modèle sans torch), gardée par le serveur dans `<data>/dj/songs`. `GET /api/mix/playlists`, `GET /api/mix/songs?playlist=`
+   (celles à faire), `GET|PUT /api/mix/song/{id}/info|intro` (écriture : administrateur).

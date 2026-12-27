@@ -30,7 +30,7 @@ jobs:
           pyinstaller --noconfirm --clean --windowed --onedir --name "Sillon Analyse" --icon "$W/windows/Sillon/sillon.ico" \
             --paths dj --hidden-import sillon_song --hidden-import voices --hidden-import sillon_dj \
             --collect-binaries onnxruntime \
-            --add-data "$W/dj/htdemucs.onnx;." --add-data "$W/dj/htdemucs.names;." --add-binary "$W/tools/ffmpeg.exe;." \
+            --add-data "$W/dj/htdemucs.onnx;." --add-data "$W/dj/htdemucs.names;." --add-data "$W/windows/Sillon/sillon.ico;." --add-binary "$W/tools/ffmpeg.exe;." \
             windows/Analyse/app.py 2>&1 | tail -5
           cp windows/Analyse/LICENCE.txt "dist/Sillon Analyse/"
           du -sh "dist/Sillon Analyse"
