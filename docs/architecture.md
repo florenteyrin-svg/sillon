@@ -123,10 +123,10 @@ Sillon et lancé par `server/internal/mix`, un calcul à la fois, en priorité b
      deux voix ensemble, jamais une phrase coupée si c'est évitable, jamais de trou dans le rythme : la
      grosse caisse et la basse de A restent jusqu'à ce que celles de B jouent vraiment (une ouverture calme laisserait un
      trou) ; un disque fort descend doucement vers un disque plus faible. Les instruments peuvent boucler 4 mesures après la fin de A ou avant le début de B. Grosses caisses et basses échangées
-     sur un premier temps ; tonalités différentes : l'harmonie change avec le chanteur. Jusqu'à 30 % d'écart de tempo ;
-   - `echo` : écart plus grand, A finit sa phrase, s'arrête sur une mesure et s'éloigne en échos, B démarre ;
+     sur un premier temps ; tonalités différentes : l'harmonie change avec le chanteur. Jusqu'à 30 % d'écart de tempo.
      L'instrumental de B arrive sous les dernières phrases de A, sans la voix de B, qui n'entre qu'une fois A fini. Une
-     ouverture de B sans batterie reçoit quatre mesures de sa propre batterie. Passage de 8, 12 ou 16 mesures (4 au pire).
+     ouverture de B sans batterie reçoit quatre mesures de sa propre batterie. Passage de 8, 12 ou 16 mesures (4 au pire) ;
+   - `echo` : écart plus grand, A finit sa phrase, s'arrête sur une mesure et s'éloigne en échos, B démarre ;
    - `fade` : pas de rythme, simple fondu, la voix de B après celle de A.
 4. **Un titre = un fichier** : `GET /api/mix/segment?id=&prev=&next=` (44,1 kHz / 24 bits) = transition d'entrée + titre
    jusqu'au départ de la suivante. `prepare=1` ne donne que l'état. `GET /api/mix/transition?from=&to=` donne la transition.
