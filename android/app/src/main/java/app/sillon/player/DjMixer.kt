@@ -108,7 +108,7 @@ class DjMixer(
             val before = player.getMediaItemAt(chain[k - 1])
             val prev = if (before.djNext == item.mediaId) before.mediaId else ""
             // In the last seconds the player already has the start of the next song in hand: left as it is when it is the right one
-            if (k == 1 && player.isPlaying && left < 12_000 && prev == item.djPrev) continue
+            if (k == 1 && player.isPlaying && left < 5_000 && prev == item.djPrev) continue
             val follow = chain.getOrNull(k + 1)?.let { player.getMediaItemAt(it) }
             var next = ""
             if (follow != null && canMix(item, follow) && ways.containsKey(key(item.mediaId, follow.mediaId)) &&
