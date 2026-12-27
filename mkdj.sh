@@ -1,0 +1,4 @@
+beat(){ # title bpm chord rate codec args ext
+  mkdir -p "lib/DJ/$1"; local p; p=$(python3 -c "print(60/$2)")
+  ffmpeg -v error -y -f lavfi -i "aevalsrc='0.6*sin(2*PI*(50+90*exp(-30*mod(t,$p)))*mod(t,$p))*exp(-9*mod(t,$p))+0.2*(random(0)-0.5)*exp(-60*mod(t+$p/2,$p))+0.1*sin(2*PI*$3*(1+0.25*mod(floor(t/$p/4),2))*t)+0.01*(random(1)-0.5)':d=75:s=$4" -ac 2 -metadata artist="DJ" -metadata album="$1" -metadata title="$1" -metadata track=1 $5 "lib/DJ/$1/$1.$6"; }
+beat "Rythme un" 100 220 44100 "-c:a flac -sample_fmt s16" flac & beat "Rythme deux" 112 247 44100 "-c:a flac -sample_fmt s32 -bits_per_raw_sample 24" flac & beat "Rythme trois" 106 262 44100 "-c:a libmp3lame -b:a 320k" mp3 & beat "Rythme quatre" 118 294 48000 "-c:a flac -sample_fmt s32 -bits_per_raw_sample 24" flac & beat "Rythme cinq" 122 330 44100 "-c:a alac -sample_fmt s16p" m4a & beat "Rythme six" 115 350 44100 "-c:a flac -sample_fmt s16" flac & wait

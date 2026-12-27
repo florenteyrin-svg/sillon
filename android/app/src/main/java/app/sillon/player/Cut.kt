@@ -198,6 +198,7 @@ class CutSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         delayUs = if (rate > 0) inputFormat.encoderDelay * 1_000_000L / rate else 0L
         // The silence at its end would be taken from the end of the cut song. A few ms, when it is not cut in the end
         val f = if (cut?.mixable == true && inputFormat.encoderPadding > 0) inputFormat.buildUpon().setEncoderPadding(0).build() else inputFormat
+        lastId = inputFormat.id; android.util.Log.i("DJT", "CONFIG pcm ${inputFormat.pcmEncoding} rate $rate delay ${inputFormat.encoderDelay} pad ${inputFormat.encoderPadding} id ${inputFormat.id} file $n at ${out?.channel?.position()} cut ${cut?.us}")
         super.configure(f, specifiedBufferSize, outputChannels)
     }
 
@@ -213,12 +214,21 @@ class CutSink(sink: AudioSink) : ForwardingAudioSink(sink) {
             if (left <= 0) return true
             if (left < buffer.remaining() / frame) buffer.limit(buffer.position() + left.toInt() * frame)
         }
+        if (held !== buffer) rec(buffer.duplicate())
         val done = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         held = if (done) null else buffer
         return done
     }
 
-    override fun flush() { held = null; super.flush() }
+    private var out: java.io.FileOutputStream? = null
+    private var n = 0
+    private var lastId: String? = null
+    private fun rec(b: ByteBuffer) {
+        if (out == null) { n++; out = java.io.FileOutputStream("/data/data/app.sillon/files/pcm-%03d".format(n)); android.util.Log.i("DJT", "PCM $n rate $rate frame $frame $lastId") }
+        val a = ByteArray(b.remaining()); b.get(a); out!!.write(a)
+    }
+    override fun handleDiscontinuity() { android.util.Log.i("DJT", "SINK discontinuity"); super.handleDiscontinuity() }
+    override fun flush() { android.util.Log.i("DJT", "FLUSH"); out?.close(); out = null; held = null; super.flush() }
     override fun reset() { held = null; super.reset() }
 }
 

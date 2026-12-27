@@ -82,6 +82,7 @@ class PlaybackService : MediaLibraryService() {
         restoreQueue()
         dj = DjMixer(player, api, scope) { app.settings.djMix && MaState.activePlayer == null && !offline() }
         handler.post(djTick)
+        trial()
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 reportDevice()
@@ -302,6 +303,38 @@ class PlaybackService : MediaLibraryService() {
 
     /** Where it is in the song itself: a file of the DJ mix starts with a transition. */
     private fun songPosition(): Long = (player.currentPosition + (player.currentMediaItem?.djShift ?: 0L)).coerceAtLeast(0)
+
+    private fun L(m: String) = android.util.Log.i("DJT", m)
+    private fun desc(): String { val t = player.currentTimeline; var i = t.getFirstWindowIndex(player.shuffleModeEnabled); val o = ArrayList<String>()
+        while (i != C.INDEX_UNSET && o.size < 20) { val m = player.getMediaItemAt(i); o += (if (i == player.currentMediaItemIndex) "*" else "") + m.mediaMetadata.title.toString().removePrefix("Rythme ") + (if (m.djPrev.isNotEmpty()) "<" else "") + (if (m.djNext.isNotEmpty()) ">" else ""); i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled) }
+        return "pos ${player.currentPosition} chanson ${songPosition()} / ${player.duration} joue ${player.isPlaying} | " + o.joinToString(" ") }
+    private fun trial() {
+        androidx.core.content.ContextCompat.registerReceiver(this, object : android.content.BroadcastReceiver() {
+            override fun onReceive(x: android.content.Context, i: Intent) { val v = i.getLongExtra("v", 0)
+                val s = (application as SillonApp).settings
+                when (i.getStringExtra("c")) {
+                    "play" -> scope.launch { val l = api.search("Rythme").songs.filter { it.title.removePrefix("Rythme ") in (i.getStringExtra("o") ?: "un,deux,trois,quatre,cinq,six").split(",") }.sortedBy { (i.getStringExtra("o") ?: "un,deux,trois,quatre,cinq,six").split(",").indexOf(it.title.removePrefix("Rythme ")) }
+                        player.setMediaItems(l.map { it.toQueueTrack(i.getStringExtra("m") != "0").toMediaItem(api) }); player.prepare(); player.play() }
+                    "seek" -> player.seekTo(v); "end" -> player.seekTo(player.duration - v); "next" -> player.seekToNextMediaItem(); "prev" -> player.seekToPrevious()
+                    "removenext" -> player.removeMediaItem(player.nextMediaItemIndex)
+                    "shuffle" -> player.shuffleModeEnabled = !player.shuffleModeEnabled
+                    "pause" -> player.pause(); "resume" -> player.play(); "off" -> s.djMix = false; "on" -> s.djMix = true
+                }
+                L("STATE " + desc()) }
+        }, android.content.IntentFilter("sillon.djt"), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+        var before = ""
+        handler.post(object : Runnable { override fun run() {
+            L("p ${android.os.SystemClock.elapsedRealtime()} ${player.currentPosition} ${System.identityHashCode(player.currentMediaItem?.localConfiguration)} ${if (player.isPlaying) 1 else 0}")
+            val d = desc().substringAfter("|"); if (d != before) { before = d; L("QUEUE " + desc()) }
+            handler.postDelayed(this, 100) } })
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onAudioUnderrun(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, b: Int, ms: Long, since: Long) = L("UNDERRUN").let { }
+            override fun onAudioTrackInitialized(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, c: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) { L("NEW AUDIOTRACK ${c.sampleRate} ${c.encoding}") }
+            override fun onPlaybackStateChanged(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, s: Int) { L("ETAT $s pos ${player.currentPosition}") }
+            override fun onPlayerError(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, x: androidx.media3.common.PlaybackException) { L("ERREUR ${x.errorCodeName} ${x.cause}") }
+            override fun onMediaItemTransition(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, m: MediaItem?, r: Int) { L("CHANGE $r " + desc()) }
+        })
+    }
 
     private val djTick = object : Runnable {
         override fun run() {
