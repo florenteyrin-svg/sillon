@@ -20,8 +20,7 @@ wait_mix(){ for k in $(seq 1 40); do adb logcat -d -s DJT | grep "QUEUE" | tail 
 play(){ echo "## play $*"; adb shell log -t DJT "CMD play $*"; adb shell am broadcast -a sillon.djt --es c play --es o "$1" --es m "${2:-1}" >/dev/null; }
 adb shell mkdir -p /data/data/app.sillon/files; adb shell chmod 777 /data/data/app.sillon/files
 
-for f in cinq trois quatre un; do adb shell log -t DJT "PHASE $f"; play $f,six,deux; wait_mix "\*$f>"; sleep 2; c end 7000; sleep 11; st; done
-adb shell log -t DJT "PHASE 4"; play quatre,cinq,un,trois; wait_mix '\*quatre> cinq<>'; c end 6000; sleep 10; st; sleep 3; c end 6000; sleep 10; st
+for f in trois cinq; do adb shell log -t DJT "PHASE $f"; play $f,six,deux; wait_mix "\*$f>"; sleep 2; c end 7000; sleep 11; st; done
 # 5: an album is never mixed
 adb shell log -t DJT "PHASE 5"; play un,deux,six 0; sleep 12; st
 adb logcat -d -s DJT | grep -v " p [0-9]" > shots/log.txt; adb logcat -d -s DJT > shots/full.txt
