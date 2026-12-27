@@ -87,7 +87,6 @@ object Extras {
     const val DJ_NEXT = "sillon.djNext" // DJ mix: the song this file ends into
     const val DJ_LEAD = "sillon.djLead"
     const val DJ_SHIFT = "sillon.djShift"
-    const val DJ_INFO = "sillon.djInfo"
 }
 
 fun QueueTrack.toMediaItem(api: SillonApi): MediaItem {

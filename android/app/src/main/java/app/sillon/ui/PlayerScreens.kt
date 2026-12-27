@@ -154,7 +154,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
         if (full && t != null) {
             val st = FullState(t, art, s.isPlaying, s.positionMs, s.durationMs, s.index, s.queue.size, s.shuffle, s.repeatMode,
-                t.id in ctx.favorites.value, !t.isCatalog, video, s.songMs)
+                t.id in ctx.favorites.value, !t.isCatalog, video, s.songMs, s.mixing)
             val actions = PlayerActions(
                 close = onClose, toggle = { ctx.player.toggle() }, previous = { ctx.player.previous() }, next = { ctx.player.next() },
                 seek = { ctx.player.seekTo((it * s.durationMs.coerceAtLeast(1)).toLong()) },
@@ -237,8 +237,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("À suivre", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
-                        // Shuffle, repeat and the DJ mix live with the queue, like Apple Music
-                        DjButton(ctx)
+                        // Shuffle and repeat live with the queue, like Apple Music
                         IconButton(onClick = { ctx.player.setShuffle(!s.shuffle) }) {
                             Icon(Icons.Filled.Shuffle, "Aléatoire", tint = if (s.shuffle) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f))
                         }
@@ -281,7 +280,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     Text(formatDuration((pos * dur / 1000).toInt()), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
                     if (s.remote != null) Text("Sur ${s.remote}", color = Color(0xFFD6BCFA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    else if (s.mix != null) Text(s.mix.orEmpty(), color = Color(0xFFD6BCFA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    else if (s.mixing != null) MixBadge(s.mixing ?: 0f, s.isPlaying, Color(0xFFD6BCFA))
                     else if (t.isCatalog) Text("Apple Music", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
                     Text("-" + formatDuration(((dur - pos * dur) / 1000).toInt()), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)

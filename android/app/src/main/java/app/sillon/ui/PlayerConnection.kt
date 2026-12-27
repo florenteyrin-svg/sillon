@@ -9,7 +9,7 @@ import androidx.media3.session.SessionToken
 import app.sillon.data.SillonApi
 import app.sillon.player.PlaybackService
 import app.sillon.player.QueueTrack
-import app.sillon.player.djInfo
+import app.sillon.player.djLead
 import app.sillon.player.djShift
 import app.sillon.player.toMediaItem
 import app.sillon.player.isTransition
@@ -31,7 +31,7 @@ data class PlayerState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val songShiftMs: Long = 0, // DJ mix: the file starts with a transition, the song itself is this far from positionMs
-    val mix: String? = null, // DJ mix ready at the end of this song: "Mix 96 → 120 BPM"
+    val mixing: Float? = null, // the DJ mix from the song before is playing: how far it is, 0 to 1
     val queue: List<QueueTrack> = emptyList(),
     val index: Int = 0,
     val order: List<Int> = emptyList(), // the songs of [queue] in the order they play (another one with shuffle)
@@ -275,7 +275,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
             positionMs = c.currentPosition.coerceAtLeast(0),
             durationMs = c.duration.takeIf { it > 0 } ?: ((c.currentMediaItem?.mediaMetadata?.durationMs) ?: 0L),
             songShiftMs = c.currentMediaItem?.djShift ?: 0L,
-            mix = c.currentMediaItem?.djInfo,
+            mixing = c.currentMediaItem?.djLead?.takeIf { it > 0 && c.currentPosition < it }?.let { (c.currentPosition.toFloat() / it).coerceIn(0f, 1f) },
             queue = queue,
             index = index,
             order = queueOrder,
@@ -299,7 +299,7 @@ class PlayerConnection(context: Context, private val api: SillonApi, private val
                 (if (!shownQueue) st.copy(locked = Int.MAX_VALUE) else { // its queue is not known yet: nothing to change
                     val first = remoteItems.first().index
                     st.copy(queue = remoteTracks, order = remoteOrder, index = now.index - first, locked = now.locked - first)
-                }).copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs, songShiftMs = 0, mix = null,
+                }).copy(remote = p.name, current = shown, isPlaying = now.playing, isBuffering = false, positionMs = posMs, songShiftMs = 0, mixing = null,
                     durationMs = if (durMs > 0) durMs else st.durationMs,
                     // Shuffle and repeat are the speaker's
                     shuffle = now.shuffle,

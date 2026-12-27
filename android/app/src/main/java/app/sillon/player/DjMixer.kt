@@ -211,7 +211,6 @@ class DjMixer(
             putString(Extras.DJ_NEXT, next)
             putLong(Extras.DJ_LEAD, ((lead?.length ?: 0.0) * 1000).toLong())
             putLong(Extras.DJ_SHIFT, lead?.let { ((it.bIn - it.length) * 1000).toLong() } ?: 0L)
-            if (out != null) putString(Extras.DJ_INFO, out.label())
         }
         val stamp = listOf(lead?.bIn, lead?.length, out?.aOut).joinToString("_")
         return plain.buildUpon().setUri(api.mixSegmentUrl(item.mediaId, prev, next, stamp))
@@ -276,6 +275,3 @@ val MediaItem.djLead: Long get() = mediaMetadata.extras?.getLong(Extras.DJ_LEAD)
 
 /** Added to the player's position, gives the moment of the song itself (ms). */
 val MediaItem.djShift: Long get() = mediaMetadata.extras?.getLong(Extras.DJ_SHIFT) ?: 0L
-
-/** What the player shows while the next mix is ready. */
-val MediaItem.djInfo: String? get() = mediaMetadata.extras?.getString(Extras.DJ_INFO)

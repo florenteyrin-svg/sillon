@@ -99,7 +99,7 @@ class PlayerActions(
 class FullState(
     val track: QueueTrack, val art: String?, val playing: Boolean, val positionMs: Long, val durationMs: Long,
     val index: Int, val count: Int, val shuffle: Boolean, val repeatMode: Int, val favorite: Boolean, val lyricsOk: Boolean,
-    val video: String? = null, val songMs: Long = positionMs,
+    val video: String? = null, val songMs: Long = positionMs, val mixing: Float? = null,
 ) {
     val progress get() = (positionMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
     fun info() = RetroInfo(track, art, playing, progress, positionMs, index, count, video)
@@ -204,12 +204,14 @@ fun ObjetPlayer(st: FullState, a: PlayerActions, lyrics: Boolean = false, menu: 
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.height(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
                     Text("  " + when (o) {
                         Obj.VINYL -> "33⅓ TR/MIN"; Obj.CD -> "LECTURE CD"; Obj.REEL -> "19 CM/S"
                         Obj.TAPE -> if (t.isCatalog) "APPLE MUSIC · FACE A" else "FACE A · TYPE I"
                     }, style = mono.copy(fontSize = 9.sp))
+                    Spacer(Modifier.weight(1f))
+                    if (st.mixing != null) MixBadge(st.mixing, st.playing, accent)
                 }
                 val pos = seeking ?: st.progress
                 Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -412,7 +414,8 @@ fun HifiPlayer(st: FullState, a: PlayerActions) {
     }) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().height(22.dp).tap(a.close), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(40.dp, 5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.4f)))
+                if (st.mixing != null) MixBadge(st.mixing, st.playing, Color(0xFFF2A33A))
+                else Box(Modifier.size(40.dp, 5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.4f)))
             }
             Stage(342.dp, 748.dp, Modifier.weight(1f).fillMaxWidth().padding(bottom = 6.dp)) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

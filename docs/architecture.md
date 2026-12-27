@@ -119,7 +119,7 @@ un calcul à la fois, en priorité basse. `SILLON_DJ_SCRIPT` change son chemin (
    - `fade` : pas de rythme, simple fondu.
 3. **Un titre = un fichier** : `GET /api/mix/segment?id=&prev=&next=` (44,1 kHz / 24 bits) = transition d'entrée + titre
    jusqu'au départ de la suivante. `prepare=1` ne donne que l'état. `GET /api/mix/transition?from=&to=` donne la transition.
-4. **Téléphone** (`DjMixer.kt`) : un titre de la file n'est remplacé que quand son fichier est prêt. Celui en cours garde sa
+4. **Téléphone** (`DjMixer.kt`, activé dans les Réglages, « Mixage » affiché pendant le passage) : un titre de la file n'est remplacé que quand son fichier est prêt. Celui en cours garde sa
    fin normale, sauf s'il est en pause ou déplacé. Au moindre problème, le titre d'origine est joué. Un album dans
    l'ordre n'est jamais mixé, un titre Apple Music non téléchargé non plus.
 5. Fichiers dans `<cache>/mix`, 4 Go au plus.
