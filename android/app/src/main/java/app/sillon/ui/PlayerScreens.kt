@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -276,7 +277,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 val pos = seeking ?: (s.positionMs.toFloat() / dur).coerceIn(0f, 1f)
                 ThinBar(pos, onChange = { seeking = it }, onDone = { seeking?.let { ctx.player.seekTo((it * dur).toLong()) }; seeking = null },
                     modifier = Modifier.padding(top = 14.dp))
-                Row(Modifier.fillMaxWidth()) {
+                // Always the same height: nothing moves when "Mixage" comes and goes
+                Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatDuration((pos * dur / 1000).toInt()), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
                     if (s.remote != null) Text("Sur ${s.remote}", color = Color(0xFFD6BCFA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
