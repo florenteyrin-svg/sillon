@@ -1,7 +1,11 @@
 package mix
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,5 +74,51 @@ func TestTransitionFails(t *testing.T) {
 	n, _ := os.ReadFile(runs)
 	if err == nil || errors.Is(err, ErrPreparing) || len(n) != 2 {
 		t.Errorf("err %v, %d runs", err, len(n)/2)
+	}
+}
+
+// A transition nobody wants any more when its turn comes is not made, and can be asked for again.
+func TestForgotten(t *testing.T) {
+	m := &Mixer{jobs: map[string]*job{}}
+	turn := make(chan struct{}, 1)
+	turn <- struct{}{}
+	ran := make(chan bool, 2)
+	j := m.start("a", turn, func() error { ran <- true; return nil })
+	m.mu.Lock()
+	j.want = time.Now().Add(-2 * forgotten)
+	m.mu.Unlock()
+	<-turn
+	<-j.done
+	if len(ran) != 0 || !errors.Is(j.err, ErrPreparing) {
+		t.Fatalf("made for nobody (%v)", j.err)
+	}
+	if j = m.start("a", turn, func() error { ran <- true; return nil }); j == nil {
+		t.Fatal("no job")
+	}
+	<-j.done
+	if len(ran) != 1 || j.err != nil {
+		t.Error("asked again, not made")
+	}
+}
+
+func TestModel(t *testing.T) {
+	body := []byte("model")
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(body) }))
+	defer s.Close()
+	url, sum := modelURL, modelSum
+	defer func() { modelURL, modelSum = url, sum }()
+	modelURL = s.URL
+	m := &Mixer{ModelDir: filepath.Join(t.TempDir(), "dj")}
+	if _, err := m.Transition(Song{Path: "a"}, Song{Path: "b"}); !errors.Is(err, ErrPreparing) || len(m.jobs) != 0 {
+		t.Error("a mix was started before the model was there")
+	}
+	if m.fetchModel() == nil || m.hasModel() {
+		t.Error("a wrong file was accepted")
+	}
+	h := sha256.Sum256(body)
+	modelSum = hex.EncodeToString(h[:])
+	m.KeepModel()
+	if !m.hasModel() || !m.apart() || m.waiting() || m.model() != m.ModelDir {
+		t.Error("model not kept")
 	}
 }

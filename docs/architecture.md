@@ -106,20 +106,28 @@ Basic, ou paramètres `u`/`p` (ou `t`/`s`).
 
 ## Mix DJ (téléphone)
 
-`dj/sillon_dj.py` (numpy, scipy, rubberband, ffmpeg) est dans l'image de Sillon et lancé par `server/internal/mix`,
-un calcul à la fois, en priorité basse. `SILLON_DJ_SCRIPT` change son chemin (fichier absent : pas de mix).
+`dj/sillon_dj.py` (numpy, scipy, rubberband, ffmpeg, et Demucs avec PyTorch pour séparer les voix) est dans l'image de
+Sillon et lancé par `server/internal/mix`, un calcul à la fois, en priorité basse. `SILLON_DJ_SCRIPT` change son chemin
+(fichier absent : pas de mix). Aucune musique ne quitte le serveur.
 
 1. **Écoute** : tempo, battements suivis d'un bout à l'autre (un groupe qui accélère reste calé), premiers temps de
-   mesure, tonalité, niveau par blocs de 4 mesures. Vérifié sur de vrais morceaux : battements à 5 ms, et tempo
+   mesure, tonalité, niveau mesure par mesure. Vérifié sur de vrais morceaux : battements à 5 ms, et tempo
    déformé de ±2 à 3 % toujours suivi ; un son sans rythme est reconnu comme tel.
-2. **Transition** :
-   - `glide` : 8 mesures (4 si les tonalités jurent), les deux titres ensemble, le BPM glisse de l'un à l'autre, les
-     basses s'échangent sur un premier temps, voix et aigus se croisent ; jusqu'à 30 % d'écart (demi / double temps compris) ;
-   - `echo` : écart plus grand, A s'arrête sur une mesure et s'éloigne en échos sur son propre rythme, B démarre ;
-   - `fade` : pas de rythme, simple fondu.
-3. **Un titre = un fichier** : `GET /api/mix/segment?id=&prev=&next=` (44,1 kHz / 24 bits) = transition d'entrée + titre
+2. **Séparation** : les 88 dernières secondes de A et les 72 premières de B en batterie, basse, instruments et voix, puis les
+   phrases chantées (début et fin). Modèle `htdemucs` (Meta, 84 Mo) récupéré une fois par Sillon dans `<data>/dj` ;
+   environ une minute de calcul et 1,6 Go de mémoire par transition sur 4 cœurs. Sans le modèle ou sans mémoire libre :
+   mix sans séparation (comme avant).
+3. **Transition** :
+   - `glide` : 8 mesures (ou 4), le BPM glisse de l'un à l'autre. Toutes les places possibles de départ de A et d'entrée de B
+     sont comparées, avec qui chante quand : A finit sa phrase sur le rythme de B, ou B commence sur celui de A, jamais
+     deux voix ensemble, jamais une phrase coupée si c'est évitable, jamais de trou dans le rythme. Les
+     instruments peuvent boucler 4 mesures après la fin de A ou avant le début de B. Grosses caisses et basses échangées
+     sur un premier temps ; tonalités différentes : l'harmonie change avec le chanteur. Jusqu'à 30 % d'écart de tempo ;
+   - `echo` : écart plus grand, A finit sa phrase, s'arrête sur une mesure et s'éloigne en échos, B démarre ;
+   - `fade` : pas de rythme, simple fondu, la voix de B après celle de A.
+4. **Un titre = un fichier** : `GET /api/mix/segment?id=&prev=&next=` (44,1 kHz / 24 bits) = transition d'entrée + titre
    jusqu'au départ de la suivante. `prepare=1` ne donne que l'état. `GET /api/mix/transition?from=&to=` donne la transition.
-4. **Téléphone** (`DjMixer.kt`, activé dans les Réglages, « Mixage » affiché pendant le passage) : un titre de la file n'est remplacé que quand son fichier est prêt. Celui en cours garde sa
+5. **Téléphone** (`DjMixer.kt`, activé dans les Réglages, « Mixage » affiché pendant le passage) : un titre de la file n'est remplacé que quand son fichier est prêt. Celui en cours garde sa
    fin normale, sauf s'il est en pause ou déplacé. Au moindre problème, le titre d'origine est joué. Un album dans
    l'ordre n'est jamais mixé, un titre Apple Music non téléchargé non plus.
-5. Fichiers dans `<cache>/mix`, 4 Go au plus.
+6. Fichiers dans `<cache>/mix`, 4 Go au plus.

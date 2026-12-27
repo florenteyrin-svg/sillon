@@ -60,6 +60,8 @@ func main() {
 	a := &api.API{DB: d, Hub: hub, Scanner: sc, Alacarte: ac, Subsonic: sub, Cache: cache, Atmos: atmos, MusicDir: cfg.MusicDir}
 	// DJ mix: transitions and mixed songs, at most 4 GB, made again when needed
 	if a.Mix = mix.New(cfg.DJScript, cfg.MusicDir, filepath.Join(cfg.CacheDir, "mix"), 4<<30); a.Mix != nil {
+		a.Mix.ModelDir = filepath.Join(cfg.DataDir, "dj")
+		go a.Mix.KeepModel()
 		go func() {
 			for {
 				a.Mix.Trim()

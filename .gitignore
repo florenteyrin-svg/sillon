@@ -4,3 +4,4 @@
 *.db
 tvos/Sillon.xcodeproj/
 tvos/build/
+__pycache__/

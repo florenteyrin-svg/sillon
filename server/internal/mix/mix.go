@@ -21,7 +21,7 @@ import (
 )
 
 // Version is part of every name: changing how transitions are made renders them again.
-const Version = "10"
+const Version = "11"
 
 // segmentRate is shared by all the files of a mix: the player changes file without a gap only when the format stays the same.
 const segmentRate = "44100"
@@ -31,17 +31,20 @@ type Mixer struct {
 	MusicDir string
 	Dir      string
 	MaxBytes int64
+	ModelDir string // where the model that takes voices apart is kept (see model.go); empty: simpler mixes
 
-	mu   sync.Mutex
-	jobs map[string]*job
-	work chan struct{} // one transition at a time: the music and the downloads come first
-	glue chan struct{} // the songs of the mix, quick to put together, do not wait behind the transitions
+	mu     sync.Mutex
+	voices int32 // see model.go
+	jobs   map[string]*job
+	work   chan struct{} // one transition at a time: the music and the downloads come first
+	glue   chan struct{} // the songs of the mix, quick to put together, do not wait behind the transitions
 }
 
 type job struct {
 	done chan struct{}
 	err  error
-	at   time.Time
+	at   time.Time // when it ended
+	want time.Time // when it was last asked for
 }
 
 // New gives nil when the DJ script or its tools are missing: the apps then play as usual.
@@ -82,6 +85,8 @@ type Transition struct {
 	Style   string  `json:"style"` // glide | echo | fade
 	BPMFrom float64 `json:"bpmFrom,omitempty"`
 	BPMTo   float64 `json:"bpmTo,omitempty"`
+	Voices  string  `json:"voices,omitempty"`  // "apart", or why the voices could not be taken apart
+	Seconds float64 `json:"seconds,omitempty"` // of work
 }
 
 func name(prefix string, parts ...any) string {
@@ -106,13 +111,25 @@ func (m *Mixer) start(n string, turn chan struct{}, do func() error) *job {
 				return j
 			}
 		default:
+			j.want = time.Now()
 			return j
 		}
 	}
-	j := &job{done: make(chan struct{})}
+	j := &job{done: make(chan struct{}), want: time.Now()}
 	m.jobs[n] = j
 	go func() {
 		turn <- struct{}{}
+		// Waited behind others and nobody asks any more (the queue changed): not worth a minute of work
+		m.mu.Lock()
+		if time.Since(j.want) > forgotten {
+			delete(m.jobs, n)
+			m.mu.Unlock()
+			<-turn
+			j.err = ErrPreparing
+			close(j.done)
+			return
+		}
+		m.mu.Unlock()
 		j.err = do()
 		<-turn
 		j.at = time.Now()
@@ -150,13 +167,19 @@ func (m *Mixer) saved(key string) *Transition {
 	return t
 }
 
-func pairKey(a, b Song) string { return name("mx-", a.Path, a.Size, a.Mtime, b.Path, b.Size, b.Mtime) }
+// Mixes made with and without the voices apart are not the same.
+func (m *Mixer) pairKey(a, b Song) string {
+	return name("mx-", a.Path, a.Size, a.Mtime, b.Path, b.Size, b.Mtime, m.apart())
+}
 
 var ErrPreparing = errors.New("preparing")
 
 // Transition gives the way from a to b, or ErrPreparing while it is being made (asking starts it).
 func (m *Mixer) Transition(a, b Song) (*Transition, error) {
-	key := pairKey(a, b)
+	if m.waiting() {
+		return nil, ErrPreparing
+	}
+	key := m.pairKey(a, b)
 	if t := m.saved(key); t != nil {
 		return t, nil
 	}
@@ -177,7 +200,10 @@ func (m *Mixer) Transition(a, b Song) (*Transition, error) {
 
 func (m *Mixer) full(s Song) string { return filepath.Join(m.MusicDir, filepath.FromSlash(s.Path)) }
 
-func run(limit time.Duration, name string, args ...string) ([]byte, error) {
+// forgotten: the apps ask every two seconds for what they need.
+const forgotten = 40 * time.Second
+
+func run(limit time.Duration, env []string, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	if _, err := exec.LookPath("nice"); err == nil {
@@ -187,6 +213,7 @@ func run(limit time.Duration, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Env = append(os.Environ(), "OMP_NUM_THREADS=2", "OPENBLAS_NUM_THREADS=2", "PYTHONDONTWRITEBYTECODE=1")
+	cmd.Env = append(cmd.Env, env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -206,7 +233,7 @@ func (m *Mixer) render(key string, a, b Song) error {
 	}
 	tmp := m.file(key + ".tmp")
 	defer os.Remove(tmp)
-	out, err := run(3*time.Minute, "python3", m.Script, "render", m.full(a), m.full(b), tmp)
+	out, err := run(10*time.Minute, []string{"SILLON_DJ_MODEL=" + m.model()}, "python3", m.Script, "render", m.full(a), m.full(b), tmp)
 	if err != nil {
 		return fmt.Errorf("%s > %s: %w", filepath.Base(a.Path), filepath.Base(b.Path), err)
 	}
@@ -217,7 +244,7 @@ func (m *Mixer) render(key string, a, b Song) error {
 	if err := os.Rename(tmp, m.file(key+".flac")); err != nil {
 		return err
 	}
-	log.Printf("mix: %s > %s: %s, %.0f > %.0f BPM", filepath.Base(a.Path), filepath.Base(b.Path), t.Style, t.BPMFrom, t.BPMTo)
+	log.Printf("mix: %s > %s: %s, %.0f > %.0f BPM, voices %s, %.0f s of work", filepath.Base(a.Path), filepath.Base(b.Path), t.Style, t.BPMFrom, t.BPMTo, t.Voices, t.Seconds)
 	return os.WriteFile(m.file(key+".json"), bytes.TrimSpace(out), 0o644)
 }
 
@@ -273,7 +300,7 @@ func (m *Mixer) join(p string, s Song, prevKey string, start, end float64, cut b
 	defer os.Remove(tmp)
 	args = append(args, "-filter_complex", filter, "-map", "[out]", "-map_metadata", "-1", "-c:a", "flac",
 		"-compression_level", "3", "-bits_per_raw_sample", "24", "-ar", segmentRate, "-f", "flac", tmp)
-	if _, err := run(3*time.Minute, "ffmpeg", args...); err != nil {
+	if _, err := run(3*time.Minute, nil, "ffmpeg", args...); err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(s.Path), err)
 	}
 	return os.Rename(tmp, p)

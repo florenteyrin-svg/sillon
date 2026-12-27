@@ -88,6 +88,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # DJ mix: listens to the songs (numpy, scipy) and bends their tempo (rubberband)
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-numpy python3-scipy rubberband-cli \
   && rm -rf /var/lib/apt/lists/*
+# Demucs takes the voices apart (PyTorch for the processor only). Its model is fetched by Sillon on the server itself
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+  && pip3 install --no-cache-dir --target /dj/lib --index-url https://download.pytorch.org/whl/cpu "torch==2.9.1+cpu" \
+  && pip3 install --no-cache-dir --target /dj/lib --no-deps "demucs==4.1.0" "einops==0.8.2" "julius==0.2.8" "tqdm==4.70.2" "PyYAML==6.0.5" \
+  && rm -rf /dj/lib/numpy /dj/lib/numpy-* /dj/lib/numpy.libs /dj/lib/torch/include /dj/lib/torch/share /dj/lib/torch/test /dj/lib/torch/bin/*test* \
+  && find /dj/lib -name '*.a' -delete \
+  && apt-get purge -y python3-pip && apt-get autoremove -y && rm -rf /var/lib/apt/lists/* \
+  && command -v python3 rubberband && python3 -c "import numpy, scipy.signal"
 COPY dj/sillon_dj.py /dj/sillon_dj.py
 
 # Clips: mp4decrypt (Bento4)
@@ -131,8 +139,10 @@ RUN MP4Box -version 2>&1 | grep -q 'GPAC version' \
   && [ "$s2" -gt 0 ] && [ $((s2 % 384)) -eq 0 ] && [ "$s4" -gt 0 ] && [ $((s4 % 192)) -eq 0 ] \
   && rm -f /tmp/md.wav /tmp/md2.raw /tmp/md4.raw \
   && for f in 120 126; do ffmpeg -v error -f lavfi -i "aevalsrc='sin(2*PI*60*t)*exp(-12*mod(t,60/$f))+0.3*(random(0)-0.5)*exp(-40*mod(t,60/$f))':d=70:s=44100" -ac 2 /tmp/dj$f.flac || exit 1; done \
-  && python3 /dj/sillon_dj.py render /tmp/dj120.flac /tmp/dj126.flac /tmp/dj.flac | tee /dev/stderr | grep -q '"glide"' \
-  && rm -f /tmp/dj*.flac \
+  && python3 /dj/sillon_dj.py render /tmp/dj120.flac /tmp/dj126.flac /tmp/dj.flac | tee /dev/stderr | grep '"glide"' | grep -q '"voices": "off' \
+  && mkdir /tmp/djmodel && curl -fsSL --retry 3 -o /tmp/djmodel/955717e8-8726e21a.th https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th \
+  && SILLON_DJ_MODEL=/tmp/djmodel python3 /dj/sillon_dj.py render /tmp/dj120.flac /tmp/dj126.flac /tmp/dj.flac | tee /dev/stderr | grep '"glide"' | grep -q '"voices": "apart"' \
+  && rm -rf /tmp/dj*.flac /tmp/djmodel \
   && { rc=0; timeout 10 apple-music-dl --help >/dev/null 2>&1 || rc=$?; [ "$rc" != "127" ]; }
 
 ENV SILLON_MUSIC_DIR=/music \
