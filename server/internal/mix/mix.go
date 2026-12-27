@@ -21,7 +21,7 @@ import (
 )
 
 // Version is part of every name: changing how transitions are made renders them again.
-const Version = "11"
+const Version = "12"
 
 // segmentRate is shared by all the files of a mix: the player changes file without a gap only when the format stays the same.
 const segmentRate = "44100"

@@ -20,6 +20,7 @@ import numpy as np
 import scipy.signal as sg
 
 SR = 44100
+REVISION = 12        # a few millionths of a second in "length": the phones tell a mix made again from the copy they kept
 WINDOW = 110.0       # seconds looked at: the end of A, the start of B
 JOIN = 0.03          # crossfade into the untouched songs at both ends
 MAX_GLIDE = 1.30     # largest tempo change glided through (after half / double time)
@@ -657,18 +658,23 @@ class Bars:
     def __init__(self, x, g, start, parts):
         self.first = g.bar_at(start)
         self.last = g.bar_at(x.shape[1] / SR + 0.03, -1)   # where the last whole bar ends
-        self.power, self.chroma, self.band = [], [], []
+        self.power, self.chroma, self.each = [], [], []
+        ear = sg.butter(1, 100, "highpass", fs=SR, output="sos")   # the ear hardly counts the lowest notes
+        heard = sg.sosfilt(ear, parts.stems[:VOICE], axis=-1)
         for k in range(self.first, self.last, 4):
             seg = x[:, max(0, int(g.time(k) * SR)): int(g.time(k + 4) * SR)]
             self.power.append(float((seg ** 2).mean()))
             self.chroma.append(chroma(seg.mean(axis=0)))
             i, j = int(g.time(k) * SR) - parts.start, int(g.time(k + 4) * SR) - parts.start
-            y = parts.stems[:VOICE, :, max(0, i): max(0, j)].sum(axis=0)
-            self.band.append(float((y ** 2).mean()) if i >= 0 and y.shape[1] > (j - i) / 2 else 0.0)
+            known = i >= 0 and min(j, heard.shape[2]) - i > (j - i) / 2
+            self.each.append([float((heard[w][:, i:j] ** 2).mean()) if known else 0.0 for w in (DRUMS, BASS, OTHER)])
         self.power, self.chroma = np.array(self.power), np.array(self.chroma)
-        self.band = np.array(self.band)
-        if self.band.max(initial=0) > 0:   # 1 = as loud as this song usually is there
-            self.band = self.band / np.median(self.band[self.band > 0])
+        self.each = np.array(self.each).reshape(-1, 3)
+        whole = self.each.sum(axis=1)
+        if whole.max(initial=0) > 0:   # 1 = as loud as the instruments of this song usually are
+            self.each = self.each / np.median(whole[whole > 0])
+        self.band = self.each.sum(axis=1)
+        self.full = np.maximum(np.percentile(self.each, 70, axis=0), 0.03) if len(self.each) else np.ones(3)
         # Where the instruments stop playing for good: after that it is a fade-out or a last chord
         self.solid = self.last
         while self.solid - self.first > 32 and self.band[(self.solid - self.first) // 4 - 1] < 0.3:
@@ -682,14 +688,14 @@ class Bars:
         i, j = max(0, i), min(len(self.power), j)
         return None if j <= i else float(10 * np.log10(self.power[i:j].mean() + 1e-9))
 
-    def strength(self, k):
-        """How loud the instruments are over the bar at beat k (1: as usual), with the bars repeated outside."""
+    def parts(self, k):
+        """How loud the drums, the bass and the rest are over the bar at beat k, with the bars repeated outside."""
         if k >= self.solid:
             k = self.solid - LOOP + (k - self.solid) % LOOP
         elif k < self.first:
             k = self.first + (k - self.first) % LOOP
         i = int(k - self.first) // 4
-        return float(self.band[i]) if i < len(self.band) else 1.0
+        return self.each[i] if i < len(self.each) else self.full
 
     def change(self, k):
         """How much the harmony or the sound turns a page at beat k."""
@@ -700,10 +706,41 @@ class Bars:
         return float(np.linalg.norm(m(self.chroma[max(0, i - 4):i]) - m(self.chroma[i:i + 4])))
 
 
+def handover(there, agree, stop, start, sung_a, first_b):
+    """When the drums and the harmony (bass and instruments) go from A to B: (drums, harmony), fractions of the mix, None
+    when B's do not really play before the end. there: for every bar, B's drums and B's harmony against their full level.
+
+    Never before B's really play: a quiet opening would leave a hole. When the keys clash (agree False) the harmony goes
+    with the singer: nobody sings over the wrong chords."""
+    bars = len(there)
+
+    def come(which, at):
+        return next((i / bars for i in range(max(1, int(round(at * bars))), bars) if there[i:i + 2, which].min() >= 0.25), None)
+
+    drums = come(0, 0.5)
+    if agree:
+        return drums, come(1, 0.5)
+    at = 0.5
+    if sung_a:
+        at = min(max(0.5, round(stop * bars) / bars), 1 - 1 / bars)
+    if first_b is not None:   # B's singer: over B's chords, or over A's drums alone
+        latest = max(1, math.floor(first_b * bars + 0.25)) / bars
+        when = come(1, min(at, latest))
+        return drums, latest if when is None or when > latest else when
+    return drums, come(1, at)
+
+
+def held(when, at, long):
+    """A's and B's faders at the moments `at`, for the planning."""
+    if when is None:
+        return np.interp(at, [0.5, 1], [1, 0.05]), np.interp(at, [0.3, 0.5], [0.05, 1])
+    return np.interp(at, [when - long, when + long], [1, 0.03]), np.interp(at, [when - long, when + long], [0.03, 1])
+
+
 LOOP = 16   # beats repeated when a song has no more instruments to give
 
 
-def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch):
+def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch, agree):
     """Where A is left, where B comes in, and who sings when: every possibility on the bars is weighed.
 
     The instruments can go on after A's last bar, or start before B's first one, by repeating four bars."""
@@ -721,7 +758,7 @@ def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch):
         s = 0.5 * min(4, max(-3, before - lev)) + 3 * ba.change(ka)
         s -= 0.05 * max(0, left) + 0.2 * max(0, left - MAX_CUT)
         s -= 0.35 * max(0, ka + beats - ba.solid) / 4 + 0.12 * pa.sings(t1, end)
-        outs.append((s, ka, t0, t1, np.array([ba.strength(ka + 4 * i) for i in range(bars)])))
+        outs.append((s, ka, t0, t1, np.array([ba.parts(ka + 4 * i) for i in range(bars)])))
     ins = []
     for kb in range(bb.first - nb, bb.last - nb, 4):
         t0, t1 = float(gb.time(kb)), float(gb.time(kb + nb))
@@ -731,10 +768,10 @@ def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch):
         if lev is None:
             continue
         rise = 0.0 if before is None else lev - before
-        s = 0.5 * min(6, max(0, rise)) + 2 * bb.change(kb + nb) - 0.5 * max(0, bb.usual - lev - 5)
+        s = 0.5 * min(6, max(0, rise)) + 2 * bb.change(kb + nb) - 0.8 * max(0, bb.usual - lev - 4)
         s -= 0.06 * max(0, t0 - b_first) + 0.45 * pb.sings(b_first, t0)
         s -= 0.3 * max(0, bb.first - kb) / (4 * mult)
-        ins.append((s, kb, t0, t1, np.array([bb.strength(kb + 4 * i * mult) for i in range(bars)])))
+        ins.append((s, kb, t0, t1, np.array([bb.parts(kb + 4 * i * mult) for i in range(bars)])))
     if not outs or not ins:
         return None
     best = None
@@ -744,9 +781,8 @@ def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch):
         stops = [(0.0, a_from)] + [((float(ga.index(e)) - ka) / beats, e) for _, e in pa.lines if a_from < e < a_to] + [(1.0, a_to)]
         stops = [(f, pa.pause(t) + 0.15 * pa.sings(t, a_to) + 6 * stretch * easy(f) * (pa.sings(max(a_from, t - 4), t) > 0.5), t) for f, t in stops]
         for sb, kb, b_from, b_to, band_b in ins:
-            # The beat must not fall away: B's instruments carry what A's have left
-            loud = 10 * np.log10(band_a * np.interp(at, [0.45, 0.6], [1, 0.05]) + band_b * np.interp(at, [0.3, 0.52], [0.05, 1]) + 1e-4)
-            sb = sb - 0.7 * float(np.maximum(0, -3.5 - loud).sum())
+            there = np.stack([band_b[:, 0] / bb.full[0], band_b[:, 1:].sum(axis=1) / bb.full[1:].sum()], axis=1)
+            holes = {}
             if best is not None and sa + sb <= best[0]:
                 continue
             starts = [(0.0, b_from)] + [((float(gb.index(s)) - kb) / nb, s) for s, _ in pb.lines if b_from < s < b_to] + [(1.0, b_to)]
@@ -756,8 +792,20 @@ def plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, stretch):
                     if fb < fa - 1e-6:
                         continue   # never two voices
                     score = sa + sb - ca - cb
+                    if best is not None and score <= best[0]:
+                        continue
+                    lines = [(float(gb.index(s)) - kb) / nb for s, e in pb.lines if e > tb + 0.1 and s < b_to - 0.3]
+                    first = max(fb, min(lines)) if lines else None
+                    sang = pa.sings(a_from, ta) > 1
+                    when = handover(there, agree, fa, fb, sang, first)
+                    if when not in holes:   # the music must not fall away while it goes from one to the other
+                        da, db = held(when[0], at, 0.03)
+                        ha, hb = held(when[1], at, 0.15 if agree else 0.06)
+                        loud = band_a[:, 0] * da + band_b[:, 0] * db + band_a[:, 1:].sum(axis=1) * ha + band_b[:, 1:].sum(axis=1) * hb
+                        holes[when] = 6 * float(np.maximum(0, -3 - 10 * np.log10(loud + 1e-4)).mean())
+                    score -= holes[when]
                     if best is None or score > best[0]:
-                        best = (score, ka, kb, fa, fb)
+                        best = (score, ka, kb, fa, fb, when)
     return best
 
 
@@ -813,12 +861,12 @@ def blend(a, a0, ga, pa, b, b_first, gb, pb, mult, wd, info):
     for bars in (8, 4):
         if bars == 4 and (max(ratio, 1 / ratio) > 1.12 or 4 * mult * 4 < 8):
             continue
-        p = plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, abs(math.log(ratio)))
+        p = plan(a, ga, pa, ba, b, gb, pb, bb, b_first, mult, bars, abs(math.log(ratio)), agree)
         if p and (best is None or p[0] - (2.5 if bars == 4 else 0) > best[0][0]):
             best = (p, bars)
     if not best:
         return None
-    (score, ka, kb, stop, start), bars = best
+    (score, ka, kb, stop, start, (kick, low)), bars = best
     beats = bars * 4
     k = np.arange(beats + 1)
     qa, qb = (ka + k).astype(float), kb + k * mult
@@ -851,40 +899,55 @@ def blend(a, a0, ga, pa, b, b_first, gb, pb, mult, wd, info):
     # Same loudness while they are together; B is back to its own at the end,
     # not before A's singer has finished: a quiet record's voice would drown under a loud one
     i0, j1 = int(round(float(ga.time(ka)) * SR)), int(round(float(gb.time(qb[-1])) * SR))
-    gain = float(np.clip(level(a[:, max(0, i0 - 8 * SR):i0 + 8 * SR]) - level(b[:, j1: j1 + 20 * SR]), -9, 6))
+    apart_by = level(a[:, max(0, i0 - 8 * SR):i0 + 8 * SR]) - level(b[:, j1: j1 + 20 * SR])
+    gain = float(np.clip(apart_by, -9, 6))
     info["gain_db"] = round(gain, 1)
     lift = (10 ** (gain * curve(n, [(float(np.clip(stop - 0.15, 0.45, 0.75)), 1), (1, 0)]) / 20)).astype(np.float32)
     sb = [y * lift for y in sb]
+    if apart_by > 3:   # a loud modern record into a quiet old one: A comes down on the way, or the change would be a step
+        down = (10 ** (-min(10, apart_by - 3) * curve(n, [(0.15, 0), (0.85, 1)]) / 20)).astype(np.float32)
+        sa = [y * down for y in sa]
 
     beat = float(step.mean() / out[-1])
-    bar = lambda f: pos(round(f * bars) / bars)
     half = pos(0.5)
-    # The harmony goes with the singer when the two songs are not in the same key: nobody sings over wrong chords
-    turn = half
-    if not agree:
-        sung_a = pa.sings(float(ga.time(ka)), float(ga.time(ka + beats))) > 1
-        turn = bar(float(np.clip(stop if sung_a and stop > 0.05 else start, 0.25, 0.75)))
+    kick, low = (None if v is None else pos(v) for v in (kick, low))
+    turn = half if low is None else low
+
+    def hand_over(when, short):
+        """(A's fader, B's fader); without a moment for the change, A's part leaves little by little."""
+        if when is None:
+            return power(curve(n, [(half, 1), (0.98, 0)])), curve(n, [(half - beat / 4, 0), (half + beat / 8, 1)])
+        return curve(n, [(when - short, 1), (when, 0)]), curve(n, [(when - beat / 4, 0), (when + beat / 8, 1)])
+
+    info["swap"] = [None if v is None else round(v, 2) for v in (kick, low)]
     mix = np.zeros((2, n), dtype=np.float32)
     add = lambda y, g: np.add(mix, y * g, out=mix)
-    # Drums: one kick at a time, hi-hats crossing around the middle
-    for y, side in ((sa[DRUMS], 0), (sb[DRUMS], 1)):
-        lo, mi, hi = bands(y)
-        if side == 0:
-            add(lo, curve(n, [(half - beat / 2, 1), (half, 0)]))
-            add(mi, power(curve(n, [(half - 0.12, 1), (half + 0.16, 0)])))
-            add(hi, power(curve(n, [(half, 1), (0.95, 0)])))
-        else:
-            add(lo, curve(n, [(half - beat / 4, 0), (half + beat / 8, 1)]))
-            add(mi, power(curve(n, [(half - 0.22, 0), (half + 0.06, 1)])))
-            add(hi, power(curve(n, [(0.02, 0), (half, 1)])))
-    add(sa[BASS], curve(n, [(turn - beat / 2, 1), (turn, 0)]))
-    add(sb[BASS], curve(n, [(turn - beat / 4, 0), (turn + beat / 8, 1)]))
+    # Drums: one kick at a time, hi-hats crossing around the middle (or around the moment B's drums come in)
+    fa, fb = hand_over(kick, beat / 2)
+    mid = half if kick is None else kick
+    lo, mi, hi = bands(sa[DRUMS])
+    add(lo, fa)
+    add(mi, fa if kick is None else power(curve(n, [(mid - 0.12, 1), (min(0.97, mid + 0.16), 0)])))
+    add(hi, power(curve(n, [(mid, 1), (max(0.95, mid + 0.01), 0)])))
+    lo, mi, hi = bands(sb[DRUMS])
+    add(lo, fb)
+    add(mi, power(curve(n, [(mid - 0.22, 0), (mid + 0.06, 1)])))
+    add(hi, power(curve(n, [(0.02, 0), (mid, 1)])))
+    # Bass: its deep part changes hands at once, the rest of its sound (a synth goes far up) over two beats
+    fa, fb = hand_over(low, beat / 2)
+    deep, *rest = bands(sa[BASS])
+    add(deep, fa)
+    add(rest[0] + rest[1], fa if low is None else power(curve(n, [(low - 1.5 * beat, 1), (min(0.98, low + beat), 0)])))
+    add(sb[BASS], fb)
     if agree:
-        add(sa[OTHER], power(curve(n, [(turn - 0.2, 1), (turn + 0.35, 0)])))
-        add(sb[OTHER], power(curve(n, [(max(0.0, turn - 0.4), 0), (turn + 0.1, 1)])))
+        add(sa[OTHER], power(curve(n, [(turn - 0.2, 1), (min(0.98, turn + 0.35), 0)])))
+        add(sb[OTHER], power(curve(n, [(max(0.0, half - 0.4), 0), (half + 0.1, 1)])))
+    elif low is None:   # B's chords never settle: A's leave little by little, B's come in as they are
+        add(sa[OTHER], power(curve(n, [(half, 1), (0.98, 0)])))
+        add(sb[OTHER], power(curve(n, [(half - 2 * beat, 0), (half + beat, 1)])))
     else:
-        add(sa[OTHER], power(curve(n, [(turn - 2 * beat, 1), (turn + beat, 0)])))
-        add(sb[OTHER], power(curve(n, [(turn - 2 * beat, 0), (turn + beat, 1)])))
+        add(sa[OTHER], power(curve(n, [(turn - 2 * beat, 1), (min(0.98, turn + beat), 0)])))
+        add(sb[OTHER], power(curve(n, [(turn - 2 * beat, 0), (min(0.98, turn + beat), 1)])))
 
     # Voices
     ms = 0.001 / float(out[-1])
@@ -1075,7 +1138,7 @@ def main():
     if not np.isfinite(mix).all():
         sys.exit("bad samples")
     encode(mix, sys.argv[4], ["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24", "-f", "flac"])
-    info.update(aOut=round(a_out, 5), bIn=round(b_in, 5), length=round(mix.shape[1] / SR, 5), seconds=round(time.time() - t0, 1))
+    info.update(aOut=round(a_out, 5), bIn=round(b_in, 5), length=round(mix.shape[1] / SR, 5) + REVISION * 1e-6, seconds=round(time.time() - t0, 1))
     print(json.dumps(info))
 
 

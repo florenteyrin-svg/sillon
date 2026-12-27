@@ -120,8 +120,9 @@ Sillon et lancé par `server/internal/mix`, un calcul à la fois, en priorité b
 3. **Transition** :
    - `glide` : 8 mesures (ou 4), le BPM glisse de l'un à l'autre. Toutes les places possibles de départ de A et d'entrée de B
      sont comparées, avec qui chante quand : A finit sa phrase sur le rythme de B, ou B commence sur celui de A, jamais
-     deux voix ensemble, jamais une phrase coupée si c'est évitable, jamais de trou dans le rythme. Les
-     instruments peuvent boucler 4 mesures après la fin de A ou avant le début de B. Grosses caisses et basses échangées
+     deux voix ensemble, jamais une phrase coupée si c'est évitable, jamais de trou dans le rythme : la
+     grosse caisse et la basse de A restent jusqu'à ce que celles de B jouent vraiment (une ouverture calme laisserait un
+     trou) ; un disque fort descend doucement vers un disque plus faible. Les instruments peuvent boucler 4 mesures après la fin de A ou avant le début de B. Grosses caisses et basses échangées
      sur un premier temps ; tonalités différentes : l'harmonie change avec le chanteur. Jusqu'à 30 % d'écart de tempo ;
    - `echo` : écart plus grand, A finit sa phrase, s'arrête sur une mesure et s'éloigne en échos, B démarre ;
    - `fade` : pas de rythme, simple fondu, la voix de B après celle de A.
