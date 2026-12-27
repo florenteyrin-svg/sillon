@@ -112,13 +112,20 @@ func (m *Mixer) way(n string) string {
 	return filepath.Join(m.KeepDir, "mix", n)
 }
 
-// Keep says where to keep things for good. The transitions made before are moved there.
+// Keep says where to keep things for good.
 func (m *Mixer) Keep(dir string) {
 	if err := os.MkdirAll(filepath.Join(dir, "mix"), 0o755); err != nil {
 		log.Printf("mix: nothing kept: %v", err)
 		return
 	}
 	m.KeepDir = dir
+}
+
+// MoveOld brings the transitions made before out of the cache.
+func (m *Mixer) MoveOld() {
+	if m.KeepDir == "" {
+		return
+	}
 	old, _ := filepath.Glob(m.file("mx-*"))
 	for _, p := range old {
 		if strings.HasSuffix(p, ".tmp") {

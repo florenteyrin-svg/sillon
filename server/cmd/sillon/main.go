@@ -63,6 +63,7 @@ func main() {
 	if a.Mix = mix.New(cfg.DJScript, cfg.MusicDir, filepath.Join(cfg.CacheDir, "mix"), 4<<30); a.Mix != nil {
 		a.Mix.ModelDir = filepath.Join(cfg.DataDir, "dj")
 		a.Mix.Keep(a.Mix.ModelDir)
+		go a.Mix.MoveOld()
 		go a.Mix.KeepModel()
 		go func() {
 			for {

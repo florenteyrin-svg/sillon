@@ -130,11 +130,16 @@ Sillon et lancé par `server/internal/mix`, un calcul à la fois, en priorité b
    - `fade` : pas de rythme, simple fondu, la voix de B après celle de A.
 4. **Un titre = un fichier** : `GET /api/mix/segment?id=&prev=&next=` (44,1 kHz / 24 bits) = transition d'entrée + titre
    jusqu'au départ de la suivante. `prepare=1` ne donne que l'état. `GET /api/mix/transition?from=&to=` donne la transition.
-5. **Téléphone** (`DjMixer.kt`, activé dans les Réglages, « Mixage » affiché pendant le passage) : un titre de la file n'est remplacé que quand son fichier est prêt. Celui en cours garde sa
-   fin normale, sauf s'il est en pause ou déplacé. Au moindre problème, le titre d'origine est joué. Un album dans
-   l'ordre n'est jamais mixé, un titre Apple Music non téléchargé non plus.
-6. Fichiers dans `<cache>/mix`, 4 Go au plus.
-7. **Analyse par chanson** (`dj/sillon_song.py`, pour le mix fait par le téléphone, à venir) : battements, tonalité, niveaux,
+5. **Téléphone** (`DjMixer.kt`, `Cut.kt`, activé dans les Réglages) : seulement ce qui est lancé depuis une playlist
+   (Favoris et Les plus écoutés compris), jamais un album, une recherche ou un titre ajouté à la file depuis ailleurs. Les trois prochains
+   passages sont demandés d'avance. Un titre de la file est remplacé quand son fichier est prêt ; celui en cours n'est pas
+   touché : sa fin est avancée pendant qu'il joue (`Cut.kt`), à l'échantillon près, et remise si la file change. Le fichier
+   suivant est demandé à la même fréquence (`rate=`), et lu par le même décodeur, pour que le son ne s'arrête pas entre
+   les deux. Au moindre problème, le titre d'origine est joué.
+6. **Gardé pour de bon** dans `<data>/dj` : `voices/` = batterie, basse et voix séparées de la fin et du début de chaque
+   chanson (environ 19 Mo par chanson, jamais effacées ; un mix avec deux chansons connues prend 10 s au lieu de 60) ; `mix/` = les transitions
+   (20 Go au plus, sans limite d'âge). Les fichiers assemblés pour le lecteur restent dans `<cache>/mix`, 4 Go au plus.
+7. **Analyse par chanson** (`dj/sillon_song.py`, pour un mix fait par le téléphone ; pas utilisée pour l'instant) : battements, tonalité, niveaux,
    phrases chantées des 70 premières et 80 dernières secondes, et les 60 premières secondes sans la voix (FLAC). Faite sur
    un PC Windows par « Sillon Analyse » (`windows/Analyse`, carte graphique via DirectML ou processeur ; `dj/voices.py` lit
    le modèle sans torch), gardée par le serveur dans `<data>/dj/songs`. `GET /api/mix/playlists`, `GET /api/mix/songs?playlist=`

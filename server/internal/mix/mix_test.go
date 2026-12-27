@@ -108,6 +108,7 @@ func TestKeep(t *testing.T) {
 	made(mixer(), a, b) // before: in the cache
 	m := mixer()
 	m.Keep(data)
+	m.MoveOld()
 	made(m, a, b)
 	made(m, b, c)
 	long := time.Now().AddDate(-3, 0, 0)
